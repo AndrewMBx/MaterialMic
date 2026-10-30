@@ -1,0 +1,42 @@
+# Gradle / Android
+.gradle/
+build/
+*/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+keystore.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+
+# Windows / .NET / C++
+bin/
+obj/
+x64/
+x86/
+*.user
+*.suo
+.vs/
+*.pdb
+
+# Node / Tauri (in case the receiver uses it)
+node_modules/
+dist/
+target/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+*.pfx
+*.p12
+*.pem
