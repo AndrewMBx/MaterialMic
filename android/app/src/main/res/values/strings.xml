@@ -65,4 +65,21 @@
     <string name="control_mute">Mute</string>
     <string name="control_muted">Muted</string>
     <string name="control_volume">Volume</string>
+    <string name="tab_pc">PC</string>
+    <string name="link_no_pc">No PC paired</string>
+    <string name="link_off">Not connecting</string>
+    <string name="link_searching">Looking for %1$s…</string>
+    <string name="link_connected">Sending to %1$s</string>
+    <string name="pc_paired">My PCs</string>
+    <string name="pc_online">On the network</string>
+    <string name="pc_forget">Forget</string>
+    <string name="pc_nearby">On the network</string>
+    <string name="pc_none_nearby">Open the receiver on your PC, on the same Wi-Fi.</string>
+    <string name="pc_pair">Pair</string>
+    <string name="pair_connecting">Connecting…</string>
+    <string name="pair_compare">Is this the same code as on the PC?</string>
+    <string name="pair_match">Same</string>
+    <string name="pair_no_match">Different</string>
+    <string name="pair_failed">Pairing did not work. Try again.</string>
+    <string name="pair_ok">OK</string>
 </resources>

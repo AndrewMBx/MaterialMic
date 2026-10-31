@@ -5,32 +5,57 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import io.github.andrewmbx.materialmic.audio.AudioInputs
 import io.github.andrewmbx.materialmic.audio.InputDevice
-import io.github.andrewmbx.materialmic.audio.LiveControls
 import io.github.andrewmbx.materialmic.audio.MicSettings
-import io.github.andrewmbx.materialmic.settings.SettingsStore
+import io.github.andrewmbx.materialmic.net.Discovery
+import io.github.andrewmbx.materialmic.net.FoundPc
+import io.github.andrewmbx.materialmic.net.PairedPc
+import io.github.andrewmbx.materialmic.net.PairingClient
+import io.github.andrewmbx.materialmic.net.PairingStore
+import io.github.andrewmbx.materialmic.settings.SettingsHub
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+/** What the pairing dialog shows. */
+sealed interface PairingUi {
+    data object Idle : PairingUi
+    data class Connecting(val pcName: String) : PairingUi
+    data class Confirm(val pcName: String, val code: String) : PairingUi
+    data class Failed(val pcName: String) : PairingUi
+}
 
 class MicViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val store = SettingsStore(application)
     private val audioManager = application.getSystemService(AudioManager::class.java)
+    private val pairingStore = PairingStore(application)
+    private val discovery = Discovery(application)
+    private var pendingAnswer: CompletableDeferred<Boolean>? = null
 
-    var settings by mutableStateOf(store.load())
-        private set
-
-    var volume by mutableFloatStateOf(store.loadVolume())
-        private set
+    val settings: StateFlow<MicSettings> = SettingsHub.settings
+    val nearby: StateFlow<Map<String, FoundPc>> = discovery.found
 
     var devices by mutableStateOf(emptyList<InputDevice>())
         private set
 
     var builtInMicCount by mutableIntStateOf(0)
+        private set
+
+    var pcs by mutableStateOf(pairingStore.pcs())
+        private set
+
+    var selectedPcId by mutableStateOf(pairingStore.selected()?.id)
+        private set
+
+    var pairing by mutableStateOf<PairingUi>(PairingUi.Idle)
         private set
 
     private val deviceCallback = object : AudioDeviceCallback() {
@@ -39,22 +64,61 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
-        LiveControls.setVolume(volume)
         refreshDevices()
         audioManager.registerAudioDeviceCallback(deviceCallback, null)
     }
 
-    fun update(transform: (MicSettings) -> MicSettings) {
-        settings = transform(settings)
-        store.save(settings)
+    fun update(transform: (MicSettings) -> MicSettings) = SettingsHub.update(transform)
+
+    fun startDiscovery() = discovery.start()
+
+    fun stopDiscovery() = discovery.stop()
+
+    fun pairWith(pc: FoundPc) {
+        if (pairing != PairingUi.Idle) return
+        pairing = PairingUi.Connecting(pc.name)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                PairingClient.pair(pc.host, pc.port, pairingStore) { name, code ->
+                    val answer = CompletableDeferred<Boolean>()
+                    pendingAnswer = answer
+                    pairing = PairingUi.Confirm(name, code)
+                    runBlocking { answer.await() }
+                }
+                refreshPcs()
+                pairing = PairingUi.Idle
+            } catch (e: Exception) {
+                pairing = PairingUi.Failed(pc.name)
+            } finally {
+                pendingAnswer = null
+            }
+        }
     }
 
-    fun changeVolume(value: Float) {
-        volume = value
-        LiveControls.setVolume(value)
+    /** The person says whether the code on the phone matches the one on the PC. */
+    fun answerPairing(matches: Boolean) {
+        pendingAnswer?.complete(matches)
+        if (!matches) pairing = PairingUi.Idle
     }
 
-    fun saveVolume() = store.saveVolume(volume)
+    fun dismissPairing() {
+        pairing = PairingUi.Idle
+    }
+
+    fun selectPc(id: String) {
+        pairingStore.select(id)
+        refreshPcs()
+    }
+
+    fun forgetPc(id: String) {
+        pairingStore.remove(id)
+        refreshPcs()
+    }
+
+    private fun refreshPcs() {
+        pcs = pairingStore.pcs()
+        selectedPcId = pairingStore.selected()?.id
+    }
 
     private fun refreshDevices() {
         val app = getApplication<Application>()
@@ -64,5 +128,6 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         audioManager.unregisterAudioDeviceCallback(deviceCallback)
+        discovery.stop()
     }
 }

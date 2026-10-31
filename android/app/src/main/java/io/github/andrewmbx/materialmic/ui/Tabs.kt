@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,6 +31,10 @@ import io.github.andrewmbx.materialmic.audio.InputDevice
 import io.github.andrewmbx.materialmic.audio.LiveControls
 import io.github.andrewmbx.materialmic.audio.MicSettings
 import io.github.andrewmbx.materialmic.audio.SourceOption
+import io.github.andrewmbx.materialmic.net.FoundPc
+import io.github.andrewmbx.materialmic.net.LinkPhase
+import io.github.andrewmbx.materialmic.net.LinkState
+import io.github.andrewmbx.materialmic.net.PairedPc
 import kotlin.math.roundToInt
 
 /** Home: status, level meter, start/stop and a summary of what is active. */
@@ -40,6 +45,8 @@ internal fun HomeTab(
     settings: MicSettings,
     effects: EffectsAvailability,
     activeDeviceLabel: String?,
+    link: LinkState,
+    hasPairedPc: Boolean,
     muted: Boolean,
     volume: Float,
     onMutedChange: (Boolean) -> Unit,
@@ -166,6 +173,15 @@ internal fun HomeTab(
         }
         Spacer(Modifier.height(4.dp))
         Text(
+            text = linkText(link, hasPairedPc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (link.phase == LinkPhase.CONNECTED) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+        Text(
             text = if (enabledEffects.isEmpty()) {
                 stringResource(R.string.summary_effects_none)
             } else {
@@ -174,6 +190,70 @@ internal fun HomeTab(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun linkText(link: LinkState, hasPairedPc: Boolean): String = when {
+    !hasPairedPc -> stringResource(R.string.link_no_pc)
+    link.phase == LinkPhase.CONNECTED -> stringResource(R.string.link_connected, link.pcName.orEmpty())
+    link.phase == LinkPhase.OFF -> stringResource(R.string.link_off)
+    else -> stringResource(R.string.link_searching, link.pcName.orEmpty())
+}
+
+/** PC: the paired PCs, the ones nearby, and the connection. */
+@Composable
+internal fun PcTab(
+    link: LinkState,
+    paired: List<PairedPc>,
+    selectedId: String?,
+    nearby: List<FoundPc>,
+    onlineIds: Set<String>,
+    onSelect: (String) -> Unit,
+    onForget: (String) -> Unit,
+    onPair: (FoundPc) -> Unit,
+) {
+    PageTitle(stringResource(R.string.tab_pc))
+
+    if (paired.isNotEmpty()) {
+        SectionCard(title = stringResource(R.string.pc_paired)) {
+            paired.forEach { pc ->
+                ChoiceRow(
+                    selected = pc.id == selectedId,
+                    title = pc.name,
+                    subtitle = if (pc.id in onlineIds) stringResource(R.string.pc_online) else null,
+                    onClick = { onSelect(pc.id) },
+                )
+            }
+            selectedId?.let { id ->
+                TextButton(onClick = { onForget(id) }) { Text(stringResource(R.string.pc_forget)) }
+            }
+            Text(
+                text = linkText(link, true),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    SectionCard(title = stringResource(R.string.pc_nearby)) {
+        if (nearby.isEmpty()) {
+            Text(
+                text = stringResource(R.string.pc_none_nearby),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        nearby.forEach { pc ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = pc.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(onClick = { onPair(pc) }) { Text(stringResource(R.string.pc_pair)) }
+            }
+        }
     }
 }
 

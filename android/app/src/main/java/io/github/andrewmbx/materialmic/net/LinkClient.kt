@@ -1,0 +1,265 @@
+package io.github.andrewmbx.materialmic.net
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+
+enum class LinkPhase { OFF, SEARCHING, CONNECTING, CONNECTED }
+
+data class LinkState(val phase: LinkPhase = LinkPhase.OFF, val pcName: String? = null)
+
+/** What the screens show about the connection to the PC. */
+object LinkStatus {
+    private val _state = MutableStateFlow(LinkState())
+    val state: StateFlow<LinkState> = _state.asStateFlow()
+    fun set(state: LinkState) {
+        _state.value = state
+    }
+}
+
+/**
+ * Keeps a connection to one paired PC: finds it, connects, sends the audio and keeps the
+ * settings in sync. If the link drops it tries again by itself.
+ */
+class LinkClient(
+    private val context: Context,
+    private val pc: PairedPc,
+    private val store: PairingStore,
+    /** Builds the full `state` message for the PC. */
+    private val buildState: () -> JSONObject,
+    /** Called when the PC asks to change settings (`set` message). */
+    private val onSet: (JSONObject) -> Unit,
+) {
+    val pcId: String get() = pc.id
+
+    @Volatile private var stopped = false
+    @Volatile private var connection: Connection? = null
+    @Volatile private var lastAddress: InetSocketAddress? = null
+    private var thread: Thread? = null
+
+    fun start() {
+        thread = Thread({ run() }, "MaterialMic-link").also { it.start() }
+    }
+
+    fun stop() {
+        stopped = true
+        connection?.close()
+        thread?.interrupt()
+        thread?.join(1_000)
+        LinkStatus.set(LinkState())
+    }
+
+    /** Sends the current settings to the PC (no-op if not connected). */
+    fun pushState() {
+        connection?.send(buildState().put("t", "state"))
+    }
+
+    /** Called from the capture thread with one 20 ms frame. */
+    fun sendFrame(pcm: ShortArray, count: Int) {
+        connection?.sendAudio(pcm, count)
+    }
+
+    private fun run() {
+        while (!stopped) {
+            try {
+                LinkStatus.set(LinkState(LinkPhase.SEARCHING, pc.name))
+                val address = lastAddress ?: findPc()
+                if (address == null) {
+                    Thread.sleep(RETRY_MS)
+                    continue
+                }
+                LinkStatus.set(LinkState(LinkPhase.CONNECTING, pc.name))
+                try {
+                    connect(address)
+                } catch (e: InterruptedException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastAddress = null // The PC may have moved; look for it again.
+                }
+                if (!stopped) Thread.sleep(RETRY_MS)
+            } catch (e: InterruptedException) {
+                break
+            }
+        }
+    }
+
+    private fun findPc(): InetSocketAddress? {
+        val discovery = Discovery(context)
+        discovery.start()
+        try {
+            val deadline = System.currentTimeMillis() + DISCOVERY_MS
+            while (!stopped && System.currentTimeMillis() < deadline) {
+                discovery.found.value[pc.id]?.let { return InetSocketAddress(it.host, it.port) }
+                Thread.sleep(250)
+            }
+            return null
+        } finally {
+            discovery.stop()
+        }
+    }
+
+    private fun connect(address: InetSocketAddress) {
+        val wifiLock = context.applicationContext.getSystemService(WifiManager::class.java)
+            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "MaterialMic:link")
+            ?.also { it.setReferenceCounted(false) }
+        Socket().use { socket ->
+            socket.tcpNoDelay = true
+            socket.connect(address, CONNECT_MS)
+            val input = socket.getInputStream()
+            val output = socket.getOutputStream()
+
+            val nPhone = Crypto.randomBytes(16)
+            Wire.write(
+                output,
+                JSONObject().put("t", "hello").put("v", 1)
+                    .put("id", store.phoneId).put("name", store.phoneName).put("n", nPhone.toB64()),
+            )
+            val welcome = Wire.read(input)
+            check(welcome.optString("t") == "welcome") { welcome.optString("code", "error") }
+            val keys = Crypto.sessionKeys(pc.key, nPhone, welcome.getString("n").fromB64())
+            val seal = Crypto.Sealer(keys.phoneToPc)
+            val open = Crypto.Sealer(keys.pcToPhone)
+
+            val encoder = OpusEncoder.create()
+            Wire.write(
+                output,
+                JSONObject().put("t", "stream").put("codec", if (encoder != null) "opus" else "pcm16")
+                    .put("rate", 48_000).put("frame_ms", 20),
+                seal,
+            )
+            val ready = Wire.read(input, open)
+            check(ready.optString("t") == "ready") { "no ready" }
+
+            val udp = DatagramSocket()
+            udp.connect(InetAddress.getByName(address.hostString), ready.getInt("udp"))
+            val conn = Connection(socket, output, seal, udp, ready.getInt("sid"), Crypto.AudioCipher(keys.audio), encoder)
+            connection = conn
+            wifiLock?.acquire()
+            LinkStatus.set(LinkState(LinkPhase.CONNECTED, pc.name))
+            lastAddress = address
+            try {
+                conn.send(buildState().put("t", "state"))
+                conn.run(input, open)
+            } finally {
+                connection = null
+                conn.close()
+                if (wifiLock?.isHeld == true) wifiLock.release()
+            }
+        }
+    }
+
+    /** One live connection: control channel plus the audio sender. */
+    private inner class Connection(
+        private val socket: Socket,
+        private val output: java.io.OutputStream,
+        private val seal: Crypto.Sealer,
+        private val udp: DatagramSocket,
+        private val sid: Int,
+        private val audioCipher: Crypto.AudioCipher,
+        private val encoder: OpusEncoder?,
+    ) {
+        private val writeLock = Any()
+        private val audioLock = Any()
+        private var counter = 0L
+        private val pcmBytes = ByteArray(960 * 2)
+        @Volatile private var closed = false
+        @Volatile private var lastHeard = System.currentTimeMillis()
+
+        fun send(message: JSONObject) {
+            try {
+                synchronized(writeLock) { Wire.write(output, message, seal) }
+            } catch (e: Exception) {
+                close()
+            }
+        }
+
+        fun sendAudio(pcm: ShortArray, count: Int) {
+            if (closed || count != 960) return
+            synchronized(audioLock) {
+                if (closed) return
+                try {
+                    val packets = if (encoder != null) {
+                        encoder.encode(pcm, count)
+                    } else {
+                        for (i in 0 until count) {
+                            pcmBytes[2 * i] = pcm[i].toByte()
+                            pcmBytes[2 * i + 1] = (pcm[i].toInt() shr 8).toByte()
+                        }
+                        listOf(pcmBytes.copyOf())
+                    }
+                    for (payload in packets) {
+                        val c = counter++
+                        val header = Wire.audioHeader(sid, c)
+                        val datagram = header + audioCipher.seal(sid, c, header, payload)
+                        udp.send(DatagramPacket(datagram, datagram.size))
+                    }
+                } catch (e: Exception) {
+                    // A lost datagram is fine; a dead link is noticed by the control loop.
+                }
+            }
+        }
+
+        fun run(input: java.io.InputStream, open: Crypto.Sealer) {
+            val reader = Thread({
+                try {
+                    while (!closed) {
+                        val message = Wire.read(input, open)
+                        lastHeard = System.currentTimeMillis()
+                        when (message.optString("t")) {
+                            "set" -> onSet(message)
+                            "bye" -> break
+                        }
+                    }
+                } catch (e: Exception) {
+                    // Closed or broken: the loop below ends.
+                }
+                close()
+            }, "MaterialMic-link-reader")
+            reader.start()
+            try {
+                var lastPing = 0L
+                while (!closed && !stopped) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastPing >= PING_MS) {
+                        send(JSONObject().put("t", "ping"))
+                        lastPing = now
+                    }
+                    if (now - lastHeard > DEAD_MS) break
+                    Thread.sleep(300)
+                }
+                if (stopped) send(JSONObject().put("t", "bye"))
+            } finally {
+                close()
+                reader.join(500)
+            }
+        }
+
+        fun close() {
+            if (closed) return
+            closed = true
+            try {
+                socket.close()
+            } catch (e: Exception) {
+                // Already closed.
+            }
+            udp.close()
+            synchronized(audioLock) { encoder?.close() }
+        }
+    }
+
+    private companion object {
+        const val RETRY_MS = 2_000L
+        const val DISCOVERY_MS = 8_000L
+        const val CONNECT_MS = 4_000
+        const val PING_MS = 3_000L
+        const val DEAD_MS = 10_000L
+    }
+}

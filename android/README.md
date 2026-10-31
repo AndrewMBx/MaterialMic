@@ -2,7 +2,7 @@
 
 The Material Mic phone app: Kotlin, Jetpack Compose and Material 3 Expressive.
 
-## Status (0.0.4)
+## Status (0.0.5)
 
 What exists:
 

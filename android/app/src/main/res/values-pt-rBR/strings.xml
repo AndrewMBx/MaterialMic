@@ -65,4 +65,21 @@
     <string name="control_mute">Silenciar</string>
     <string name="control_muted">Mudo</string>
     <string name="control_volume">Volume</string>
+    <string name="tab_pc">PC</string>
+    <string name="link_no_pc">Nenhum PC pareado</string>
+    <string name="link_off">Sem conexão</string>
+    <string name="link_searching">Procurando %1$s…</string>
+    <string name="link_connected">Enviando para %1$s</string>
+    <string name="pc_paired">Meus PCs</string>
+    <string name="pc_online">Na rede</string>
+    <string name="pc_forget">Esquecer</string>
+    <string name="pc_nearby">Na rede</string>
+    <string name="pc_none_nearby">Abra o receptor no PC, no mesmo Wi-Fi.</string>
+    <string name="pc_pair">Parear</string>
+    <string name="pair_connecting">Conectando…</string>
+    <string name="pair_compare">O código é o mesmo do PC?</string>
+    <string name="pair_match">Igual</string>
+    <string name="pair_no_match">Diferente</string>
+    <string name="pair_failed">Não deu certo. Tente de novo.</string>
+    <string name="pair_ok">OK</string>
 </resources>

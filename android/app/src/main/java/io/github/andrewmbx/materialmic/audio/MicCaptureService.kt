@@ -22,7 +22,20 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.github.andrewmbx.materialmic.MainActivity
 import io.github.andrewmbx.materialmic.R
-import io.github.andrewmbx.materialmic.settings.SettingsStore
+import io.github.andrewmbx.materialmic.net.LinkClient
+import io.github.andrewmbx.materialmic.net.PairingStore
+import io.github.andrewmbx.materialmic.settings.SettingsHub
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -42,11 +55,18 @@ class MicCaptureService : Service() {
     @Volatile
     private var generation = 0
 
+    /** Connection to the paired PC; lives as long as the service, across capture restarts. */
+    @Volatile
+    private var link: LinkClient? = null
+    private var stateJob: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopCapture()
+            stopLink()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -57,12 +77,15 @@ class MicCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        ensureLink()
         startCapture()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         stopCapture()
+        stopLink()
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -102,13 +125,87 @@ class MicCaptureService : Service() {
 
     private fun startCapture() {
         stopCapture()
-        val store = SettingsStore(this)
-        val settings = store.load()
-        LiveControls.setVolume(store.loadVolume())
+        val settings = SettingsHub.settings.value
         val stop = AtomicBoolean(false)
         val id = ++generation
         stopFlag = stop
         worker = Thread({ runCapture(settings, stop, id) }, "MaterialMic-capture").also { it.start() }
+    }
+
+    /** Connects to the paired PC (if any) and keeps its copy of the settings up to date. */
+    private fun ensureLink() {
+        val store = PairingStore(this)
+        val pc = store.selected()
+        if (pc == null) {
+            stopLink()
+            return
+        }
+        if (link?.pcId == pc.id) return
+        stopLink()
+        val client = LinkClient(this, pc, store, ::buildState, ::applyRemoteSet)
+        link = client
+        client.start()
+        stateJob = scope.launch {
+            combine(SettingsHub.settings, LiveControls.state) { _, _ -> }
+                .conflate()
+                .collect {
+                    link?.pushState()
+                    delay(STATE_PUSH_GAP_MS)
+                }
+        }
+    }
+
+    private fun stopLink() {
+        stateJob?.cancel()
+        stateJob = null
+        link?.stop()
+        link = null
+    }
+
+    private fun buildState(): JSONObject {
+        val settings = SettingsHub.settings.value
+        val live = LiveControls.state.value
+        val mics = JSONArray()
+        AudioInputs.list(this).forEach { mics.put(JSONObject().put("id", it.id).put("label", it.label)) }
+        return JSONObject()
+            .put("muted", live.muted)
+            .put("volume", live.volume.toDouble())
+            .put("echo", settings.echoCancellation)
+            .put("noise", settings.noiseSuppression)
+            .put("gain", settings.autoGain)
+            .put(
+                "can",
+                JSONObject()
+                    .put("echo", AcousticEchoCanceler.isAvailable())
+                    .put("noise", NoiseSuppressor.isAvailable())
+                    .put("gain", AutomaticGainControl.isAvailable()),
+            )
+            .put("mic", settings.deviceId ?: JSONObject.NULL)
+            .put("mics", mics)
+    }
+
+    /** The PC asked to change something. Runs on the link's reader thread. */
+    private fun applyRemoteSet(message: JSONObject) {
+        if (message.has("muted")) LiveControls.setMuted(message.optBoolean("muted"))
+        if (message.has("volume")) {
+            val volume = message.optDouble("volume", 1.0).toFloat()
+            LiveControls.setVolume(volume)
+            SettingsHub.saveVolume(LiveControls.state.value.volume)
+        }
+        val before = SettingsHub.settings.value
+        SettingsHub.update {
+            var next = it
+            if (message.has("echo")) next = next.copy(echoCancellation = message.optBoolean("echo"))
+            if (message.has("noise")) next = next.copy(noiseSuppression = message.optBoolean("noise"))
+            if (message.has("gain")) next = next.copy(autoGain = message.optBoolean("gain"))
+            if (message.has("mic")) {
+                next = next.copy(deviceId = if (message.isNull("mic")) null else message.optInt("mic"))
+            }
+            next
+        }
+        // Echo, noise, gain and microphone choices only take effect when the capture restarts.
+        if (SettingsHub.settings.value != before) mainHandler.post { startCapture() }
+        link?.pushState()
     }
 
     private fun stopCapture() {
@@ -176,6 +273,7 @@ class MicCaptureService : Service() {
                 check(read >= 0) { "AudioRecord.read failed: $read" }
                 frames++
                 applyLiveControls(buffer, read)
+                link?.sendFrame(buffer, read)
                 if (read > 0 && frames % LEVEL_EVERY_FRAMES == 0 && id == generation) {
                     publishLevel(buffer, read)
                 }
@@ -274,6 +372,7 @@ class MicCaptureService : Service() {
         /** Update the level meter every 4 frames (80 ms) to keep the UI cheap. */
         private const val LEVEL_EVERY_FRAMES = 4
         private const val STOP_JOIN_MS = 500L
+        private const val STATE_PUSH_GAP_MS = 150L
 
         /** Starts the capture, or restarts it with the latest settings if it is running. */
         fun start(context: Context) {

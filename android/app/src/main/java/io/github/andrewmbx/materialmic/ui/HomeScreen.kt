@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +53,15 @@ import io.github.andrewmbx.materialmic.audio.CaptureStatus
 import io.github.andrewmbx.materialmic.audio.LiveControls
 import io.github.andrewmbx.materialmic.audio.MicCaptureService
 import io.github.andrewmbx.materialmic.audio.MicSettings
+import io.github.andrewmbx.materialmic.net.LinkStatus
+import io.github.andrewmbx.materialmic.settings.SettingsHub
 
 @Composable
 fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val context = LocalContext.current
     val capture by CaptureStatus.state.collectAsStateWithLifecycle()
-    val settings = viewModel.settings
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val link by LinkStatus.state.collectAsStateWithLifecycle()
     val level by animateFloatAsState(targetValue = capture.level, label = "level")
     val live by LiveControls.state.collectAsStateWithLifecycle()
 
@@ -71,6 +75,20 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
             gain = AutomaticGainControl.isAvailable(),
         )
     }
+
+    val nearby by viewModel.nearby.collectAsStateWithLifecycle()
+    // Look for PCs on the network only while the PC page is open.
+    DisposableEffect(tab) {
+        if (tab == Tab.PC) viewModel.startDiscovery()
+        onDispose { viewModel.stopDiscovery() }
+    }
+
+    PairingDialog(
+        state = viewModel.pairing,
+        onMatch = { viewModel.answerPairing(true) },
+        onNoMatch = { viewModel.answerPairing(false) },
+        onDismiss = { viewModel.dismissPairing() },
+    )
 
     // Re-read the battery permission every time the app comes back to the foreground, so the
     // status is right after the system dialog or the settings screen closes.
@@ -133,12 +151,31 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             effects = effects,
                             activeDeviceLabel = activeDevice?.label,
                             muted = live.muted,
-                            volume = viewModel.volume,
+                            volume = live.volume,
+                            link = link,
+                            hasPairedPc = viewModel.pcs.isNotEmpty(),
                             onMutedChange = { LiveControls.setMuted(it) },
-                            onVolumeChange = { viewModel.changeVolume(it) },
-                            onVolumeChangeFinished = { viewModel.saveVolume() },
+                            onVolumeChange = { LiveControls.setVolume(it) },
+                            onVolumeChangeFinished = { SettingsHub.saveVolume(live.volume) },
                             onStart = { startOrRequest() },
                             onStop = { MicCaptureService.stop(context) },
+                        )
+
+                        Tab.PC -> PcTab(
+                            link = link,
+                            paired = viewModel.pcs,
+                            selectedId = viewModel.selectedPcId,
+                            nearby = nearby.values.filter { found -> viewModel.pcs.none { it.id == found.id } },
+                            onlineIds = nearby.keys,
+                            onSelect = {
+                                viewModel.selectPc(it)
+                                if (capture.running) MicCaptureService.start(context)
+                            },
+                            onForget = {
+                                viewModel.forgetPc(it)
+                                if (capture.running) MicCaptureService.start(context)
+                            },
+                            onPair = { viewModel.pairWith(it) },
                         )
 
                         Tab.MICROPHONE -> MicrophoneTab(
