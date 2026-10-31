@@ -5,6 +5,19 @@ The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
 ## [0.0.6] - 2026-10-31
 
+### Phone
+- The dock has 3 pages: Home, Microphone and Settings. The PC screen opens from the button at the
+  top right of Home.
+- Echo cancellation and automatic gain now really work: the phone records through its call
+  processing when either is on. Noise suppression moved to the PC (RNNoise), which cleans much
+  better and costs the phone no battery.
+- Microphones show where they are when the phone says so ("bottom", "back") or are numbered; the
+  Advanced section lists what the phone reports about each one.
+- Stereo (experimental): use both built-in microphones as left and right, with a level bar for each
+  side so you can tell which microphone is which, and a warning if the phone sends the same sound twice.
+- Low latency option (Settings): raw audio instead of Opus.
+- A release build (optimized, opens faster than the debug one) is built next to the debug one.
+
 ### Receiver (Windows)
 - Tray app with a small window, in the phone's Material 3 Expressive style. It shows and changes
   everything the phone has, in sync: mute, volume, level meters, microphone, echo, noise

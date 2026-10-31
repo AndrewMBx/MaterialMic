@@ -7,14 +7,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
-import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlin.math.max
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -62,26 +66,33 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val capture by CaptureStatus.state.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val link by LinkStatus.state.collectAsStateWithLifecycle()
-    val level by animateFloatAsState(targetValue = capture.level, label = "level")
+    val level by animateFloatAsState(targetValue = max(capture.levelL, capture.levelR), label = "level")
     val live by LiveControls.state.collectAsStateWithLifecycle()
 
     var tabIndex by rememberSaveable { mutableStateOf(0) }
     val tab = Tab.entries[tabIndex]
+    var showPc by rememberSaveable { mutableStateOf(false) }
 
     val effects = remember {
         EffectsAvailability(
             echo = AcousticEchoCanceler.isAvailable(),
-            noise = NoiseSuppressor.isAvailable(),
             gain = AutomaticGainControl.isAvailable(),
+            stereo = AudioInputs.builtInMicCount(context) >= 2,
         )
+    }
+    val micDetails = remember { AudioInputs.describeMicrophones(context) }
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull().orEmpty()
     }
 
     val nearby by viewModel.nearby.collectAsStateWithLifecycle()
-    // Look for PCs on the network only while the PC page is open.
-    DisposableEffect(tab) {
-        if (tab == Tab.PC) viewModel.startDiscovery()
+    // Look for PCs on the network only while the PC screen is open.
+    DisposableEffect(showPc) {
+        if (showPc) viewModel.startDiscovery()
         onDispose { viewModel.stopDiscovery() }
     }
+    BackHandler(enabled = showPc) { showPc = false }
 
     PairingDialog(
         state = viewModel.pairing,
@@ -125,6 +136,14 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val autoDevice = AudioInputs.resolve(viewModel.devices, settings.copy(deviceId = null))
     val activeDevice = viewModel.devices.firstOrNull { it.id == selectedDeviceId } ?: autoDevice
 
+    val pageModifier = Modifier
+        .fillMaxSize()
+        .windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+        )
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp, vertical = 16.dp)
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -132,15 +151,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
         Box(modifier = Modifier.fillMaxSize()) {
             Crossfade(targetState = tab, label = "tab") { current ->
                 Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                            ),
-                        )
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    modifier = pageModifier,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     when (current) {
@@ -148,34 +159,17 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             capture = capture,
                             level = level,
                             settings = settings,
-                            effects = effects,
                             activeDeviceLabel = activeDevice?.label,
-                            muted = live.muted,
-                            volume = live.volume,
                             link = link,
                             hasPairedPc = viewModel.pcs.isNotEmpty(),
+                            muted = live.muted,
+                            volume = live.volume,
                             onMutedChange = { LiveControls.setMuted(it) },
                             onVolumeChange = { LiveControls.setVolume(it) },
                             onVolumeChangeFinished = { SettingsHub.saveVolume(live.volume) },
+                            onOpenPc = { showPc = true },
                             onStart = { startOrRequest() },
                             onStop = { MicCaptureService.stop(context) },
-                        )
-
-                        Tab.PC -> PcTab(
-                            link = link,
-                            paired = viewModel.pcs,
-                            selectedId = viewModel.selectedPcId,
-                            nearby = nearby.values.filter { found -> viewModel.pcs.none { it.id == found.id } },
-                            onlineIds = nearby.keys,
-                            onSelect = {
-                                viewModel.selectPc(it)
-                                if (capture.running) MicCaptureService.start(context)
-                            },
-                            onForget = {
-                                viewModel.forgetPc(it)
-                                if (capture.running) MicCaptureService.start(context)
-                            },
-                            onPair = { viewModel.pairWith(it) },
                         )
 
                         Tab.MICROPHONE -> MicrophoneTab(
@@ -183,19 +177,17 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             devices = viewModel.devices,
                             selectedDeviceId = selectedDeviceId,
                             autoDeviceLabel = autoDevice?.label,
-                            builtInMicCount = viewModel.builtInMicCount,
-                            onChange = { transform -> change(transform) },
-                        )
-
-                        Tab.AUDIO -> AudioTab(
-                            settings = settings,
-                            effects = effects,
                             capture = capture,
+                            effects = effects,
+                            micDetails = micDetails,
                             onChange = { transform -> change(transform) },
                         )
 
-                        Tab.BACKGROUND -> BackgroundTab(
+                        Tab.SETTINGS -> SettingsTab(
+                            settings = settings,
                             allowed = unrestricted,
+                            version = version,
+                            onChange = { transform -> change(transform) },
                             onAllow = { requestUnrestricted(context) },
                             onAppInfo = { openAppInfo(context) },
                         )
@@ -210,6 +202,34 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                 onSelect = { tabIndex = it.ordinal },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+
+            // The PC screen covers everything, dock included, until the person goes back.
+            AnimatedVisibility(visible = showPc, enter = fadeIn(), exit = fadeOut()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column(
+                        modifier = pageModifier,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        PcScreen(
+                            link = link,
+                            paired = viewModel.pcs,
+                            selectedId = viewModel.selectedPcId,
+                            nearby = nearby.values.filter { found -> viewModel.pcs.none { it.id == found.id } },
+                            onlineIds = nearby.keys,
+                            onBack = { showPc = false },
+                            onSelect = {
+                                viewModel.selectPc(it)
+                                if (capture.running) MicCaptureService.start(context)
+                            },
+                            onForget = {
+                                viewModel.forgetPc(it)
+                                if (capture.running) MicCaptureService.start(context)
+                            },
+                            onPair = { viewModel.pairWith(it) },
+                        )
+                    }
+                }
+            }
         }
     }
 }

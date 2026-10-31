@@ -25,6 +25,9 @@ object LinkStatus {
     }
 }
 
+/** How the audio is sent: mono or stereo, and Opus or raw samples. */
+data class LinkFormat(val channels: Int, val raw: Boolean)
+
 /**
  * Keeps a connection to one paired PC: finds it, connects, sends the audio and keeps the
  * settings in sync. If the link drops it tries again by itself.
@@ -33,6 +36,7 @@ class LinkClient(
     private val context: Context,
     private val pc: PairedPc,
     private val store: PairingStore,
+    val format: LinkFormat,
     /** Builds the full `state` message for the PC. */
     private val buildState: () -> JSONObject,
     /** Called when the PC asks to change settings (`set` message). */
@@ -128,11 +132,11 @@ class LinkClient(
             val seal = Crypto.Sealer(keys.phoneToPc)
             val open = Crypto.Sealer(keys.pcToPhone)
 
-            val encoder = OpusEncoder.create()
+            val encoder = if (format.raw) null else OpusEncoder.create(format.channels)
             Wire.write(
                 output,
                 JSONObject().put("t", "stream").put("codec", if (encoder != null) "opus" else "pcm16")
-                    .put("rate", 48_000).put("frame_ms", 20),
+                    .put("channels", format.channels).put("rate", 48_000).put("frame_ms", 20),
                 seal,
             )
             val ready = Wire.read(input, open)
@@ -169,7 +173,7 @@ class LinkClient(
         private val writeLock = Any()
         private val audioLock = Any()
         private var counter = 0L
-        private val pcmBytes = ByteArray(960 * 2)
+        private val frameSamples = 960 * format.channels
         @Volatile private var closed = false
         @Volatile private var lastHeard = System.currentTimeMillis()
 
@@ -182,18 +186,24 @@ class LinkClient(
         }
 
         fun sendAudio(pcm: ShortArray, count: Int) {
-            if (closed || count != 960) return
+            if (closed || count != frameSamples) return
             synchronized(audioLock) {
                 if (closed) return
                 try {
                     val packets = if (encoder != null) {
                         encoder.encode(pcm, count)
                     } else {
-                        for (i in 0 until count) {
-                            pcmBytes[2 * i] = pcm[i].toByte()
-                            pcmBytes[2 * i + 1] = (pcm[i].toInt() shr 8).toByte()
+                        // Raw audio goes in short packets (480 samples, under 1 KiB) so each
+                        // one fits in a single network packet.
+                        (0 until count step RAW_PACKET_SAMPLES).map { start ->
+                            val end = minOf(start + RAW_PACKET_SAMPLES, count)
+                            ByteArray((end - start) * 2).also { bytes ->
+                                for (i in start until end) {
+                                    bytes[2 * (i - start)] = pcm[i].toByte()
+                                    bytes[2 * (i - start) + 1] = (pcm[i].toInt() shr 8).toByte()
+                                }
+                            }
                         }
-                        listOf(pcmBytes.copyOf())
                     }
                     for (payload in packets) {
                         val c = counter++
@@ -261,5 +271,6 @@ class LinkClient(
         const val CONNECT_MS = 4_000
         const val PING_MS = 3_000L
         const val DEAD_MS = 10_000L
+        const val RAW_PACKET_SAMPLES = 480
     }
 }

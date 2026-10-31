@@ -1,5 +1,9 @@
 package io.github.andrewmbx.materialmic.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,16 +13,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -35,15 +46,15 @@ import io.github.andrewmbx.materialmic.net.FoundPc
 import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkState
 import io.github.andrewmbx.materialmic.net.PairedPc
+import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** Home: status, level meter, start/stop and a summary of what is active. */
+/** Home: status, start/stop, mute and volume, and the button to pair with a PC. */
 @Composable
 internal fun HomeTab(
     capture: CaptureState,
     level: Float,
     settings: MicSettings,
-    effects: EffectsAvailability,
     activeDeviceLabel: String?,
     link: LinkState,
     hasPairedPc: Boolean,
@@ -52,16 +63,26 @@ internal fun HomeTab(
     onMutedChange: (Boolean) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onVolumeChangeFinished: () -> Unit,
+    onOpenPc: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
-    PageTitle(stringResource(R.string.home_title))
-
-    val enabledEffects = listOfNotNull(
-        if (effects.echo && settings.echoCancellation) stringResource(R.string.effect_echo) else null,
-        if (effects.noise && settings.noiseSuppression) stringResource(R.string.effect_noise) else null,
-        if (effects.gain && settings.autoGain) stringResource(R.string.effect_gain) else null,
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) { PageTitle(stringResource(R.string.home_title)) }
+        // Filled when a PC is connected, so the person sees the link at a glance.
+        if (link.phase == LinkPhase.CONNECTED) {
+            FilledIconButton(onClick = onOpenPc, modifier = Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_computer), stringResource(R.string.tab_pc))
+            }
+        } else {
+            FilledTonalIconButton(onClick = onOpenPc, modifier = Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_computer), stringResource(R.string.tab_pc))
+            }
+        }
+    }
 
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -93,10 +114,7 @@ internal fun HomeTab(
             }
         }
         Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { level },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth())
         capture.errorRes?.let { error ->
             Text(
                 text = stringResource(error),
@@ -181,15 +199,6 @@ internal fun HomeTab(
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
         )
-        Text(
-            text = if (enabledEffects.isEmpty()) {
-                stringResource(R.string.summary_effects_none)
-            } else {
-                stringResource(R.string.summary_effects_on, enabledEffects.joinToString(" · "))
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -201,19 +210,25 @@ private fun linkText(link: LinkState, hasPairedPc: Boolean): String = when {
     else -> stringResource(R.string.link_searching, link.pcName.orEmpty())
 }
 
-/** PC: the paired PCs, the ones nearby, and the connection. */
+/** The PC screen, opened from the button on Home: paired PCs, PCs on the network, pairing. */
 @Composable
-internal fun PcTab(
+internal fun PcScreen(
     link: LinkState,
     paired: List<PairedPc>,
     selectedId: String?,
     nearby: List<FoundPc>,
     onlineIds: Set<String>,
+    onBack: () -> Unit,
     onSelect: (String) -> Unit,
     onForget: (String) -> Unit,
     onPair: (FoundPc) -> Unit,
 ) {
-    PageTitle(stringResource(R.string.tab_pc))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+            Icon(painterResource(R.drawable.ic_back), stringResource(R.string.action_back))
+        }
+        PageTitle(stringResource(R.string.tab_pc))
+    }
 
     if (paired.isNotEmpty()) {
         SectionCard(title = stringResource(R.string.pc_paired)) {
@@ -257,14 +272,16 @@ internal fun PcTab(
     }
 }
 
-/** Microphone: which input, capture mode and direction. */
+/** Microphone: which one, stereo, effects, and (folded away) the advanced options. */
 @Composable
 internal fun MicrophoneTab(
     settings: MicSettings,
     devices: List<InputDevice>,
     selectedDeviceId: Int?,
     autoDeviceLabel: String?,
-    builtInMicCount: Int,
+    capture: CaptureState,
+    effects: EffectsAvailability,
+    micDetails: List<String>,
     onChange: ((MicSettings) -> MicSettings) -> Unit,
 ) {
     PageTitle(stringResource(R.string.tab_microphone))
@@ -283,125 +300,141 @@ internal fun MicrophoneTab(
                 onClick = { onChange { it.copy(deviceId = device.id) } },
             )
         }
-        if (builtInMicCount > 1) {
-            Text(
-                text = stringResource(R.string.mic_multi_hint, builtInMicCount),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
+    }
+
+    if (effects.stereo) {
+        SectionCard {
+            SwitchRow(
+                checked = settings.stereo,
+                title = stringResource(R.string.stereo_title),
+                subtitle = stringResource(R.string.stereo_desc),
+                onCheckedChange = { value -> onChange { it.copy(stereo = value) } },
             )
+            if (settings.stereo) {
+                if (capture.running && capture.stereo) {
+                    LevelBar(stringResource(R.string.stereo_left), capture.levelL)
+                    LevelBar(stringResource(R.string.stereo_right), capture.levelR)
+                    Text(
+                        text = stringResource(
+                            if (capture.stereoIdentical) R.string.stereo_identical else R.string.stereo_hint,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (capture.stereoIdentical) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                } else if (capture.stereoRefused) {
+                    Text(
+                        text = stringResource(R.string.stereo_refused),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
         }
     }
 
-    SectionCard(title = stringResource(R.string.section_capture_mode)) {
-        SourceOption.entries.forEach { option ->
-            ChoiceRow(
-                selected = settings.source == option,
-                title = stringResource(sourceTitle(option)),
-                subtitle = stringResource(sourceDescription(option)),
-                onClick = { onChange { it.copy(source = option) } },
-            )
-        }
-    }
-
-    SectionCard(title = stringResource(R.string.section_direction)) {
-        DirectionOption.entries.forEach { option ->
-            ChoiceRow(
-                selected = settings.direction == option,
-                title = stringResource(directionTitle(option)),
-                onClick = { onChange { it.copy(direction = option) } },
-            )
-        }
-        Text(
-            text = stringResource(R.string.direction_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-    }
-}
-
-/** Audio: only the effects this phone actually offers are shown. */
-@Composable
-internal fun AudioTab(
-    settings: MicSettings,
-    effects: EffectsAvailability,
-    capture: CaptureState,
-    onChange: ((MicSettings) -> MicSettings) -> Unit,
-) {
-    PageTitle(stringResource(R.string.section_processing))
-
-    SectionCard {
-        if (effects.echo) {
+    SectionCard(title = stringResource(R.string.section_processing)) {
+        if (effects.echo && !settings.stereo) {
             SwitchRow(
                 checked = settings.echoCancellation,
                 title = stringResource(R.string.effect_echo),
-                subtitle = effectSubtitle(
-                    description = R.string.effect_echo_desc,
-                    requested = settings.echoCancellation,
-                    running = capture.running,
-                    active = capture.echoActive,
-                ),
+                subtitle = stringResource(R.string.effect_echo_desc),
                 onCheckedChange = { value -> onChange { it.copy(echoCancellation = value) } },
             )
         }
-        if (effects.noise) {
-            SwitchRow(
-                checked = settings.noiseSuppression,
-                title = stringResource(R.string.effect_noise),
-                subtitle = effectSubtitle(
-                    description = R.string.effect_noise_desc,
-                    requested = settings.noiseSuppression,
-                    running = capture.running,
-                    active = capture.noiseActive,
-                ),
-                onCheckedChange = { value -> onChange { it.copy(noiseSuppression = value) } },
-            )
-        }
-        if (effects.gain) {
+        SwitchRow(
+            checked = settings.noiseSuppression,
+            title = stringResource(R.string.effect_noise),
+            subtitle = stringResource(R.string.effect_noise_desc),
+            onCheckedChange = { value -> onChange { it.copy(noiseSuppression = value) } },
+        )
+        if (effects.gain && !settings.stereo) {
             SwitchRow(
                 checked = settings.autoGain,
                 title = stringResource(R.string.effect_gain),
-                subtitle = effectSubtitle(
-                    description = R.string.effect_gain_desc,
-                    requested = settings.autoGain,
-                    running = capture.running,
-                    active = capture.gainActive,
-                ),
+                subtitle = stringResource(R.string.effect_gain_desc),
                 onCheckedChange = { value -> onChange { it.copy(autoGain = value) } },
             )
         }
-        if (!effects.echo && !effects.noise && !effects.gain) {
-            Text(
-                text = stringResource(R.string.effects_none_available),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
     }
 
-    val missing = listOfNotNull(
-        if (!effects.echo) stringResource(R.string.effect_echo) else null,
-        if (!effects.noise) stringResource(R.string.effect_noise) else null,
-        if (!effects.gain) stringResource(R.string.effect_gain) else null,
-    )
-    if (missing.isNotEmpty() && missing.size < 3) {
-        Text(
-            text = stringResource(R.string.effects_unavailable_note, missing.joinToString(", ")),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    SectionCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { advanced = !advanced },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.section_advanced),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(if (advanced) "−" else "+", style = MaterialTheme.typography.titleLarge)
+        }
+        AnimatedVisibility(visible = advanced) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.section_capture_mode),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                SourceOption.entries.forEach { option ->
+                    ChoiceRow(
+                        selected = settings.source == option,
+                        title = stringResource(sourceTitle(option)),
+                        subtitle = stringResource(sourceDescription(option)),
+                        onClick = { onChange { it.copy(source = option) } },
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.section_direction),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                DirectionOption.entries.forEach { option ->
+                    ChoiceRow(
+                        selected = settings.direction == option,
+                        title = stringResource(directionTitle(option)),
+                        onClick = { onChange { it.copy(direction = option) } },
+                    )
+                }
+                if (micDetails.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.mic_details),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    micDetails.forEach {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
-/** Background: whether Android may stop the app, and how to allow it. */
+/** Settings: staying alive in the background, the connection, and the version. */
 @Composable
-internal fun BackgroundTab(
+internal fun SettingsTab(
+    settings: MicSettings,
     allowed: Boolean,
+    version: String,
+    onChange: ((MicSettings) -> MicSettings) -> Unit,
     onAllow: () -> Unit,
     onAppInfo: () -> Unit,
 ) {
-    PageTitle(stringResource(R.string.tab_background))
+    PageTitle(stringResource(R.string.tab_settings))
 
     SectionCard(title = stringResource(R.string.section_battery)) {
         Text(
@@ -409,11 +442,7 @@ internal fun BackgroundTab(
                 if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted,
             ),
             style = MaterialTheme.typography.titleMedium,
-            color = if (allowed) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.error
-            },
+            color = if (allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
         )
         Text(
             text = stringResource(R.string.battery_text),
@@ -438,32 +467,35 @@ internal fun BackgroundTab(
         ) {
             Text(stringResource(R.string.battery_app_info))
         }
-    }
-
-    SectionCard {
         Text(
             text = stringResource(R.string.battery_samsung),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
         )
     }
-}
 
-@Composable
-private fun effectSubtitle(
-    description: Int,
-    requested: Boolean,
-    running: Boolean,
-    active: Boolean,
-): String = if (running && requested && !active) {
-    stringResource(R.string.effect_not_applied)
-} else {
-    stringResource(description)
+    SectionCard(title = stringResource(R.string.section_connection)) {
+        SwitchRow(
+            checked = settings.lowLatency,
+            title = stringResource(R.string.low_latency_title),
+            subtitle = stringResource(R.string.low_latency_desc),
+            onCheckedChange = { value -> onChange { it.copy(lowLatency = value) } },
+        )
+    }
+
+    Text(
+        text = stringResource(R.string.about_version, version),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 8.dp),
+    )
 }
 
 private fun sourceTitle(option: SourceOption): Int = when (option) {
     SourceOption.MIC -> R.string.source_mic
     SourceOption.VOICE_RECOGNITION -> R.string.source_voice
+    SourceOption.VOICE_COMMUNICATION -> R.string.source_call
     SourceOption.CAMCORDER -> R.string.source_camcorder
     SourceOption.UNPROCESSED -> R.string.source_unprocessed
 }
@@ -471,6 +503,7 @@ private fun sourceTitle(option: SourceOption): Int = when (option) {
 private fun sourceDescription(option: SourceOption): Int = when (option) {
     SourceOption.MIC -> R.string.source_mic_desc
     SourceOption.VOICE_RECOGNITION -> R.string.source_voice_desc
+    SourceOption.VOICE_COMMUNICATION -> R.string.source_call_desc
     SourceOption.CAMCORDER -> R.string.source_camcorder_desc
     SourceOption.UNPROCESSED -> R.string.source_unprocessed_desc
 }

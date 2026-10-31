@@ -6,6 +6,8 @@ import android.media.MediaRecorder
 enum class SourceOption(val androidSource: Int) {
     MIC(MediaRecorder.AudioSource.MIC),
     VOICE_RECOGNITION(MediaRecorder.AudioSource.VOICE_RECOGNITION),
+    /** The phone's call processing: what makes echo cancellation and gain actually work. */
+    VOICE_COMMUNICATION(MediaRecorder.AudioSource.VOICE_COMMUNICATION),
     CAMCORDER(MediaRecorder.AudioSource.CAMCORDER),
     UNPROCESSED(MediaRecorder.AudioSource.UNPROCESSED),
 }
@@ -21,4 +23,8 @@ data class MicSettings(
     val echoCancellation: Boolean = true,
     val noiseSuppression: Boolean = true,
     val autoGain: Boolean = false,
+    /** Use both built-in microphones as left and right (experimental). */
+    val stereo: Boolean = false,
+    /** Send raw audio instead of Opus: less delay, more Wi-Fi. */
+    val lowLatency: Boolean = false,
 )

@@ -11,8 +11,6 @@
 
     <string name="tab_home">Início</string>
     <string name="tab_microphone">Microfone</string>
-    <string name="tab_audio">Áudio</string>
-    <string name="tab_background">Segundo plano</string>
 
     <string name="summary_effects_none">Sem efeitos ligados</string>
     <string name="summary_effects_on">Ligados: %1$s</string>
@@ -26,11 +24,10 @@
     <string name="input_builtin">Microfone embutido</string>
     <string name="input_wired">Fone com fio</string>
     <string name="input_usb">Microfone USB</string>
-    <string name="mic_multi_hint">%1$d microfones embutidos. Teste as opções abaixo.</string>
 
     <string name="section_capture_mode">Modo de captura</string>
     <string name="source_mic">Padrão</string>
-    <string name="source_mic_desc">Padrão.</string>
+    <string name="source_mic_desc">Padrão. Vira Chamada se eco ou ganho estiver ligado.</string>
     <string name="source_voice">Reconhecimento de voz</string>
     <string name="source_voice_desc">Para fala.</string>
     <string name="source_camcorder">Câmera</string>
@@ -48,12 +45,9 @@
     <string name="effect_echo">Cancelamento de eco</string>
     <string name="effect_echo_desc">Bloqueia o som do próprio celular.</string>
     <string name="effect_noise">Supressão de ruído</string>
-    <string name="effect_noise_desc">Reduz o ruído de fundo.</string>
+    <string name="effect_noise_desc">Limpa a voz no PC.</string>
     <string name="effect_gain">Ganho automático</string>
     <string name="effect_gain_desc">Equilibra o volume.</string>
-    <string name="effect_not_applied">Não aplicado neste modo</string>
-    <string name="effects_unavailable_note">Não existe neste celular: %1$s.</string>
-    <string name="effects_none_available">Sem efeitos de som neste celular.</string>
 
     <string name="section_battery">Continuar em segundo plano</string>
     <string name="battery_status_ok">Permitido</string>
@@ -82,4 +76,35 @@
     <string name="pair_no_match">Diferente</string>
     <string name="pair_failed">Não deu certo. Tente de novo.</string>
     <string name="pair_ok">OK</string>
+    <string name="tab_settings">Configurações</string>
+    <string name="action_back">Voltar</string>
+    <string name="input_builtin_at">Microfone embutido (%1$s)</string>
+    <string name="input_builtin_n">Microfone embutido %1$d</string>
+    <string name="place_bottom">embaixo</string>
+    <string name="place_back">atrás</string>
+    <string name="place_top">em cima</string>
+    <string name="place_front">frente</string>
+    <string name="stereo_title">Estéreo</string>
+    <string name="stereo_desc">Os 2 microfones, esquerda e direita</string>
+    <string name="stereo_left">Esquerda</string>
+    <string name="stereo_right">Direita</string>
+    <string name="stereo_hint">Tape um microfone para ver de que lado ele é.</string>
+    <string name="stereo_identical">Mesmo som nos dois lados: o celular mandou mono.</string>
+    <string name="stereo_refused">Este celular não permite estéreo.</string>
+    <string name="section_advanced">Avançado</string>
+    <string name="mic_details">Microfones deste celular</string>
+    <string name="mic_loc_body">no aparelho</string>
+    <string name="mic_loc_external">externo</string>
+    <string name="mic_pos_top">metade de cima</string>
+    <string name="mic_pos_bottom">metade de baixo</string>
+    <string name="mic_dir_front">aponta para o lado da tela</string>
+    <string name="mic_dir_back">aponta para trás</string>
+    <string name="mic_dir_down">aponta para baixo</string>
+    <string name="mic_dir_up">aponta para cima</string>
+    <string name="source_call">Chamada</string>
+    <string name="source_call_desc">O processamento de chamadas do celular.</string>
+    <string name="section_connection">Conexão</string>
+    <string name="low_latency_title">Baixa latência</string>
+    <string name="low_latency_desc">Sem compressão: menos atraso, mais Wi-Fi.</string>
+    <string name="about_version">Material Mic %1$s</string>
 </resources>

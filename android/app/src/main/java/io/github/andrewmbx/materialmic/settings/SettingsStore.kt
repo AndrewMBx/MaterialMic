@@ -17,6 +17,8 @@ class SettingsStore(context: Context) {
         echoCancellation = prefs.getBoolean(KEY_ECHO, true),
         noiseSuppression = prefs.getBoolean(KEY_NOISE, true),
         autoGain = prefs.getBoolean(KEY_GAIN, false),
+        stereo = prefs.getBoolean(KEY_STEREO, false),
+        lowLatency = prefs.getBoolean(KEY_LOW_LATENCY, false),
     )
 
     fun save(settings: MicSettings) {
@@ -28,6 +30,8 @@ class SettingsStore(context: Context) {
         editor.putBoolean(KEY_ECHO, settings.echoCancellation)
         editor.putBoolean(KEY_NOISE, settings.noiseSuppression)
         editor.putBoolean(KEY_GAIN, settings.autoGain)
+        editor.putBoolean(KEY_STEREO, settings.stereo)
+        editor.putBoolean(KEY_LOW_LATENCY, settings.lowLatency)
         editor.apply()
     }
 
@@ -49,5 +53,7 @@ class SettingsStore(context: Context) {
         const val KEY_NOISE = "noise_suppression"
         const val KEY_GAIN = "auto_gain"
         const val KEY_VOLUME = "volume"
+        const val KEY_STEREO = "stereo"
+        const val KEY_LOW_LATENCY = "low_latency"
     }
 }

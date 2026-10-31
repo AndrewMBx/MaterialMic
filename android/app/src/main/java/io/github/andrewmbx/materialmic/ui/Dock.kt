@@ -35,10 +35,8 @@ internal enum class Tab(
     @DrawableRes val icon: Int,
 ) {
     HOME(R.string.tab_home, R.drawable.ic_home),
-    PC(R.string.tab_pc, R.drawable.ic_computer),
     MICROPHONE(R.string.tab_microphone, R.drawable.ic_mic),
-    AUDIO(R.string.tab_audio, R.drawable.ic_tune),
-    BACKGROUND(R.string.tab_background, R.drawable.ic_bolt),
+    SETTINGS(R.string.tab_settings, R.drawable.ic_settings),
 }
 
 /** A rounded dock that floats above the content. The selected item shows its label. */

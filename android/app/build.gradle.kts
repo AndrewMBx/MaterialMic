@@ -15,8 +15,9 @@ android {
         applicationId = "io.github.andrewmbx.materialmic"
         minSdk = 30
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.0.5"
+        versionCode = 6
+        versionName = "0.0.6"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     // The debug key is public on purpose and lives in the repository. Every CI build is then
@@ -28,14 +29,23 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Same public key for now, so release builds install like the debug ones.
+        create("release") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "Material Mic (debug)"
         }
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

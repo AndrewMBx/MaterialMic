@@ -12,6 +12,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -26,8 +27,9 @@ import androidx.compose.ui.unit.dp
 /** Which sound effects the phone offers for the microphone. */
 internal data class EffectsAvailability(
     val echo: Boolean,
-    val noise: Boolean,
     val gain: Boolean,
+    /** The phone has at least two built-in microphones. */
+    val stereo: Boolean,
 )
 
 @Composable
@@ -93,6 +95,22 @@ internal fun ChoiceRow(
                 )
             }
         }
+    }
+}
+
+/** A labeled level bar, e.g. for the left and right microphone. */
+@Composable
+internal fun LevelBar(label: String, level: Float) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.width(72.dp),
+        )
+        LinearProgressIndicator(progress = { level }, modifier = Modifier.weight(1f))
     }
 }
 

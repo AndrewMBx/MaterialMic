@@ -6,11 +6,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Opus encoding with the phone's own hardware/software codec (Android 10+), no extra library. */
-class OpusEncoder private constructor(private val codec: MediaCodec) : AutoCloseable {
+class OpusEncoder private constructor(private val codec: MediaCodec, private val channels: Int) : AutoCloseable {
     private val info = MediaCodec.BufferInfo()
     private var timestampUs = 0L
 
-    /** Encodes one 20 ms frame (960 samples). Returns the packets that are ready (usually one). */
+    /** Encodes one 20 ms frame (960 samples per channel, interleaved). Returns the packets that are ready (usually one). */
     fun encode(pcm: ShortArray, count: Int): List<ByteArray> {
         val packets = ArrayList<ByteArray>(2)
         val inIndex = codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
@@ -19,7 +19,7 @@ class OpusEncoder private constructor(private val codec: MediaCodec) : AutoClose
             buffer.clear()
             buffer.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, count)
             codec.queueInputBuffer(inIndex, 0, count * 2, timestampUs, 0)
-            timestampUs += count * 1_000_000L / SAMPLE_RATE
+            timestampUs += count / channels * 1_000_000L / SAMPLE_RATE
         }
         var wait = OUTPUT_TIMEOUT_US
         while (true) {
@@ -54,14 +54,14 @@ class OpusEncoder private constructor(private val codec: MediaCodec) : AutoClose
         private const val OUTPUT_TIMEOUT_US = 5_000L
 
         /** Returns null if this phone cannot encode Opus; the caller then sends raw audio. */
-        fun create(): OpusEncoder? = try {
-            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, SAMPLE_RATE, 1)
-            format.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
+        fun create(channels: Int = 1): OpusEncoder? = try {
+            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, SAMPLE_RATE, channels)
+            format.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE * channels)
             val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
             try {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 codec.start()
-                OpusEncoder(codec)
+                OpusEncoder(codec, channels)
             } catch (e: Exception) {
                 codec.release()
                 null

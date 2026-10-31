@@ -24,15 +24,73 @@ object AudioInputs {
     /** Input devices the user can pick from. */
     fun list(context: Context): List<InputDevice> {
         val manager = context.getSystemService(AudioManager::class.java)
-        return manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        val infos = manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
             .filter { it.type in SUPPORTED_TYPES }
-            .map { info ->
-                InputDevice(
-                    id = info.id,
-                    label = labelFor(context, info),
-                    builtIn = info.type == AudioDeviceInfo.TYPE_BUILTIN_MIC,
+        val builtInCount = infos.count { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        var builtInIndex = 0
+        return infos.map { info ->
+            val isBuiltIn = info.type == AudioDeviceInfo.TYPE_BUILTIN_MIC
+            InputDevice(
+                id = info.id,
+                label = if (isBuiltIn) {
+                    builtInLabel(context, info, builtInCount, ++builtInIndex)
+                } else {
+                    labelFor(context, info)
+                },
+                builtIn = isBuiltIn,
+            )
+        }
+    }
+
+    /**
+     * Phones with several built-in microphones list them all as "built-in microphone". The
+     * address often says where each one is ("bottom", "back"); if not, they are numbered.
+     */
+    private fun builtInLabel(context: Context, info: AudioDeviceInfo, count: Int, number: Int): String {
+        val address = info.address.lowercase()
+        val place = when {
+            "bottom" in address -> R.string.place_bottom
+            "back" in address || "rear" in address -> R.string.place_back
+            "top" in address -> R.string.place_top
+            "front" in address -> R.string.place_front
+            else -> null
+        }
+        return when {
+            place != null -> context.getString(R.string.input_builtin_at, context.getString(place))
+            count > 1 -> context.getString(R.string.input_builtin_n, number)
+            else -> context.getString(R.string.input_builtin)
+        }
+    }
+
+    /** One line per microphone the phone reports, with where it is and where it points. */
+    fun describeMicrophones(context: Context): List<String> = try {
+        context.getSystemService(AudioManager::class.java).microphones.mapIndexed { index, mic ->
+            val pos = mic.position
+            val dir = mic.orientation
+            val unknown = { c: MicrophoneInfo.Coordinate3F -> c.x == -1f && c.y == -1f && c.z == -1f }
+            val parts = buildList {
+                add(
+                    when (mic.location) {
+                        MicrophoneInfo.LOCATION_PERIPHERAL -> context.getString(R.string.mic_loc_external)
+                        else -> context.getString(R.string.mic_loc_body)
+                    },
                 )
+                if (!unknown(pos)) {
+                    add(context.getString(if (pos.y >= 0f) R.string.mic_pos_top else R.string.mic_pos_bottom))
+                }
+                if (!unknown(dir)) {
+                    when {
+                        dir.z > 0.5f -> add(context.getString(R.string.mic_dir_front))
+                        dir.z < -0.5f -> add(context.getString(R.string.mic_dir_back))
+                        dir.y < -0.5f -> add(context.getString(R.string.mic_dir_down))
+                        dir.y > 0.5f -> add(context.getString(R.string.mic_dir_up))
+                    }
+                }
             }
+            "${index + 1}. ${parts.joinToString(", ")}"
+        }
+    } catch (e: Exception) {
+        emptyList()
     }
 
     /**

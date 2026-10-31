@@ -14,7 +14,6 @@ import android.media.AudioRecord
 import android.media.MicrophoneDirection
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
-import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -23,6 +22,7 @@ import androidx.core.content.ContextCompat
 import io.github.andrewmbx.materialmic.MainActivity
 import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.net.LinkClient
+import io.github.andrewmbx.materialmic.net.LinkFormat
 import io.github.andrewmbx.materialmic.net.PairingStore
 import io.github.andrewmbx.materialmic.settings.SettingsHub
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +38,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
@@ -54,6 +55,10 @@ class MicCaptureService : Service() {
 
     @Volatile
     private var generation = 0
+
+    /** Set when the phone refused stereo; cleared when the person turns stereo off. */
+    @Volatile
+    private var stereoRefused = false
 
     /** Connection to the paired PC; lives as long as the service, across capture restarts. */
     @Volatile
@@ -140,19 +145,34 @@ class MicCaptureService : Service() {
             stopLink()
             return
         }
-        if (link?.pcId == pc.id) return
+        val format = desiredFormat()
+        if (link?.pcId == pc.id && link?.format == format) return
         stopLink()
-        val client = LinkClient(this, pc, store, ::buildState, ::applyRemoteSet)
+        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet)
         link = client
         client.start()
         stateJob = scope.launch {
             combine(SettingsHub.settings, LiveControls.state) { _, _ -> }
                 .conflate()
                 .collect {
+                    if (!SettingsHub.settings.value.stereo) stereoRefused = false
                     link?.pushState()
+                    // Stereo or raw audio changed: the stream must be set up again.
+                    if (desiredFormat() != link?.format) mainHandler.post { restartAll() }
                     delay(STATE_PUSH_GAP_MS)
                 }
         }
+    }
+
+    private fun desiredFormat(): LinkFormat {
+        val settings = SettingsHub.settings.value
+        return LinkFormat(channels = if (settings.stereo && !stereoRefused) 2 else 1, raw = settings.lowLatency)
+    }
+
+    /** Sets up the link and the capture again, e.g. after stereo or raw audio changed. */
+    private fun restartAll() {
+        ensureLink()
+        startCapture()
     }
 
     private fun stopLink() {
@@ -173,12 +193,14 @@ class MicCaptureService : Service() {
             .put("echo", settings.echoCancellation)
             .put("noise", settings.noiseSuppression)
             .put("gain", settings.autoGain)
+            .put("stereo", settings.stereo)
+            .put("low_latency", settings.lowLatency)
             .put(
                 "can",
                 JSONObject()
                     .put("echo", AcousticEchoCanceler.isAvailable())
-                    .put("noise", NoiseSuppressor.isAvailable())
-                    .put("gain", AutomaticGainControl.isAvailable()),
+                    .put("gain", AutomaticGainControl.isAvailable())
+                    .put("stereo", AudioInputs.builtInMicCount(this) >= 2),
             )
             .put("mic", settings.deviceId ?: JSONObject.NULL)
             .put("mics", mics)
@@ -198,13 +220,15 @@ class MicCaptureService : Service() {
             if (message.has("echo")) next = next.copy(echoCancellation = message.optBoolean("echo"))
             if (message.has("noise")) next = next.copy(noiseSuppression = message.optBoolean("noise"))
             if (message.has("gain")) next = next.copy(autoGain = message.optBoolean("gain"))
+            if (message.has("stereo")) next = next.copy(stereo = message.optBoolean("stereo"))
+            if (message.has("low_latency")) next = next.copy(lowLatency = message.optBoolean("low_latency"))
             if (message.has("mic")) {
                 next = next.copy(deviceId = if (message.isNull("mic")) null else message.optInt("mic"))
             }
             next
         }
-        // Echo, noise, gain and microphone choices only take effect when the capture restarts.
-        if (SettingsHub.settings.value != before) mainHandler.post { startCapture() }
+        // Echo, gain, stereo and microphone choices only take effect when the capture restarts.
+        if (SettingsHub.settings.value != before) mainHandler.post { restartAll() }
         link?.pushState()
     }
 
@@ -215,58 +239,77 @@ class MicCaptureService : Service() {
         stopFlag = null
     }
 
+    /** Which Android source to record from. The phone's call processing is what makes echo and gain work. */
+    private fun effectiveSource(settings: MicSettings, stereo: Boolean): SourceOption = when {
+        stereo -> if (settings.source == SourceOption.MIC) SourceOption.CAMCORDER else settings.source
+        settings.source == SourceOption.MIC && (settings.echoCancellation || settings.autoGain) ->
+            SourceOption.VOICE_COMMUNICATION
+        else -> settings.source
+    }
+
     @SuppressLint("MissingPermission")
     private fun runCapture(settings: MicSettings, stop: AtomicBoolean, id: Int) {
         var record: AudioRecord? = null
         var echo: AcousticEchoCanceler? = null
-        var noise: NoiseSuppressor? = null
         var gain: AutomaticGainControl? = null
+        val wantStereo = settings.stereo && !stereoRefused
         try {
+            val channels = if (wantStereo) 2 else 1
+            val mask = if (wantStereo) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
             val format = AudioFormat.Builder()
                 .setEncoding(ENCODING)
                 .setSampleRate(SAMPLE_RATE)
-                .setChannelMask(CHANNEL_MASK)
+                .setChannelMask(mask)
                 .build()
-            val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_MASK, ENCODING)
+            val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, mask, ENCODING)
             check(minBuffer > 0) { "Unsupported audio parameters" }
+            val source = effectiveSource(settings, wantStereo)
 
-            val created = AudioRecord.Builder()
-                .setAudioSource(settings.source.androidSource)
-                .setAudioFormat(format)
-                .setBufferSizeInBytes(maxOf(minBuffer, FRAME_SAMPLES * 2 * BUFFER_FRAMES))
-                .build()
+            val created = try {
+                AudioRecord.Builder()
+                    .setAudioSource(source.androidSource)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(maxOf(minBuffer, FRAME_SAMPLES * 2 * channels * BUFFER_FRAMES))
+                    .build()
+            } catch (e: Exception) {
+                if (wantStereo) refuseStereo(id)
+                throw e
+            }
             record = created
-            check(created.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord not initialized" }
+            if (created.state != AudioRecord.STATE_INITIALIZED) {
+                if (wantStereo) refuseStereo(id)
+                error("AudioRecord not initialized")
+            }
 
             applyRouting(created, settings)
 
+            // Echo and gain only for mono: the phone's call processing is a mono pipeline.
             val session = created.audioSessionId
-            if (settings.echoCancellation && AcousticEchoCanceler.isAvailable()) {
-                echo = AcousticEchoCanceler.create(session)?.also { it.enabled = true }
+            val callSource = source == SourceOption.VOICE_COMMUNICATION
+            if (!wantStereo && AcousticEchoCanceler.isAvailable() && (settings.echoCancellation || callSource)) {
+                echo = AcousticEchoCanceler.create(session)?.also { it.enabled = settings.echoCancellation }
             }
-            if (settings.noiseSuppression && NoiseSuppressor.isAvailable()) {
-                noise = NoiseSuppressor.create(session)?.also { it.enabled = true }
-            }
-            if (settings.autoGain && AutomaticGainControl.isAvailable()) {
-                gain = AutomaticGainControl.create(session)?.also { it.enabled = true }
+            if (!wantStereo && AutomaticGainControl.isAvailable() && (settings.autoGain || callSource)) {
+                gain = AutomaticGainControl.create(session)?.also { it.enabled = settings.autoGain }
             }
 
             created.startRecording()
-            val activeEcho = echo?.enabled == true
-            val activeNoise = noise?.enabled == true
-            val activeGain = gain?.enabled == true
+            val activeEcho = settings.echoCancellation && (callSource || echo?.enabled == true)
+            val activeGain = settings.autoGain && (callSource || gain?.enabled == true)
             if (id == generation) {
                 CaptureStatus.update {
                     CaptureState(
                         running = true,
-                        echoActive = activeEcho,
-                        noiseActive = activeNoise,
-                        gainActive = activeGain,
+                        stereo = wantStereo,
+                        stereoRefused = stereoRefused,
+                        echoActive = activeEcho && !wantStereo,
+                        gainActive = activeGain && !wantStereo,
                     )
                 }
             }
 
-            val buffer = ShortArray(FRAME_SAMPLES)
+            val buffer = ShortArray(FRAME_SAMPLES * channels)
+            val meter = LevelMeter(channels)
             var frames = 0
             while (!stop.get()) {
                 val read = created.read(buffer, 0, buffer.size)
@@ -275,16 +318,22 @@ class MicCaptureService : Service() {
                 applyLiveControls(buffer, read)
                 link?.sendFrame(buffer, read)
                 if (read > 0 && frames % LEVEL_EVERY_FRAMES == 0 && id == generation) {
-                    publishLevel(buffer, read)
+                    meter.update(buffer, read)
+                    CaptureStatus.update {
+                        it.copy(
+                            levelL = meter.levelL,
+                            levelR = meter.levelR,
+                            stereoIdentical = wantStereo && meter.identical,
+                        )
+                    }
                 }
             }
         } catch (e: Exception) {
-            if (id == generation) {
+            if (id == generation && !(wantStereo && stereoRefused)) {
                 CaptureStatus.update { it.copy(errorRes = R.string.error_capture) }
             }
         } finally {
             echo?.release()
-            noise?.release()
             gain?.release()
             record?.let {
                 try {
@@ -298,17 +347,71 @@ class MicCaptureService : Service() {
                 CaptureStatus.update {
                     it.copy(
                         running = false,
-                        level = 0f,
+                        levelL = 0f,
+                        levelR = 0f,
                         echoActive = false,
-                        noiseActive = false,
                         gainActive = false,
                     )
                 }
-                // The loop ended by itself (an error), so shut the service down.
-                if (!stop.get()) {
+                // The loop ended by itself (an error), so shut the service down,
+                // unless it only needs to restart in mono.
+                if (!stop.get() && !(wantStereo && stereoRefused)) {
                     mainHandler.post { stopSelf() }
                 }
             }
+        }
+    }
+
+    /** The phone cannot record stereo: remember it and restart the capture in mono. */
+    private fun refuseStereo(id: Int) {
+        if (id != generation) return
+        stereoRefused = true
+        mainHandler.post { restartAll() }
+    }
+
+    /** Peak levels per side, and whether both sides carry the very same sound. */
+    private class LevelMeter(private val channels: Int) {
+        var levelL = 0f
+        var levelR = 0f
+        var identical = false
+        private var identicalBlocks = 0
+
+        fun update(buffer: ShortArray, count: Int) {
+            var peakL = 0
+            var peakR = 0
+            var difference = 0L
+            var energy = 0L
+            if (channels == 2) {
+                var i = 0
+                while (i + 1 < count) {
+                    val l = buffer[i].toInt()
+                    val r = buffer[i + 1].toInt()
+                    peakL = maxOf(peakL, abs(l))
+                    peakR = maxOf(peakR, abs(r))
+                    difference += abs(l - r)
+                    energy += abs(l) + abs(r)
+                    i += 2
+                }
+            } else {
+                for (i in 0 until count) peakL = maxOf(peakL, abs(buffer[i].toInt()))
+                peakR = peakL
+            }
+            // The square root makes the meter react more like the ear does.
+            levelL = sqrt(peakL / 32768f).coerceIn(0f, 1f)
+            levelR = sqrt(peakR / 32768f).coerceIn(0f, 1f)
+            if (channels == 2 && max(peakL, peakR) > 800) {
+                identicalBlocks = if (difference * 50 < energy) identicalBlocks + 1 else 0
+                identical = identicalBlocks >= IDENTICAL_BLOCKS
+            } else if (channels == 2 && max(peakL, peakR) <= 800) {
+                // Too quiet to judge: keep the previous verdict.
+            } else {
+                identical = false
+            }
+        }
+
+        private companion object {
+            /** About a second of sound with no difference between the sides. */
+            const val IDENTICAL_BLOCKS = 12
         }
     }
 
@@ -342,17 +445,6 @@ class MicCaptureService : Service() {
                     .toShort()
             }
         }
-    }
-
-    private fun publishLevel(buffer: ShortArray, count: Int) {
-        var peak = 0
-        for (i in 0 until count) {
-            val value = abs(buffer[i].toInt())
-            if (value > peak) peak = value
-        }
-        // The square root makes the meter react more like the ear does.
-        val level = sqrt(peak / 32768f).coerceIn(0f, 1f)
-        CaptureStatus.update { it.copy(level = level) }
     }
 
     companion object {

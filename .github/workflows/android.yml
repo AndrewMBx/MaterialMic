@@ -32,7 +32,7 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew assembleDebug testDebugUnitTest --continue --stacktrace 2>&1 | tee build.log
+          ./gradlew assembleDebug assembleRelease testDebugUnitTest --continue --stacktrace 2>&1 | tee build.log
 
       # Shows the important build errors as annotations on the run page.
       - name: Report build errors
@@ -46,4 +46,12 @@ jobs:
         with:
           name: materialmic-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      # Faster and lighter than the debug build (optimized, no debug overhead). Installs next to
+      # the debug one as a separate app, so pair again the first time.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: materialmic-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
