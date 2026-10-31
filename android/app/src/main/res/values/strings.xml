@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Material Mic</string>
+
+    <string name="notification_channel_name">Microphone capture</string>
+    <string name="notification_title">Material Mic is using the microphone</string>
+
+    <string name="home_title">Material Mic</string>
+    <string name="status_running">Capturing</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="status_hint">Version 0.0.2: capture and level meter only. Sending audio to the PC comes next.</string>
+    <string name="action_start">Start</string>
+    <string name="action_stop">Stop</string>
+    <string name="error_capture">Could not capture audio. Check the microphone permission and that no other app is using the microphone.</string>
+
+    <string name="section_microphone">Microphone</string>
+    <string name="mic_auto">Automatic (recommended)</string>
+    <string name="mic_auto_using">Using: %1$s</string>
+    <string name="input_builtin">Built-in microphone</string>
+    <string name="input_wired">Wired headset</string>
+    <string name="input_usb">USB microphone</string>
+    <string name="mic_multi_hint">This phone has %1$d built-in microphones. Android decides which one to use; the options below can influence it.</string>
+
+    <string name="section_capture_mode">Capture mode</string>
+    <string name="source_mic">Standard</string>
+    <string name="source_mic_desc">Default Android microphone input.</string>
+    <string name="source_voice">Voice recognition</string>
+    <string name="source_voice_desc">Tuned for speech, without automatic gain.</string>
+    <string name="source_camcorder">Camera</string>
+    <string name="source_camcorder_desc">Often uses the microphone on the rear camera side.</string>
+    <string name="source_unprocessed">Unprocessed</string>
+    <string name="source_unprocessed_desc">Raw audio. Echo and noise effects may not apply.</string>
+
+    <string name="section_direction">Direction (experimental)</string>
+    <string name="direction_auto">Automatic</string>
+    <string name="direction_front">Towards you (front)</string>
+    <string name="direction_back">Away from you (back)</string>
+    <string name="direction_hint">Only some phones respect this setting.</string>
+
+    <string name="section_processing">Sound processing</string>
+    <string name="effect_echo">Echo cancellation</string>
+    <string name="effect_echo_desc">Reduces the phone\'s own sounds picked up by the microphone.</string>
+    <string name="effect_noise">Noise suppression</string>
+    <string name="effect_noise_desc">Reduces background noise.</string>
+    <string name="effect_gain">Automatic gain</string>
+    <string name="effect_gain_desc">Evens out the volume.</string>
+    <string name="effect_unavailable">Not available on this phone</string>
+    <string name="effect_not_applied">Not applied in this capture mode</string>
+
+    <string name="section_battery">Keep running in the background</string>
+    <string name="battery_text">Phones often stop apps to save battery. Allow Material Mic to run without restrictions.</string>
+    <string name="battery_samsung">On Samsung: Settings → Battery → Background usage limits → Never sleeping apps (names vary by version).</string>
+    <string name="battery_button">Open battery settings</string>
+</resources>

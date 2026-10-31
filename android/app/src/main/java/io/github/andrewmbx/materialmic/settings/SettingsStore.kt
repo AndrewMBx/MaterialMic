@@ -1,0 +1,46 @@
+package io.github.andrewmbx.materialmic.settings
+
+import android.content.Context
+import io.github.andrewmbx.materialmic.audio.DirectionOption
+import io.github.andrewmbx.materialmic.audio.MicSettings
+import io.github.andrewmbx.materialmic.audio.SourceOption
+
+/** Saves the microphone settings in SharedPreferences (no extra dependency needed). */
+class SettingsStore(context: Context) {
+
+    private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun load(): MicSettings = MicSettings(
+        deviceId = if (prefs.contains(KEY_DEVICE)) prefs.getInt(KEY_DEVICE, 0) else null,
+        source = prefs.getString(KEY_SOURCE, null).toEnumOrDefault(SourceOption.MIC),
+        direction = prefs.getString(KEY_DIRECTION, null).toEnumOrDefault(DirectionOption.AUTO),
+        echoCancellation = prefs.getBoolean(KEY_ECHO, true),
+        noiseSuppression = prefs.getBoolean(KEY_NOISE, true),
+        autoGain = prefs.getBoolean(KEY_GAIN, false),
+    )
+
+    fun save(settings: MicSettings) {
+        val editor = prefs.edit()
+        val deviceId = settings.deviceId
+        if (deviceId == null) editor.remove(KEY_DEVICE) else editor.putInt(KEY_DEVICE, deviceId)
+        editor.putString(KEY_SOURCE, settings.source.name)
+        editor.putString(KEY_DIRECTION, settings.direction.name)
+        editor.putBoolean(KEY_ECHO, settings.echoCancellation)
+        editor.putBoolean(KEY_NOISE, settings.noiseSuppression)
+        editor.putBoolean(KEY_GAIN, settings.autoGain)
+        editor.apply()
+    }
+
+    private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T =
+        this?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: default
+
+    private companion object {
+        const val FILE = "mic_settings"
+        const val KEY_DEVICE = "device_id"
+        const val KEY_SOURCE = "source"
+        const val KEY_DIRECTION = "direction"
+        const val KEY_ECHO = "echo_cancellation"
+        const val KEY_NOISE = "noise_suppression"
+        const val KEY_GAIN = "auto_gain"
+    }
+}

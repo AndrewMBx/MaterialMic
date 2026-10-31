@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Material Mic</string>
+
+    <string name="notification_channel_name">Captura do microfone</string>
+    <string name="notification_title">Material Mic está usando o microfone</string>
+
+    <string name="home_title">Material Mic</string>
+    <string name="status_running">Capturando</string>
+    <string name="status_stopped">Parado</string>
+    <string name="status_hint">Versão 0.0.2: só captura e medidor de volume. O envio do áudio para o PC vem a seguir.</string>
+    <string name="action_start">Iniciar</string>
+    <string name="action_stop">Parar</string>
+    <string name="error_capture">Não foi possível capturar o áudio. Confira a permissão do microfone e se nenhum outro app está usando o microfone.</string>
+
+    <string name="section_microphone">Microfone</string>
+    <string name="mic_auto">Automático (recomendado)</string>
+    <string name="mic_auto_using">Usando: %1$s</string>
+    <string name="input_builtin">Microfone embutido</string>
+    <string name="input_wired">Fone com fio</string>
+    <string name="input_usb">Microfone USB</string>
+    <string name="mic_multi_hint">Este celular tem %1$d microfones embutidos. O Android decide qual usar; as opções abaixo podem influenciar.</string>
+
+    <string name="section_capture_mode">Modo de captura</string>
+    <string name="source_mic">Padrão</string>
+    <string name="source_mic_desc">Entrada padrão do microfone do Android.</string>
+    <string name="source_voice">Reconhecimento de voz</string>
+    <string name="source_voice_desc">Ajustado para fala, sem ganho automático.</string>
+    <string name="source_camcorder">Câmera</string>
+    <string name="source_camcorder_desc">Costuma usar o microfone do lado da câmera traseira.</string>
+    <string name="source_unprocessed">Sem processamento</string>
+    <string name="source_unprocessed_desc">Áudio cru. Os efeitos de eco e ruído podem não funcionar.</string>
+
+    <string name="section_direction">Direção (experimental)</string>
+    <string name="direction_auto">Automática</string>
+    <string name="direction_front">Para você (frente)</string>
+    <string name="direction_back">Para longe de você (trás)</string>
+    <string name="direction_hint">Só alguns celulares respeitam esta opção.</string>
+
+    <string name="section_processing">Processamento de som</string>
+    <string name="effect_echo">Cancelamento de eco</string>
+    <string name="effect_echo_desc">Reduz os sons do próprio celular captados pelo microfone.</string>
+    <string name="effect_noise">Supressão de ruído</string>
+    <string name="effect_noise_desc">Reduz o ruído de fundo.</string>
+    <string name="effect_gain">Ganho automático</string>
+    <string name="effect_gain_desc">Equilibra o volume.</string>
+    <string name="effect_unavailable">Indisponível neste celular</string>
+    <string name="effect_not_applied">Não aplicado neste modo de captura</string>
+
+    <string name="section_battery">Continuar em segundo plano</string>
+    <string name="battery_text">Celulares costumam parar apps para economizar bateria. Permita que o Material Mic funcione sem restrições.</string>
+    <string name="battery_samsung">Em celulares Samsung: Configurações → Bateria → Limites de uso em segundo plano → Apps que nunca dormem (os nomes variam entre versões).</string>
+    <string name="battery_button">Abrir configurações de bateria</string>
+</resources>

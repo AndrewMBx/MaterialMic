@@ -4,8 +4,10 @@ Turn your Android phone into a wireless microphone for your Windows PC, with a
 [Material 3 Expressive](https://m3.material.io/) interface and fixes for the things
 that make existing phone-as-mic apps annoying.
 
-> **Status: 0.0.x, pre-alpha.** Nothing works yet. The repository currently holds the
-> project structure and the design notes in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+> **Status: 0.0.x, pre-alpha.** The Android app can capture the microphone and lets you
+> pick the input and toggle echo/noise processing, but it does not send audio to the PC
+> yet. The PC receiver has not been started. Design notes are in
+> [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Goals
 
