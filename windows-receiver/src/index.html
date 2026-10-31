@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Material Mic</title>
+<style>
+:root {
+  --primary: #006a60; --on-primary: #ffffff;
+  --primary-container: #74f8e5; --on-primary-container: #00201c;
+  --secondary-container: #cce8e2; --on-secondary-container: #05201c;
+  --surface: #f4fbf9; --on-surface: #161d1c; --on-surface-variant: #3f4947;
+  --surface-high: #e3eae8; --surface-highest: #dde4e2; --outline: #6f7977; --outline-variant: #bec9c6;
+  --error: #ba1a1a; --error-container: #ffdad6; --on-error-container: #410002;
+  --ok: #006a60;
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #53dbc9; --on-primary: #003731;
+    --primary-container: #005048; --on-primary-container: #74f8e5;
+    --secondary-container: #334b47; --on-secondary-container: #cce8e2;
+    --surface: #0e1513; --on-surface: #dde4e2; --on-surface-variant: #bec9c6;
+    --surface-high: #252b2a; --surface-highest: #303635; --outline: #899390; --outline-variant: #3f4947;
+    --error: #ffb4ab; --error-container: #93000a; --on-error-container: #ffdad6;
+    --ok: #53dbc9;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--surface); color: var(--on-surface);
+  font: 16px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+body { min-height: 100vh; }
+main { max-width: 900px; margin: 0 auto; padding: 16px 16px 32px; }
+header { display: flex; align-items: center; gap: 14px; padding: 8px 8px 16px; }
+.logo { width: 48px; height: 48px; border-radius: 16px; background: var(--primary); color: var(--on-primary);
+  display: grid; place-items: center; flex: none; }
+.logo svg { width: 28px; height: 28px; }
+header h1 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+@media (max-width: 480px) {
+  header { flex-wrap: wrap; }
+  .chip { margin-left: 0; order: 3; width: 100%; justify-content: center; }
+}
+header .sub { color: var(--on-surface-variant); font-size: 14px; }
+.chip { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
+  border-radius: 999px; background: var(--surface-high); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--outline); }
+.chip.on { background: var(--primary-container); color: var(--on-primary-container); }
+.chip.on i { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.col { display: grid; gap: 16px; }
+.card { background: var(--surface-high); border-radius: 28px; padding: 22px; }
+.card h2 { margin: 0 0 14px; font-size: 14px; font-weight: 700; letter-spacing: .02em; color: var(--primary); }
+.empty { text-align: center; padding: 36px 24px; }
+.empty svg { width: 96px; height: 96px; color: var(--primary); }
+.empty h2 { font-size: 22px; color: var(--on-surface); letter-spacing: 0; margin: 12px 0 8px; }
+.empty p { margin: 0 auto; max-width: 380px; color: var(--on-surface-variant); }
+.hidden { display: none !important; }
+
+.mute-row { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+.mute { width: 88px; height: 88px; border-radius: 32px; border: 0; cursor: pointer; flex: none;
+  background: var(--primary); color: var(--on-primary); display: grid; place-items: center;
+  transition: border-radius .35s var(--spring), background .2s, transform .15s; }
+.mute:hover { border-radius: 44px; }
+.mute:active { transform: scale(.94); }
+.mute.muted { background: var(--error-container); color: var(--on-error-container); border-radius: 44px; }
+.mute svg { width: 40px; height: 40px; }
+.mute-row .t { font-size: 20px; font-weight: 700; }
+.mute-row .s { color: var(--on-surface-variant); font-size: 14px; }
+
+.row { display: flex; align-items: center; gap: 14px; padding: 10px 0; }
+.row .grow { flex: 1; min-width: 0; }
+.row .name { font-size: 16px; }
+.row .hint { font-size: 13px; color: var(--on-surface-variant); }
+.val { font-weight: 700; color: var(--primary); min-width: 52px; text-align: right; }
+
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 40px; background: transparent; margin: 0; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 16px; border-radius: 8px;
+  background: linear-gradient(to right, var(--primary) var(--fill, 50%), var(--secondary-container) var(--fill, 50%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 6px; height: 40px; margin-top: -12px;
+  border-radius: 3px; background: var(--primary); border: 0; box-shadow: 0 0 0 4px var(--surface-high); transition: width .15s; }
+input[type=range]:active::-webkit-slider-thumb { width: 4px; }
+
+.meters { display: grid; gap: 8px; margin-top: 8px; }
+.meter { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--on-surface-variant); }
+.meter b { width: 12px; }
+.bar { flex: 1; height: 10px; border-radius: 5px; background: var(--secondary-container); overflow: hidden; }
+.bar > div { height: 100%; width: 0; border-radius: 5px; background: var(--primary); transition: width .12s linear; }
+
+.switch { position: relative; width: 52px; height: 32px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 16px; background: var(--surface-highest);
+  border: 2px solid var(--outline); transition: background .2s, border-color .2s; }
+.switch span::after { content: ""; position: absolute; left: 6px; top: 6px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--outline); transition: transform .3s var(--spring), width .2s, height .2s, background .2s, left .2s, top .2s; }
+.switch input:checked + span { background: var(--primary); border-color: var(--primary); }
+.switch input:checked + span::after { transform: translateX(20px); width: 24px; height: 24px; left: 2px; top: 2px; background: var(--on-primary); }
+.switch input:active + span::after { width: 28px; }
+
+.seg { display: flex; background: var(--surface-highest); border-radius: 999px; padding: 4px; gap: 4px; }
+.seg button { flex: 1; border: 0; background: transparent; color: var(--on-surface-variant); font: inherit; font-weight: 600;
+  padding: 10px 12px; border-radius: 999px; cursor: pointer; transition: background .25s, color .25s; }
+.seg button.sel { background: var(--primary); color: var(--on-primary); }
+
+select { width: 100%; font: inherit; color: var(--on-surface); background: var(--surface-highest);
+  border: 0; border-radius: 16px; padding: 14px 16px; cursor: pointer; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath fill='%23888' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; padding-right: 44px; }
+label.field { display: block; font-size: 13px; color: var(--on-surface-variant); margin: 10px 0 6px 4px; }
+.err { color: var(--error); font-size: 13px; margin-top: 6px; }
+
+.btn { border: 0; font: inherit; font-weight: 700; cursor: pointer; border-radius: 999px; padding: 12px 22px;
+  background: var(--primary); color: var(--on-primary); transition: border-radius .3s var(--spring), transform .15s; }
+.btn:active { transform: scale(.96); }
+.btn.tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
+.btn.text { background: transparent; color: var(--primary); padding: 8px 14px; }
+
+footer { margin-top: 20px; text-align: center; color: var(--on-surface-variant); font-size: 13px; }
+
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 16px; z-index: 5; }
+.dialog { background: var(--surface-high); border-radius: 32px; padding: 28px; width: 100%; max-width: 380px; text-align: center; }
+.dialog h3 { margin: 0 0 6px; font-size: 20px; }
+.dialog p { margin: 0; color: var(--on-surface-variant); }
+.code { font-size: 54px; font-weight: 800; letter-spacing: .08em; color: var(--primary); margin: 18px 0; font-variant-numeric: tabular-nums; }
+.dialog .btns { display: flex; gap: 12px; justify-content: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM17.3 11c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></div>
+    <div><h1>Material Mic</h1><div class="sub" id="pc"></div></div>
+    <div class="chip" id="chip"><i></i><span id="chipText"></span></div>
+  </header>
+
+  <div class="card empty hidden" id="empty">
+    <svg viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="28" y="10" width="40" height="76" rx="9"/><path d="M42 18h12"/><circle cx="48" cy="73" r="3" fill="currentColor"/>
+      <path d="M18 40c-5 5-5 13 0 18M78 40c5 5 5 13 0 18" opacity=".6"/></svg>
+    <h2 data-t="emptyTitle"></h2>
+    <p data-t="emptyBody"></p>
+  </div>
+
+  <div class="grid" id="main">
+    <div class="col" id="colA">
+      <section class="card" id="phoneCard">
+        <h2 data-t="phoneCard"></h2>
+        <div class="mute-row">
+          <button class="mute" id="mute" aria-label="mute"><svg id="muteIcon" viewBox="0 0 24 24" fill="currentColor"></svg></button>
+          <div><div class="t" id="muteTitle"></div><div class="s" id="muteSub"></div></div>
+        </div>
+        <div class="row"><div class="grow"><div class="name" data-t="volume"></div></div><div class="val" id="volVal"></div></div>
+        <input type="range" id="vol" min="0" max="200" step="1">
+        <div class="meters">
+          <div class="meter"><b>L</b><div class="bar"><div id="mL"></div></div></div>
+          <div class="meter"><b>R</b><div class="bar"><div id="mR"></div></div></div>
+        </div>
+        <div id="micBox">
+          <label class="field" data-t="mic"></label>
+          <select id="mic"></select>
+        </div>
+      </section>
+
+      <section class="card" id="fxCard">
+        <h2 data-t="effects"></h2>
+        <div class="row" id="rowEcho"><div class="grow"><div class="name" data-t="echo"></div></div><label class="switch"><input type="checkbox" data-key="echo"><span></span></label></div>
+        <div class="row"><div class="grow"><div class="name" data-t="noise"></div><div class="hint" data-t="noiseHint"></div></div><label class="switch"><input type="checkbox" data-key="noise"><span></span></label></div>
+        <div class="row" id="rowGain"><div class="grow"><div class="name" data-t="gain"></div></div><label class="switch"><input type="checkbox" data-key="gain"><span></span></label></div>
+        <div class="row" id="rowStereo"><div class="grow"><div class="name" data-t="stereo"></div><div class="hint" data-t="stereoHint"></div></div><label class="switch"><input type="checkbox" data-key="stereo"><span></span></label></div>
+        <label class="field" data-t="mode"></label>
+        <div class="seg" id="mode"><button data-v="0" data-t="modeOpus"></button><button data-v="1" data-t="modeLow"></button></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="card">
+        <h2 data-t="output"></h2>
+        <select id="out"></select>
+        <div class="hint" style="margin:8px 4px 0;color:var(--on-surface-variant);font-size:13px" data-t="outputHint"></div>
+        <div class="err" id="outErr"></div>
+      </section>
+
+      <section class="card">
+        <h2 data-t="monitor"></h2>
+        <div class="row"><div class="grow"><div class="name" data-t="monitorOn"></div><div class="hint" data-t="monitorHint"></div></div>
+          <label class="switch"><input type="checkbox" id="monOn"><span></span></label></div>
+        <div id="monBox">
+          <label class="field" data-t="device"></label>
+          <select id="monDev"></select>
+          <div class="row" style="margin-top:8px"><div class="grow"><div class="name" data-t="volume"></div></div><div class="val" id="monVal"></div></div>
+          <input type="range" id="monVol" min="0" max="200" step="1">
+          <div class="err" id="monErr"></div>
+        </div>
+      </section>
+
+      <section class="card" id="pairedCard">
+        <h2 data-t="paired"></h2>
+        <div id="paired"></div>
+      </section>
+    </div>
+  </div>
+  <footer id="stats"></footer>
+</main>
+
+<div class="scrim hidden" id="pairDlg">
+  <div class="dialog">
+    <h3 id="pairTitle"></h3>
+    <p data-t="pairAsk"></p>
+    <div class="code" id="pairCode"></div>
+    <div class="btns">
+      <button class="btn tonal" id="pairNo" data-t="different"></button>
+      <button class="btn" id="pairYes" data-t="same"></button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const T = {
+  pt: {
+    waiting: "Aguardando o celular", connected: n => "Conectado: " + n,
+    emptyTitle: "Abra o Material Mic no celular",
+    emptyBody: "Toque em Iniciar e ele se conecta sozinho. Primeira vez? No celular, toque no botão do PC (canto superior direito) e depois em Parear.",
+    phoneCard: "MICROFONE DO CELULAR", volume: "Volume", mic: "Microfone", auto: "Automático",
+    on: "Microfone ligado", muted: "Silenciado", tapMute: "Toque para silenciar", tapUnmute: "Toque para ligar",
+    effects: "EFEITOS", echo: "Cancelamento de eco", noise: "Supressão de ruído", noiseHint: "IA, feita aqui no PC",
+    gain: "Ganho automático", stereo: "Estéreo", stereoHint: "Usa os 2 microfones do celular",
+    mode: "Envio", modeOpus: "Compacto", modeLow: "Baixa latência",
+    output: "SAÍDA PARA OS APPS", outputHint: "Escolha CABLE Input para o celular aparecer como microfone.",
+    monitor: "OUVIR NO PC", monitorOn: "Ouvir o celular", monitorHint: "Toca também nos seus fones ou alto-falantes",
+    device: "Dispositivo", defaultDev: "Padrão do Windows", paired: "PAREADOS", forget: "Esquecer", none: "Nenhum celular pareado",
+    pairAsk: "O código é o mesmo do celular?", same: "Igual", different: "Diferente",
+    pairTitle: n => "Parear com " + n,
+    stats: s => `Atraso ${s.delay_ms} ms · Perdidos ${s.lost} · Jitter ${s.jitter_ms.toFixed(1)} ms · v${s.v}`,
+    notFound: "Dispositivo não encontrado; usando o padrão do Windows.", noOut: "Sem saída selecionada",
+  },
+  en: {
+    waiting: "Waiting for the phone", connected: n => "Connected: " + n,
+    emptyTitle: "Open Material Mic on your phone",
+    emptyBody: "Tap Start and it connects by itself. First time? On the phone, tap the PC button (top right) and then Pair.",
+    phoneCard: "PHONE MICROPHONE", volume: "Volume", mic: "Microphone", auto: "Automatic",
+    on: "Microphone on", muted: "Muted", tapMute: "Tap to mute", tapUnmute: "Tap to turn on",
+    effects: "EFFECTS", echo: "Echo cancellation", noise: "Noise suppression", noiseHint: "AI, done here on the PC",
+    gain: "Automatic gain", stereo: "Stereo", stereoHint: "Uses the phone's 2 microphones",
+    mode: "Sending", modeOpus: "Compact", modeLow: "Low latency",
+    output: "OUTPUT FOR APPS", outputHint: "Pick CABLE Input so the phone shows up as a microphone.",
+    monitor: "LISTEN ON THE PC", monitorOn: "Listen to the phone", monitorHint: "Also plays on your headphones or speakers",
+    device: "Device", defaultDev: "Windows default", paired: "PAIRED", forget: "Forget", none: "No phone paired",
+    pairAsk: "Is this the same code as on the phone?", same: "Same", different: "Different",
+    pairTitle: n => "Pair with " + n,
+    stats: s => `Delay ${s.delay_ms} ms · Lost ${s.lost} · Jitter ${s.jitter_ms.toFixed(1)} ms · v${s.v}`,
+    notFound: "Device not found; using the Windows default.", noOut: "No output selected",
+  },
+};
+const L = T[(navigator.language || "pt").toLowerCase().startsWith("pt") ? "pt" : "en"];
+document.documentElement.lang = L === T.pt ? "pt-BR" : "en";
+document.querySelectorAll("[data-t]").forEach(e => { e.textContent = L[e.dataset.t]; });
+
+const $ = id => document.getElementById(id);
+const token = new URLSearchParams(location.search).get("t") || "";
+const ICON_MIC = '<path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM17.3 11c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/>';
+const ICON_OFF = '<path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zM14.98 11.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/>';
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "X-Token": token, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return r.json();
+}
+
+// A setting the person just changed keeps its new value for a moment, so the page does not
+// jump back before the phone has confirmed it.
+const holds = {};
+const hold = k => { holds[k] = Date.now(); };
+const held = k => holds[k] && Date.now() - holds[k] < 1500;
+let dragging = null;
+
+function send(fields) { Object.keys(fields).forEach(hold); return api("/api/set", fields); }
+
+function fill(sel, options, value) {
+  const sig = JSON.stringify(options);
+  if (sel.dataset.sig !== sig) {
+    sel.dataset.sig = sig;
+    sel.innerHTML = "";
+    options.forEach(([v, text]) => { const o = document.createElement("option"); o.value = v; o.textContent = text; sel.appendChild(o); });
+  }
+  if (document.activeElement !== sel) sel.value = value;
+}
+
+function setRange(el, v) { el.value = v; el.style.setProperty("--fill", (v / 2) + "%"); }
+
+function render(s) {
+  const phone = s.phone, on = s.connected && phone;
+  $("pc").textContent = s.pc_name;
+  $("chip").className = "chip" + (on ? " on" : "");
+  $("chipText").textContent = on ? L.connected(s.phone_name) : L.waiting;
+  $("empty").classList.toggle("hidden", !!on);
+  $("phoneCard").classList.toggle("hidden", !on);
+  $("fxCard").classList.toggle("hidden", !on);
+
+  if (on) {
+    const muted = held("muted") ? holds.mutedVal : !!phone.muted;
+    $("mute").classList.toggle("muted", muted);
+    $("muteIcon").innerHTML = muted ? ICON_OFF : ICON_MIC;
+    $("muteTitle").textContent = muted ? L.muted : L.on;
+    $("muteSub").textContent = muted ? L.tapUnmute : L.tapMute;
+    if (dragging !== "vol" && !held("volume")) {
+      const v = Math.round((phone.volume ?? 1) * 100);
+      setRange($("vol"), v); $("volVal").textContent = v + "%";
+    }
+    const lv = s.levels.in;
+    $("mL").style.width = Math.round(lv[0] * 100) + "%";
+    $("mR").style.width = Math.round(lv[1] * 100) + "%";
+
+    const mics = phone.mics || [];
+    $("micBox").classList.toggle("hidden", mics.length === 0);
+    fill($("mic"), [["", L.auto], ...mics.map(m => [String(m.id), m.label])], held("mic") ? holds.micVal : String(phone.mic ?? ""));
+
+    const can = phone.can || {};
+    $("rowEcho").classList.toggle("hidden", can.echo === false);
+    $("rowGain").classList.toggle("hidden", can.gain === false);
+    $("rowStereo").classList.toggle("hidden", !can.stereo);
+    document.querySelectorAll("[data-key]").forEach(i => { if (!held(i.dataset.key)) i.checked = !!phone[i.dataset.key]; });
+    const low = held("low_latency") ? holds.lowVal : !!phone.low_latency;
+    document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("sel", (b.dataset.v === "1") === low));
+  }
+
+  const o = s.output, devs = o.devices;
+  const outList = devs.slice();
+  if (o.wanted && !outList.some(d => d === o.wanted)) {
+    const hit = outList.find(d => d.toLowerCase().includes(o.wanted.toLowerCase()));
+    if (!hit && o.current && !outList.includes(o.current)) outList.unshift(o.current);
+  }
+  const outValue = outList.find(d => d === o.wanted) || outList.find(d => d.toLowerCase().includes((o.wanted || "x").toLowerCase())) || o.current || "";
+  fill($("out"), outList.length ? outList.map(d => [d, d]) : [["", L.noOut]], outValue);
+  $("outErr").textContent = o.error ? L.notFound : "";
+
+  const m = s.monitor;
+  if (!held("monOn")) $("monOn").checked = m.enabled;
+  $("monBox").classList.toggle("hidden", !$("monOn").checked);
+  fill($("monDev"), [["", L.defaultDev], ...m.devices.map(d => [d, d])], m.device);
+  if (dragging !== "monVol" && !held("monVol")) { const v = Math.round(m.volume * 100); setRange($("monVol"), v); $("monVal").textContent = v + "%"; }
+  $("monErr").textContent = m.error ? L.notFound : "";
+
+  const paired = $("paired"), sig = JSON.stringify(s.phones);
+  if (paired.dataset.sig !== sig) {
+    paired.dataset.sig = sig; paired.innerHTML = "";
+    if (!s.phones.length) { const p = document.createElement("div"); p.className = "hint"; p.style.color = "var(--on-surface-variant)"; p.textContent = L.none; paired.appendChild(p); }
+    s.phones.forEach(p => {
+      const r = document.createElement("div"); r.className = "row";
+      const n = document.createElement("div"); n.className = "grow name"; n.textContent = p.name;
+      const b = document.createElement("button"); b.className = "btn text"; b.textContent = L.forget;
+      b.onclick = () => api("/api/forget", { id: p.id });
+      r.append(n, b); paired.appendChild(r);
+    });
+  }
+
+  const st = s.stats; $("stats").textContent = L.stats({ ...st, v: s.version });
+
+  const dlg = $("pairDlg");
+  dlg.classList.toggle("hidden", !s.pairing);
+  if (s.pairing) { $("pairTitle").textContent = L.pairTitle(s.pairing.name); $("pairCode").textContent = s.pairing.code; }
+}
+
+// Controls
+$("mute").onclick = () => { const now = $("mute").classList.contains("muted"); hold("muted"); holds.mutedVal = !now;
+  $("mute").classList.toggle("muted", !now); send({ muted: !now }); };
+let lastVol = 0;
+$("vol").addEventListener("pointerdown", () => dragging = "vol");
+addEventListener("pointerup", () => { dragging = null; });
+$("vol").oninput = e => { const v = +e.target.value; setRange(e.target, v); $("volVal").textContent = v + "%";
+  const now = Date.now(); if (now - lastVol > 80) { lastVol = now; send({ volume: v / 100 }); } };
+$("vol").onchange = e => send({ volume: +e.target.value / 100 });
+document.querySelectorAll("[data-key]").forEach(i => { i.onchange = () => send({ [i.dataset.key]: i.checked }); });
+document.querySelectorAll("#mode button").forEach(b => { b.onclick = () => { const low = b.dataset.v === "1";
+  hold("low_latency"); holds.lowVal = low; document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("sel", x === b)); send({ low_latency: low }); }; });
+$("mic").onchange = e => { holds.micVal = e.target.value; send({ mic: e.target.value === "" ? null : +e.target.value }); };
+$("out").onchange = e => api("/api/output", { name: e.target.value });
+$("monOn").onchange = e => { hold("monOn"); $("monBox").classList.toggle("hidden", !e.target.checked); api("/api/monitor", { enabled: e.target.checked }); };
+$("monDev").onchange = e => api("/api/monitor", { device: e.target.value });
+let lastMon = 0;
+$("monVol").addEventListener("pointerdown", () => dragging = "monVol");
+$("monVol").oninput = e => { const v = +e.target.value; setRange(e.target, v); $("monVal").textContent = v + "%"; hold("monVol");
+  const now = Date.now(); if (now - lastMon > 80) { lastMon = now; api("/api/monitor", { volume: v / 100 }); } };
+$("monVol").onchange = e => api("/api/monitor", { volume: +e.target.value / 100 });
+$("pairYes").onclick = () => api("/api/pair", { ok: true });
+$("pairNo").onclick = () => api("/api/pair", { ok: false });
+
+let busy = false;
+async function poll() {
+  if (busy) return; busy = true;
+  try { render(await api("/api/state")); } catch (e) { /* the receiver may be closing */ }
+  busy = false;
+}
+poll(); setInterval(poll, 300);
+</script>
+</body>
+</html>

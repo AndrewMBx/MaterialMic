@@ -1,87 +1,156 @@
-//! Console receiver. Run it, pair the phone once, then it reconnects by itself.
+// A Windows release build is a tray app: no console window. Use `--console` to see messages.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+//! Material Mic receiver. Run it, pair the phone once (the window shows a code to compare),
+//! then it reconnects by itself. The window controls the phone's settings in sync.
 
 use anyhow::Result;
-use materialmic::output;
+use materialmic::app::{App, Demo, WebUi};
+use materialmic::output::AudioOut;
 use materialmic::playback::Playback;
-use materialmic::server::{Controller, Server, Stats, Ui};
+use materialmic::server::{Controller, Server, Stats};
 use materialmic::store::{default_path, Store};
+use materialmic::{launch, web};
 use serde_json::json;
 use std::io::BufRead;
 use std::net::TcpListener;
-use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
-struct ConsoleUi {
-    pending: Mutex<Option<Sender<bool>>>,
+#[derive(Default)]
+struct Args {
+    console: bool,
+    demo: bool,
+    demo_disconnected: bool,
+    demo_pairing: bool,
+    minimized: bool,
+    output: Option<String>,
 }
 
-impl Ui for ConsoleUi {
-    fn confirm_pairing(&self, phone_name: &str, code: &str) -> bool {
-        let (tx, rx) = mpsc::channel();
-        *self.pending.lock().unwrap() = Some(tx);
-        println!("\nPairing with \"{phone_name}\". Code: {code}");
-        println!("If the phone shows the same code, type y and press Enter (n to refuse).");
-        let answer = rx.recv_timeout(Duration::from_secs(60)).unwrap_or(false);
-        *self.pending.lock().unwrap() = None;
-        answer
+fn parse_args() -> Args {
+    let mut args = Args::default();
+    let mut it = std::env::args().skip(1);
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--console" => args.console = true,
+            "--demo" => args.demo = true,
+            "--demo-disconnected" => {
+                args.demo = true;
+                args.demo_disconnected = true;
+            }
+            "--demo-pairing" => {
+                args.demo = true;
+                args.demo_pairing = true;
+            }
+            "--minimized" => args.minimized = true,
+            "--output" => args.output = it.next(),
+            _ => {}
+        }
     }
-
-    fn log(&self, message: &str) {
-        println!("{message}");
-    }
+    args
 }
 
 fn main() -> Result<()> {
-    let mut device = "CABLE Input".to_string();
-    let args: Vec<String> = std::env::args().collect();
-    if let Some(i) = args.iter().position(|a| a == "--output") {
-        if let Some(name) = args.get(i + 1) {
-            device = name.clone();
-        }
+    let args = parse_args();
+    #[cfg(windows)]
+    if args.console {
+        // A windowed program has no console of its own; borrow the one it was started from.
+        use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
+
+    // One receiver at a time: if another is running, just show its window.
+    let (http, port) = match web::bind_preferred() {
+        Some(bound) => bound,
+        None => {
+            if !args.demo {
+                if let Some(url) = launch::running_instance_url() {
+                    launch::open_ui(&url);
+                    return Ok(());
+                }
+            }
+            web::bind_any()?
+        }
+    };
+    let token = web::random_token();
 
     let name = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "PC".into());
-    let store = Arc::new(Store::open(default_path())?);
+    let store = Arc::new(Store::open(if args.demo { None } else { default_path() })?);
+    if let Some(output) = &args.output {
+        store.update_settings(|s| s.output = output.clone())?;
+    }
     let playback = Arc::new(Playback::default());
     let monitor = Arc::new(Playback::default());
-    let controller = Arc::new(Controller::default());
-    let ui = Arc::new(ConsoleUi { pending: Mutex::new(None) });
-    let stats = Arc::new(Stats::default());
-
-    let output = output::start(&device, playback.clone())?;
-    println!("Playing on: {}", output.device_name);
-
-    let listener = TcpListener::bind("0.0.0.0:0")?;
-    let port = listener.local_addr()?.port();
-    let _mdns = advertise(&name, &store.pc_id(), port)?;
-    println!("Material Mic receiver \"{name}\" is waiting on port {port}.");
-    println!("Commands: mute, unmute, vol <0-2>, echo|noise|gain on|off, state, stats, quit");
-
+    let ui = WebUi::new(args.console);
     let server = Arc::new(Server {
-        store,
+        store: store.clone(),
         ui: ui.clone(),
         playback: playback.clone(),
         monitor: monitor.clone(),
-        noise_on: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        controller: controller.clone(),
-        stats: stats.clone(),
-        name,
+        noise_on: Arc::new(AtomicBool::new(false)),
+        controller: Arc::new(Controller::default()),
+        stats: Arc::new(Stats::default()),
+        name: name.clone(),
     });
-    {
+    let audio = AudioOut::spawn(playback, monitor);
+    let demo = args.demo.then(|| Demo::new(!args.demo_disconnected));
+    let app = Arc::new(App::new(server.clone(), audio, ui.clone(), token.clone(), demo));
+    app.apply_saved_settings();
+
+    if args.demo {
+        if args.demo_pairing {
+            ui.show_fake("Galaxy S20 FE", "482913");
+        }
+    } else {
+        let listener = TcpListener::bind("0.0.0.0:0")?;
+        let tcp_port = listener.local_addr()?.port();
+        // Keep the announcement alive for as long as the program runs.
+        std::mem::forget(advertise(&name, &store.pc_id(), tcp_port)?);
         let server = server.clone();
         std::thread::spawn(move || {
             let _ = server.serve(listener);
         });
+        launch::write_instance(port, &token);
+    }
+    {
+        let app = app.clone();
+        std::thread::spawn(move || web::serve(http, port, app));
     }
 
+    let url = web::url(port, &token);
+    if args.console || cfg!(not(windows)) {
+        println!("Material Mic receiver \"{name}\". Window: {url}");
+    }
+    if !args.minimized && !args.demo && cfg!(windows) {
+        launch::open_ui(&url);
+    }
+
+    if args.console {
+        println!("Commands: mute, unmute, vol <0-2>, echo|noise|gain on|off, state, stats, quit");
+        console_loop(&app)?;
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        materialmic::tray::run(app, url)?;
+    }
+    #[cfg(not(windows))]
+    loop {
+        std::thread::park();
+    }
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
+fn console_loop(app: &Arc<App>) -> Result<()> {
+    let controller = &app.server.controller;
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         let words: Vec<&str> = line.split_whitespace().collect();
-        if let Some(tx) = ui.pending.lock().unwrap().as_ref() {
-            let _ = tx.send(matches!(words.first(), Some(&"y") | Some(&"s")));
+        if app.ui.current().is_some() {
+            app.ui.answer(matches!(words.first(), Some(&"y") | Some(&"s")));
             continue;
         }
         let ok = match words.as_slice() {
@@ -96,17 +165,7 @@ fn main() -> Result<()> {
                 true
             }
             ["stats"] => {
-                use std::sync::atomic::Ordering::Relaxed;
-                println!(
-                    "packets {} lost {} rejected {} underruns {} dropped samples {} jitter {:.1} ms, delay {} ms",
-                    stats.packets.load(Relaxed),
-                    stats.lost.load(Relaxed),
-                    stats.rejected.load(Relaxed),
-                    playback.underruns.load(Relaxed),
-                    playback.dropped.load(Relaxed),
-                    stats.jitter_ms10.load(Relaxed) as f32 / 10.0,
-                    playback.target_ms(),
-                );
+                println!("{}", serde_json::to_string_pretty(&app.state()["stats"])?);
                 true
             }
             ["quit"] => break,

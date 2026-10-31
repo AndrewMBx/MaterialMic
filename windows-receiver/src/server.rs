@@ -32,6 +32,7 @@ pub trait Ui: Send + Sync {
 pub struct Controller {
     sender: Mutex<Option<Sender<Value>>>,
     state: Mutex<Value>,
+    phone_name: Mutex<String>,
 }
 
 impl Controller {
@@ -45,6 +46,10 @@ impl Controller {
 
     pub fn state(&self) -> Value {
         self.state.lock().unwrap().clone()
+    }
+
+    pub fn phone_name(&self) -> String {
+        self.phone_name.lock().unwrap().clone()
     }
 
     pub fn connected(&self) -> bool {
@@ -195,6 +200,7 @@ impl Server {
 
         let (set_tx, set_rx) = mpsc::channel::<Value>();
         *self.controller.sender.lock().unwrap() = Some(set_tx);
+        *self.controller.phone_name.lock().unwrap() = phone_name.clone();
 
         // A reader thread keeps reading frames so the loop below can also send.
         let (event_tx, event_rx) = mpsc::channel::<Option<Value>>();

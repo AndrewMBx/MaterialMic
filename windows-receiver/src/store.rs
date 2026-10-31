@@ -15,10 +15,47 @@ pub struct Phone {
     pub key: String,
 }
 
+/// Things the person can change in the receiver's window.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Output for apps (a virtual cable). Matched by part of its name.
+    #[serde(default = "default_output")]
+    pub output: String,
+    /// Also play the phone on the PC's own speakers or headphones.
+    #[serde(default)]
+    pub monitor_enabled: bool,
+    /// Device for the monitor; empty means the Windows default.
+    #[serde(default)]
+    pub monitor_device: String,
+    #[serde(default = "default_volume")]
+    pub monitor_volume: f32,
+}
+
+fn default_output() -> String {
+    "CABLE Input".into()
+}
+
+fn default_volume() -> f32 {
+    1.0
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            output: default_output(),
+            monitor_enabled: false,
+            monitor_device: String::new(),
+            monitor_volume: 1.0,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Default)]
 struct Data {
     pc_id: String,
     phones: Vec<Phone>,
+    #[serde(default)]
+    settings: Settings,
 }
 
 pub struct Store {
@@ -51,6 +88,29 @@ impl Store {
         let data = self.data.lock().unwrap();
         let phone = data.phones.iter().find(|p| p.id == phone_id)?;
         unhex(&phone.key).ok()?.try_into().ok()
+    }
+
+    pub fn phones(&self) -> Vec<Phone> {
+        self.data.lock().unwrap().phones.clone()
+    }
+
+    pub fn remove_phone(&self, id: &str) -> Result<()> {
+        self.data.lock().unwrap().phones.retain(|p| p.id != id);
+        self.save()
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.data.lock().unwrap().settings.clone()
+    }
+
+    pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings> {
+        let updated = {
+            let mut data = self.data.lock().unwrap();
+            change(&mut data.settings);
+            data.settings.clone()
+        };
+        self.save()?;
+        Ok(updated)
     }
 
     pub fn add_phone(&self, id: &str, name: &str, key: &[u8; 32]) -> Result<()> {
