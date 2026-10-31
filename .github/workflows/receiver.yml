@@ -10,6 +10,9 @@ on:
       - "windows-receiver/**"
       - ".github/workflows/receiver.yml"
 
+permissions:
+  contents: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -52,3 +55,17 @@ jobs:
         with:
           name: materialmic-receiver-windows
           path: windows-receiver/target/release/materialmic-receiver.exe
+
+      - name: Publish the .exe to the windows-latest release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          cp target/release/materialmic-receiver.exe "MaterialMic-Receiver-${version}.exe"
+          gh release delete windows-latest --cleanup-tag --yes || true
+          gh release create windows-latest --prerelease \
+            --title "Windows receiver ${version} (latest build)" \
+            --notes "Latest build of the Windows receiver. Needs VB-CABLE to appear as a microphone." \
+            "MaterialMic-Receiver-${version}.exe"
