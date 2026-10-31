@@ -49,7 +49,7 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
         store.save(settings)
     }
 
-    fun setVolume(value: Float) {
+    fun changeVolume(value: Float) {
         volume = value
         LiveControls.setVolume(value)
     }
