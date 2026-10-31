@@ -38,8 +38,9 @@ jobs:
       - name: Report build errors
         if: failure()
         run: |
-          awk '/What went wrong/{c=8} c>0{print; c--} /^e: /{print} /error:/{print}' build.log \
-            | head -40 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::${line}"; done
+          msg=$(awk '/What went wrong/{c=70} c>0{print; c--} /^e: /{print}' build.log \
+            | head -90 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error::${msg}"
 
       - uses: actions/upload-artifact@v4
         with:
