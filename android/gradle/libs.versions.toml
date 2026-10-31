@@ -1,6 +1,6 @@
 [versions]
-agp = "8.13.0"
-kotlin = "2.2.20"
+agp = "9.4.0"
+kotlin = "2.3.0"
 composeBom = "2025.09.00"
 # Pinned on purpose: the Expressive APIs are internal in the stable 1.4.0 and public in 1.5.x.
 material3 = "1.5.0-beta02"

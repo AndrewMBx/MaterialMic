@@ -8,8 +8,7 @@ plugins {
 
 android {
     namespace = "io.github.andrewmbx.materialmic"
-    // 37 is needed by Material 3 1.5.x; AGP 8.13 only officially supports up to 36
-    // (see android.suppressUnsupportedCompileSdk in gradle.properties).
+    // Material 3 1.5.x (Expressive APIs) requires compileSdk 37 and AGP 9.1 or newer.
     compileSdk = 37
 
     defaultConfig {
