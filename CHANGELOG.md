@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.3] - 2026-10-31
+
+### Changed
+- New layout: a floating rounded dock with four pages (Home, Microphone, Audio, Background).
+- Home shows the status, the microphone in use and which effects are on.
+- Sound effects the phone does not offer are hidden, with a note, instead of shown dimmed.
+
+### Fixed
+- Background: the button now opens the system dialog for Material Mic only, the page shows
+  whether it is allowed (refreshed when you come back to the app), and there is a shortcut
+  to the app info screen.
+
 ## [0.0.2] - 2026-10-30
 
 ### Added

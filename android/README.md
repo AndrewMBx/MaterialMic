@@ -2,7 +2,7 @@
 
 The Material Mic phone app: Kotlin, Jetpack Compose and Material 3 Expressive.
 
-## Status (0.0.2)
+## Status (0.0.3)
 
 What exists:
 
@@ -11,9 +11,10 @@ What exists:
   built-in one), or a specific device. Lists wired and USB microphones too.
 - Capture mode (Android audio source) and an experimental microphone direction, which
   can help on phones with several built-in microphones.
-- Toggles for echo cancellation, noise suppression and automatic gain, with a note when
-  the phone does not offer them.
-- A level meter and a shortcut to the battery settings.
+- Toggles for echo cancellation, noise suppression and automatic gain; the ones the
+  phone does not offer are hidden, with a note.
+- A level meter, a floating dock to move between pages, and a Background page that
+  asks Android to let only Material Mic run unrestricted and shows whether it did.
 
 What does not exist yet: sending audio to the PC (discovery, pairing, transports,
 Opus). See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).

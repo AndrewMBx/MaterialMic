@@ -8,7 +8,15 @@
     <string name="home_title">Material Mic</string>
     <string name="status_running">Capturando</string>
     <string name="status_stopped">Parado</string>
-    <string name="status_hint">Versão 0.0.2: só captura e medidor de volume. O envio do áudio para o PC vem a seguir.</string>
+    <string name="status_hint">Versão 0.0.3: só captura e medidor de volume. O envio do áudio para o PC vem a seguir.</string>
+
+    <string name="tab_home">Início</string>
+    <string name="tab_microphone">Microfone</string>
+    <string name="tab_audio">Áudio</string>
+    <string name="tab_background">Segundo plano</string>
+
+    <string name="summary_effects_none">Nenhum efeito de som ligado</string>
+    <string name="summary_effects_on">Efeitos ligados: %1$s</string>
     <string name="action_start">Iniciar</string>
     <string name="action_stop">Parar</string>
     <string name="error_capture">Não foi possível capturar o áudio. Confira a permissão do microfone e se nenhum outro app está usando o microfone.</string>
@@ -44,11 +52,15 @@
     <string name="effect_noise_desc">Reduz o ruído de fundo.</string>
     <string name="effect_gain">Ganho automático</string>
     <string name="effect_gain_desc">Equilibra o volume.</string>
-    <string name="effect_unavailable">Indisponível neste celular</string>
     <string name="effect_not_applied">Não aplicado neste modo de captura</string>
+    <string name="effects_unavailable_note">Este celular não oferece: %1$s.</string>
+    <string name="effects_none_available">Este celular não oferece nenhum efeito de som para o microfone.</string>
 
     <string name="section_battery">Continuar em segundo plano</string>
-    <string name="battery_text">Celulares costumam parar apps para economizar bateria. Permita que o Material Mic funcione sem restrições.</string>
-    <string name="battery_samsung">Em celulares Samsung: Configurações → Bateria → Limites de uso em segundo plano → Apps que nunca dormem (os nomes variam entre versões).</string>
-    <string name="battery_button">Abrir configurações de bateria</string>
+    <string name="battery_status_ok">Permitido: o Android não vai parar o Material Mic</string>
+    <string name="battery_status_restricted">Ainda não permitido: o Android pode parar o Material Mic</string>
+    <string name="battery_text">Celulares costumam parar apps para economizar bateria. Permita que o Material Mic funcione sem restrições para a captura continuar quando você sair do app.</string>
+    <string name="battery_button">Permitir</string>
+    <string name="battery_app_info">Abrir informações do app</string>
+    <string name="battery_samsung">Em celulares Samsung, se o botão acima não mudar nada: Informações do app → Bateria → Sem restrições. Você também pode adicionar o Material Mic em Configurações → Bateria → Limites de uso em segundo plano → Apps que nunca dormem.</string>
 </resources>

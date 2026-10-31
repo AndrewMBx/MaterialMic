@@ -8,7 +8,15 @@
     <string name="home_title">Material Mic</string>
     <string name="status_running">Capturing</string>
     <string name="status_stopped">Stopped</string>
-    <string name="status_hint">Version 0.0.2: capture and level meter only. Sending audio to the PC comes next.</string>
+    <string name="status_hint">Version 0.0.3: capture and level meter only. Sending audio to the PC comes next.</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_microphone">Microphone</string>
+    <string name="tab_audio">Audio</string>
+    <string name="tab_background">Background</string>
+
+    <string name="summary_effects_none">No sound effects on</string>
+    <string name="summary_effects_on">Effects on: %1$s</string>
     <string name="action_start">Start</string>
     <string name="action_stop">Stop</string>
     <string name="error_capture">Could not capture audio. Check the microphone permission and that no other app is using the microphone.</string>
@@ -44,11 +52,15 @@
     <string name="effect_noise_desc">Reduces background noise.</string>
     <string name="effect_gain">Automatic gain</string>
     <string name="effect_gain_desc">Evens out the volume.</string>
-    <string name="effect_unavailable">Not available on this phone</string>
     <string name="effect_not_applied">Not applied in this capture mode</string>
+    <string name="effects_unavailable_note">This phone does not offer: %1$s.</string>
+    <string name="effects_none_available">This phone does not offer any sound effects for the microphone.</string>
 
     <string name="section_battery">Keep running in the background</string>
-    <string name="battery_text">Phones often stop apps to save battery. Allow Material Mic to run without restrictions.</string>
-    <string name="battery_samsung">On Samsung: Settings → Battery → Background usage limits → Never sleeping apps (names vary by version).</string>
-    <string name="battery_button">Open battery settings</string>
+    <string name="battery_status_ok">Allowed: Android will not stop Material Mic</string>
+    <string name="battery_status_restricted">Not allowed yet: Android may stop Material Mic</string>
+    <string name="battery_text">Phones often stop apps to save battery. Allow Material Mic to run without restrictions so the capture keeps going when you leave the app.</string>
+    <string name="battery_button">Allow</string>
+    <string name="battery_app_info">Open app info</string>
+    <string name="battery_samsung">On Samsung phones, if the button above does not change anything: App info → Battery → Unrestricted. You can also add Material Mic to Settings → Battery → Background usage limits → Never sleeping apps.</string>
 </resources>
