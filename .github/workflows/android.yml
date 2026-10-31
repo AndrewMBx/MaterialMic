@@ -31,7 +31,15 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          set -o pipefail
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+
+      # Shows the important build errors as annotations on the run page.
+      - name: Report build errors
+        if: failure()
+        run: |
+          awk '/What went wrong/{c=8} c>0{print; c--} /^e: /{print} /error:/{print}' build.log \
+            | head -40 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::${line}"; done
 
       - uses: actions/upload-artifact@v4
         with:
