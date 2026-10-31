@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.5] - 2026-10-31
+
+### Added
+- Audio to the PC over Wi-Fi: the phone finds the receiver by itself (mDNS), pairs once with a
+  6-digit code both screens show, then reconnects automatically. Audio is Opus (raw audio if the
+  phone cannot encode it), encrypted with AES-256-GCM.
+- Settings stay in sync between phone and PC (mute, volume, echo, noise, gain, microphone).
+- Android: new PC page (paired PCs, PCs on the network, pairing).
+- Windows receiver (Rust): console program that plays the audio on an output device
+  (default "CABLE Input"), with commands to change the phone's settings.
+- `docs/PROTOCOL.md`, and tests: a fake phone against the receiver, plus Android crypto tests
+  against values produced by the receiver.
+
 ## [0.0.4] - 2026-10-31
 
 ### Added

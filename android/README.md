@@ -16,8 +16,8 @@ What exists:
 - A level meter, a floating dock to move between pages, and a Background page that
   asks Android to let only Material Mic run unrestricted and shows whether it did.
 
-What does not exist yet: sending audio to the PC (discovery, pairing, transports,
-Opus). See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
+Sending audio to the PC works over Wi-Fi (see [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md)).
+USB and Bluetooth do not exist yet. See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 
 ## Open it in Android Studio
 
