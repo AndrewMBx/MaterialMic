@@ -1,0 +1,3 @@
+# libopus's old CMake files break with CMake 4 unless this minimum is set.
+[env]
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
