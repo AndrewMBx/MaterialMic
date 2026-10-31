@@ -1,0 +1,93 @@
+# Material Mic protocol, version 1 (draft)
+
+One phone talks to one PC. The phone streams audio; both sides can change the settings
+and stay in sync. Everything is encrypted with keys that only a paired phone and PC share.
+
+All numbers are big-endian. `b64` is standard Base64. JSON is UTF-8.
+
+## Roles and ports
+
+- **PC (receiver)** listens on a TCP port (control) and a UDP port (audio), and announces
+  itself with mDNS as `_materialmic._tcp.local.`. TXT records: `v=1`, `id=<pc id, 32 hex>`,
+  `name=<computer name>`.
+- **Phone (sender)** finds the PC with mDNS (Android `NsdManager`), connects over TCP, and
+  sends audio over UDP to the port the PC names in `ready`.
+
+Each device has a random 16-byte id, shown as 32 lowercase hex characters, created on first run.
+
+## Control channel (TCP)
+
+Frame: `u16 length` + `body`. Maximum body: 16 384 bytes.
+
+- Before keys exist (pairing and `hello`/`welcome`), `body` is JSON.
+- After `welcome`, `body` is `AES-256-GCM(key, nonce, plaintext = JSON)` followed by the
+  16-byte tag, no additional data. The nonce is `00 00 00 00` + `u64 counter`, counted
+  separately for each direction starting at 0. A frame that fails to decrypt closes the
+  connection.
+
+### Pairing (once per phone, needs the person to confirm a code)
+
+Keys: P-256 (secp256r1). Public keys are 65-byte uncompressed points (`04 || X || Y`).
+The shared secret `Z` is the 32-byte X coordinate of the ECDH result. Nonces are 16 random bytes.
+
+1. phone → PC `{"t":"pair1","v":1,"id":…,"name":…,"commit":b64(SHA-256(pkA || nA))}`
+2. PC → phone `{"t":"pair2","id":…,"name":…,"pk":b64(pkB),"n":b64(nB)}`
+3. phone → PC `{"t":"pair3","pk":b64(pkA),"n":b64(nA)}`. The PC checks the commitment from step 1.
+4. Both compute `transcript = pkA || pkB || nA || nB`, then:
+   - `pairing_key = HKDF-SHA256(ikm = Z, salt = transcript, info = "mm1 pairing key", 32 bytes)`
+   - `sas = u32(HKDF-SHA256(ikm = Z, salt = transcript, info = "mm1 sas", 4 bytes)) mod 1 000 000`,
+     shown as 6 digits with leading zeros.
+5. Each screen shows the code. If they match, the person confirms on both devices, and each side
+   sends `{"t":"pair_ok"}` (or `{"t":"pair_no"}`). A side stores the other device's id,
+   name and `pairing_key` once it has both sent and received `pair_ok`.
+
+The phone commits to its key before it sees the PC's, so a device in the middle cannot pick keys
+that make both codes match.
+
+### Session (every connection after pairing)
+
+1. phone → PC `{"t":"hello","v":1,"id":<phone id>,"n":b64(nA)}`
+2. PC → phone `{"t":"welcome","id":<pc id>,"n":b64(nB)}`, or `{"t":"error","code":"unknown_device"}`
+3. Both derive keys from `prk = HKDF-Extract(salt = nA || nB, ikm = pairing_key)`, then
+   `HKDF-Expand(prk, info, 32)` with these `info` strings:
+   `"mm1 phone-to-pc"`, `"mm1 pc-to-phone"` (control keys) and `"mm1 audio"` (audio key).
+   From here on every frame is encrypted. A correct first frame proves the other side has the key.
+4. phone → PC `{"t":"stream","codec":"opus"|"pcm16","rate":48000,"frame_ms":20}`
+5. PC → phone `{"t":"ready","udp":<port>,"sid":<u32>}`
+
+### Messages while connected
+
+| Message | From | Meaning |
+| --- | --- | --- |
+| `{"t":"state", …}` | phone | The full state: sent after `ready` and whenever something changes. |
+| `{"t":"set", …}` | PC | Change only the fields present. The phone applies them and replies with `state`. |
+| `{"t":"ping"}` / `{"t":"pong"}` | phone / PC | Every 3 s. No message for 10 s means the link is dead. |
+| `{"t":"bye"}` | either | Closing on purpose. |
+
+`state` fields: `muted` (bool), `volume` (number, 1.0 = unchanged, 0 to 2),
+`echo`, `noise`, `gain` (bool, whether the effect is on), `can` (`{"echo":bool,"noise":bool,"gain":bool}`,
+which effects the phone offers), `mic` (id or `null` for automatic), `mics` (`[{"id":int,"label":text}]`).
+`set` accepts `muted`, `volume`, `echo`, `noise`, `gain`, `mic`.
+
+## Audio (UDP)
+
+One datagram per frame (20 ms, 48 kHz, mono), from the phone to the PC.
+
+```
+byte 0      version (1)
+byte 1      kind (0 = audio)
+bytes 2-5   sid, from `ready`
+bytes 6-13  counter, starts at 0, +1 per frame
+bytes 14-   AES-256-GCM(audio key, nonce = sid || counter, aad = bytes 0-13, plaintext = payload) + 16-byte tag
+```
+
+Payload is one Opus packet (`opus`) or 960 little-endian 16-bit samples (`pcm16`, used if the
+phone cannot encode Opus). The PC drops packets that fail authentication, are older than the
+frame it is playing, or repeat a counter. A missing counter makes the PC conceal one frame.
+
+## Open points
+
+- QR code pairing as a shortcut: the PC's public key fingerprint in the QR would replace the
+  code comparison.
+- USB (`adb reverse`) and Bluetooth carry the same frames; only the transport changes.
+- Batching two frames per datagram to save phone radio wake-ups.

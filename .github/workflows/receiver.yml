@@ -1,0 +1,54 @@
+name: Receiver CI
+
+on:
+  push:
+    paths:
+      - "windows-receiver/**"
+      - ".github/workflows/receiver.yml"
+  pull_request:
+    paths:
+      - "windows-receiver/**"
+      - ".github/workflows/receiver.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: windows-receiver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows-receiver
+      - name: Test
+        run: set -o pipefail; cargo test 2>&1 | tee test.log
+      - name: Report test errors
+        if: failure()
+        run: |
+          msg=$(grep -E "^(error|test .* FAILED|thread|assertion)" -A4 test.log | head -40 | awk '{printf "%s%%0A", $0}')
+          echo "::error title=cargo test failed::$msg"
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows-receiver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows-receiver
+      - name: Build
+        shell: bash
+        run: set -o pipefail; cargo build --release 2>&1 | tee build.log
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          msg=$(grep -E "^(error|warning: unused)" -A6 build.log | head -50 | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Windows build failed::$msg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: materialmic-receiver-windows
+          path: windows-receiver/target/release/materialmic-receiver.exe

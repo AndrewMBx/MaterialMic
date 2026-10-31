@@ -1,0 +1,323 @@
+//! TCP control server: pairing, sessions, and the UDP audio receiver.
+
+use crate::crypto::{self, AudioCipher, Sealer};
+use crate::playback::{Playback, FRAME};
+use crate::store::Store;
+use crate::util::{b64, unb64};
+use crate::wire::{parse_audio_header, read_json, write_json, AUDIO_HEADER_LEN};
+use anyhow::{anyhow, bail, Context, Result};
+use audiopus::coder::Decoder;
+use audiopus::packet::Packet;
+use audiopus::{Channels, MutSignals, SampleRate};
+use p256::ecdh::EphemeralSecret;
+use p256::{EncodedPoint, PublicKey};
+use rand::{rngs::OsRng, Rng, RngCore};
+use serde_json::{json, Value};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub trait Ui: Send + Sync {
+    /// Shows the 6-digit code and returns true if the person says it matches the phone's.
+    fn confirm_pairing(&self, phone_name: &str, code: &str) -> bool;
+    fn log(&self, message: &str);
+}
+
+/// What the PC knows about the phone and a way to send it changes.
+#[derive(Default)]
+pub struct Controller {
+    sender: Mutex<Option<Sender<Value>>>,
+    state: Mutex<Value>,
+}
+
+impl Controller {
+    /// Asks the phone to change some settings, e.g. `{"muted": true}`.
+    pub fn set(&self, fields: Value) -> bool {
+        match self.sender.lock().unwrap().as_ref() {
+            Some(tx) => tx.send(fields).is_ok(),
+            None => false,
+        }
+    }
+
+    pub fn state(&self) -> Value {
+        self.state.lock().unwrap().clone()
+    }
+
+    pub fn connected(&self) -> bool {
+        self.sender.lock().unwrap().is_some()
+    }
+}
+
+#[derive(Default)]
+pub struct Stats {
+    pub packets: AtomicU64,
+    pub lost: AtomicU64,
+    pub rejected: AtomicU64,
+}
+
+pub struct Server {
+    pub store: Arc<Store>,
+    pub ui: Arc<dyn Ui>,
+    pub playback: Arc<Playback>,
+    pub controller: Arc<Controller>,
+    pub stats: Arc<Stats>,
+    pub name: String,
+}
+
+impl Server {
+    /// Accepts connections forever. Only one phone is served at a time.
+    pub fn serve(self: &Arc<Self>, listener: TcpListener) -> Result<()> {
+        for conn in listener.incoming() {
+            let Ok(conn) = conn else { continue };
+            let me = self.clone();
+            thread::spawn(move || {
+                let peer = conn.peer_addr().map(|a| a.to_string()).unwrap_or_default();
+                if let Err(e) = me.handle(conn) {
+                    me.ui.log(&format!("Connection from {peer} ended: {e:#}"));
+                }
+            });
+        }
+        Ok(())
+    }
+
+    fn handle(&self, mut conn: TcpStream) -> Result<()> {
+        conn.set_nodelay(true)?;
+        conn.set_read_timeout(Some(Duration::from_secs(30)))?;
+        let first = read_json(&mut conn, None)?;
+        match first["t"].as_str() {
+            Some("pair1") => self.pairing(conn, first),
+            Some("hello") => self.session(conn, first),
+            _ => bail!("unexpected first message"),
+        }
+    }
+
+    fn pairing(&self, mut conn: TcpStream, pair1: Value) -> Result<()> {
+        let phone_id = pair1["id"].as_str().context("missing id")?.to_string();
+        let phone_name = pair1["name"].as_str().unwrap_or("Phone").to_string();
+        let commit = unb64(pair1["commit"].as_str().context("missing commit")?)?;
+
+        let secret = EphemeralSecret::random(&mut OsRng);
+        let pk_b = EncodedPoint::from(secret.public_key()).as_bytes().to_vec();
+        let mut n_b = [0u8; 16];
+        OsRng.fill_bytes(&mut n_b);
+        write_json(
+            &mut conn,
+            None,
+            &json!({"t":"pair2","id":self.store.pc_id(),"name":self.name,"pk":b64(&pk_b),"n":b64(&n_b)}),
+        )?;
+
+        let pair3 = read_json(&mut conn, None)?;
+        let pk_a = unb64(pair3["pk"].as_str().context("missing pk")?)?;
+        let n_a = unb64(pair3["n"].as_str().context("missing n")?)?;
+        if crypto::commitment(&pk_a, &n_a).as_slice() != commit.as_slice() {
+            bail!("pairing commitment does not match");
+        }
+        let phone_pk = PublicKey::from_sec1_bytes(&pk_a).map_err(|_| anyhow!("bad public key"))?;
+        let z = secret.diffie_hellman(&phone_pk);
+        let (key, code) = crypto::pairing_secrets(z.raw_secret_bytes(), &pk_a, &pk_b, &n_a, &n_b);
+
+        // The person has up to a minute to compare the codes.
+        conn.set_read_timeout(Some(Duration::from_secs(90)))?;
+        let accepted = self.ui.confirm_pairing(&phone_name, &code);
+        write_json(&mut conn, None, &json!({"t": if accepted { "pair_ok" } else { "pair_no" }}))?;
+        let answer = read_json(&mut conn, None)?;
+        if accepted && answer["t"] == "pair_ok" {
+            self.store.add_phone(&phone_id, &phone_name, &key)?;
+            self.ui.log(&format!("Paired with {phone_name}."));
+            Ok(())
+        } else {
+            bail!("pairing was not confirmed on both devices")
+        }
+    }
+
+    fn session(&self, mut conn: TcpStream, hello: Value) -> Result<()> {
+        let phone_id = hello["id"].as_str().context("missing id")?;
+        let n_a = unb64(hello["n"].as_str().context("missing n")?)?;
+        let Some(pairing_key) = self.store.key_for(phone_id) else {
+            write_json(&mut conn, None, &json!({"t":"error","code":"unknown_device"}))?;
+            bail!("unknown phone {phone_id}");
+        };
+        let mut n_b = [0u8; 16];
+        OsRng.fill_bytes(&mut n_b);
+        write_json(&mut conn, None, &json!({"t":"welcome","id":self.store.pc_id(),"n":b64(&n_b)}))?;
+
+        let keys = crypto::session_keys(&pairing_key, &n_a, &n_b);
+        let mut open = Sealer::new(&keys.phone_to_pc);
+        let mut seal = Sealer::new(&keys.pc_to_phone);
+
+        let stream_msg = read_json(&mut conn, Some(&mut open))?;
+        if stream_msg["t"] != "stream" {
+            bail!("expected stream");
+        }
+        let codec = match stream_msg["codec"].as_str() {
+            Some("opus") => Codec::Opus,
+            Some("pcm16") => Codec::Pcm16,
+            _ => bail!("unsupported codec"),
+        };
+
+        let udp = UdpSocket::bind("0.0.0.0:0")?;
+        udp.set_read_timeout(Some(Duration::from_millis(250)))?;
+        let port = udp.local_addr()?.port();
+        let sid: u32 = OsRng.gen();
+        write_json(&mut conn, Some(&mut seal), &json!({"t":"ready","udp":port,"sid":sid}))?;
+
+        let phone_name = hello["name"].as_str().unwrap_or("phone").to_string();
+        self.ui.log(&format!("{phone_name} connected (audio: {codec:?})."));
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let audio = {
+            let (stop, playback, stats) = (stop.clone(), self.playback.clone(), self.stats.clone());
+            let cipher = AudioCipher::new(&keys.audio);
+            thread::spawn(move || receive_audio(udp, sid, cipher, codec, playback, stats, stop))
+        };
+
+        let (set_tx, set_rx) = mpsc::channel::<Value>();
+        *self.controller.sender.lock().unwrap() = Some(set_tx);
+
+        // A reader thread keeps reading frames so the loop below can also send.
+        let (event_tx, event_rx) = mpsc::channel::<Option<Value>>();
+        let mut reader = conn.try_clone()?;
+        reader.set_read_timeout(None)?;
+        thread::spawn(move || loop {
+            match read_json(&mut reader, Some(&mut open)) {
+                Ok(v) => {
+                    if event_tx.send(Some(v)).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => {
+                    let _ = event_tx.send(None);
+                    break;
+                }
+            }
+        });
+
+        let result = self.control_loop(&mut conn, &mut seal, &event_rx, &set_rx);
+
+        stop.store(true, Ordering::Relaxed);
+        *self.controller.sender.lock().unwrap() = None;
+        *self.controller.state.lock().unwrap() = Value::Null;
+        let _ = conn.shutdown(std::net::Shutdown::Both);
+        let _ = audio.join();
+        self.playback.clear();
+        self.ui.log(&format!("{phone_name} disconnected."));
+        result
+    }
+
+    fn control_loop(
+        &self,
+        conn: &mut TcpStream,
+        seal: &mut Sealer,
+        events: &Receiver<Option<Value>>,
+        sets: &Receiver<Value>,
+    ) -> Result<()> {
+        let mut last_heard = Instant::now();
+        loop {
+            while let Ok(fields) = sets.try_recv() {
+                let mut msg = fields;
+                msg["t"] = json!("set");
+                write_json(conn, Some(seal), &msg)?;
+            }
+            match events.recv_timeout(Duration::from_millis(100)) {
+                Ok(Some(msg)) => {
+                    last_heard = Instant::now();
+                    match msg["t"].as_str() {
+                        Some("state") => *self.controller.state.lock().unwrap() = msg,
+                        Some("ping") => write_json(conn, Some(seal), &json!({"t":"pong"}))?,
+                        Some("bye") => return Ok(()),
+                        _ => {}
+                    }
+                }
+                Ok(None) => return Ok(()),
+                Err(RecvTimeoutError::Timeout) => {
+                    if last_heard.elapsed() > Duration::from_secs(10) {
+                        bail!("no message from the phone for 10 seconds");
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Codec {
+    Opus,
+    Pcm16,
+}
+
+fn receive_audio(
+    udp: UdpSocket,
+    sid: u32,
+    cipher: AudioCipher,
+    codec: Codec,
+    playback: Arc<Playback>,
+    stats: Arc<Stats>,
+    stop: Arc<AtomicBool>,
+) {
+    let mut decoder = match codec {
+        Codec::Opus => Decoder::new(SampleRate::Hz48000, Channels::Mono).ok(),
+        Codec::Pcm16 => None,
+    };
+    let mut buf = [0u8; 2048];
+    let mut next: Option<u64> = None;
+    let mut pcm = [0f32; FRAME];
+
+    while !stop.load(Ordering::Relaxed) {
+        let Ok((n, _from)) = udp.recv_from(&mut buf) else { continue };
+        let packet = &buf[..n];
+        let Some((packet_sid, counter)) = parse_audio_header(packet) else {
+            stats.rejected.fetch_add(1, Ordering::Relaxed);
+            continue;
+        };
+        if packet_sid != sid || next.is_some_and(|expected| counter < expected) {
+            stats.rejected.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
+        let Ok(payload) = cipher.open(sid, counter, &packet[..AUDIO_HEADER_LEN], &packet[AUDIO_HEADER_LEN..]) else {
+            stats.rejected.fetch_add(1, Ordering::Relaxed);
+            continue;
+        };
+
+        // A gap: count it and cover one frame. Opus guesses from what came before;
+        // raw audio just gets a frame of silence.
+        if let Some(expected) = next {
+            if counter > expected {
+                stats.lost.fetch_add(counter - expected, Ordering::Relaxed);
+                let concealed = decoder.as_mut().is_some_and(|dec| {
+                    MutSignals::try_from(&mut pcm[..])
+                        .ok()
+                        .and_then(|out| dec.decode_float(None, out, false).ok())
+                        .is_some()
+                });
+                if !concealed {
+                    pcm.fill(0.0);
+                }
+                playback.push(&pcm);
+            }
+        }
+        next = Some(counter + 1);
+
+        let decoded = match codec {
+            Codec::Opus => decoder.as_mut().and_then(|d| {
+                let input = Packet::try_from(&payload[..]).ok()?;
+                let out = MutSignals::try_from(&mut pcm[..]).ok()?;
+                d.decode_float(Some(input), out, false).ok()
+            }),
+            Codec::Pcm16 if payload.len() == FRAME * 2 => {
+                for (slot, bytes) in pcm.iter_mut().zip(payload.chunks_exact(2)) {
+                    *slot = i16::from_le_bytes([bytes[0], bytes[1]]) as f32 / 32768.0;
+                }
+                Some(FRAME)
+            }
+            Codec::Pcm16 => None,
+        };
+        if let Some(count) = decoded {
+            playback.push(&pcm[..count]);
+            stats.packets.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}

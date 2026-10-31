@@ -43,3 +43,4 @@ Thumbs.db
 
 # Public debug key on purpose: it keeps CI builds signed with the same key so the APK updates in place.
 !android/app/debug.keystore
+target/

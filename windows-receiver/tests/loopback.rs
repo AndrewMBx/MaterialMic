@@ -1,0 +1,261 @@
+//! A fake phone talks to the real server over loopback: pairing, session, audio, control.
+
+use audiopus::coder::Encoder;
+use audiopus::{Application, Channels, SampleRate};
+use materialmic::crypto::{self, AudioCipher, Sealer};
+use materialmic::playback::{Playback, FRAME};
+use materialmic::server::{Controller, Server, Stats, Ui};
+use materialmic::store::Store;
+use materialmic::util::{b64, hex, unb64};
+use materialmic::wire::{audio_header, read_json, write_json};
+use p256::ecdh::EphemeralSecret;
+use p256::{EncodedPoint, PublicKey};
+use rand::{rngs::OsRng, RngCore};
+use serde_json::{json, Value};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::sync::Arc;
+use std::time::Duration;
+
+struct AutoUi(bool);
+impl Ui for AutoUi {
+    fn confirm_pairing(&self, _: &str, _: &str) -> bool {
+        self.0
+    }
+    fn log(&self, _: &str) {}
+}
+
+struct Rig {
+    port: u16,
+    server: Arc<Server>,
+}
+
+fn start(accept: bool) -> Rig {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = Arc::new(Server {
+        store: Arc::new(Store::open(None).unwrap()),
+        ui: Arc::new(AutoUi(accept)),
+        playback: Arc::new(Playback::default()),
+        controller: Arc::new(Controller::default()),
+        stats: Arc::new(Stats::default()),
+        name: "TEST-PC".into(),
+    });
+    let s = server.clone();
+    std::thread::spawn(move || {
+        let _ = s.serve(listener);
+    });
+    Rig { port, server }
+}
+
+struct Phone {
+    id: String,
+    key: [u8; 32],
+}
+
+/// The phone side of pairing; returns the key and the code the phone would show.
+fn pair(port: u16, phone_confirms: bool) -> Option<(Phone, String)> {
+    let mut conn = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut id_bytes = [0u8; 16];
+    OsRng.fill_bytes(&mut id_bytes);
+    let id = hex(&id_bytes);
+    let secret = EphemeralSecret::random(&mut OsRng);
+    let pk_a = EncodedPoint::from(secret.public_key()).as_bytes().to_vec();
+    let mut n_a = [0u8; 16];
+    OsRng.fill_bytes(&mut n_a);
+
+    write_json(
+        &mut conn,
+        None,
+        &json!({"t":"pair1","v":1,"id":id,"name":"Fake phone","commit":b64(&crypto::commitment(&pk_a, &n_a))}),
+    )
+    .unwrap();
+    let pair2 = read_json(&mut conn, None).unwrap();
+    let pk_b = unb64(pair2["pk"].as_str().unwrap()).unwrap();
+    let n_b = unb64(pair2["n"].as_str().unwrap()).unwrap();
+    write_json(&mut conn, None, &json!({"t":"pair3","pk":b64(&pk_a),"n":b64(&n_a)})).unwrap();
+
+    let z = secret.diffie_hellman(&PublicKey::from_sec1_bytes(&pk_b).unwrap());
+    let (key, code) = crypto::pairing_secrets(z.raw_secret_bytes(), &pk_a, &pk_b, &n_a, &n_b);
+
+    let pc_answer = read_json(&mut conn, None).unwrap();
+    write_json(&mut conn, None, &json!({"t": if phone_confirms { "pair_ok" } else { "pair_no" }})).unwrap();
+    if pc_answer["t"] == "pair_ok" && phone_confirms {
+        std::thread::sleep(Duration::from_millis(200));
+        Some((Phone { id, key }, code))
+    } else {
+        None
+    }
+}
+
+struct Session {
+    conn: TcpStream,
+    seal: Sealer,
+    open: Sealer,
+    audio_key: [u8; 32],
+    udp_port: u16,
+    sid: u32,
+}
+
+fn connect(port: u16, phone: &Phone, codec: &str) -> Session {
+    let mut conn = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut n_a = [0u8; 16];
+    OsRng.fill_bytes(&mut n_a);
+    write_json(&mut conn, None, &json!({"t":"hello","v":1,"id":phone.id,"n":b64(&n_a)})).unwrap();
+    let welcome = read_json(&mut conn, None).unwrap();
+    assert_eq!(welcome["t"], "welcome");
+    let n_b = unb64(welcome["n"].as_str().unwrap()).unwrap();
+    let keys = crypto::session_keys(&phone.key, &n_a, &n_b);
+    let mut seal = Sealer::new(&keys.phone_to_pc);
+    let mut open = Sealer::new(&keys.pc_to_phone);
+    write_json(&mut conn, Some(&mut seal), &json!({"t":"stream","codec":codec,"rate":48000,"frame_ms":20})).unwrap();
+    let ready = read_json(&mut conn, Some(&mut open)).unwrap();
+    assert_eq!(ready["t"], "ready");
+    Session {
+        conn,
+        seal,
+        open,
+        audio_key: keys.audio,
+        udp_port: ready["udp"].as_u64().unwrap() as u16,
+        sid: ready["sid"].as_u64().unwrap() as u32,
+    }
+}
+
+fn send_packet(udp: &UdpSocket, s: &Session, counter: u64, payload: &[u8]) {
+    let header = audio_header(s.sid, counter);
+    let body = AudioCipher::new(&s.audio_key).seal(s.sid, counter, &header, payload).unwrap();
+    let mut packet = header.to_vec();
+    packet.extend(body);
+    udp.send_to(&packet, ("127.0.0.1", s.udp_port)).unwrap();
+}
+
+fn sine(frame: usize) -> [f32; FRAME] {
+    let mut out = [0f32; FRAME];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let t = (frame * FRAME + i) as f32 / 48_000.0;
+        *slot = (t * 440.0 * std::f32::consts::TAU).sin() * 0.5;
+    }
+    out
+}
+
+fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
+    for _ in 0..100 {
+        if condition() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+fn pairing_codes_match_and_key_is_stored() {
+    let rig = start(true);
+    let (phone, _code) = pair(rig.port, true).expect("paired");
+    assert!(wait_until(|| rig.server.store.key_for(&phone.id) == Some(phone.key)));
+}
+
+#[test]
+fn pairing_refused_by_the_pc_stores_nothing() {
+    let rig = start(false);
+    assert!(pair(rig.port, true).is_none());
+    assert!(rig.server.store.key_for("anything").is_none());
+}
+
+#[test]
+fn unknown_phone_is_rejected() {
+    let rig = start(true);
+    let mut conn = TcpStream::connect(("127.0.0.1", rig.port)).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write_json(&mut conn, None, &json!({"t":"hello","v":1,"id":"00".repeat(16),"n":b64(&[1u8; 16])})).unwrap();
+    let answer = read_json(&mut conn, None).unwrap();
+    assert_eq!(answer["code"], "unknown_device");
+}
+
+#[test]
+fn opus_audio_reaches_playback_and_control_works() {
+    let rig = start(true);
+    let (phone, _) = pair(rig.port, true).unwrap();
+    assert!(wait_until(|| rig.server.store.key_for(&phone.id).is_some()));
+    let mut session = connect(rig.port, &phone, "opus");
+
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip).unwrap();
+    let mut packet = [0u8; 1500];
+    for n in 0..10u64 {
+        let pcm = sine(n as usize);
+        let len = encoder.encode_float(&pcm[..], &mut packet[..]).unwrap();
+        send_packet(&udp, &session, n, &packet[..len]);
+    }
+    assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 10));
+    let mut out = vec![0f32; FRAME * 4];
+    rig.server.playback.pull(&mut out);
+    assert!(out.iter().any(|s| s.abs() > 0.1), "decoded audio should not be silent");
+
+    // A packet with a wrong counter in the header is rejected.
+    let header = audio_header(session.sid, 11);
+    let body = AudioCipher::new(&session.audio_key).seal(session.sid, 12, &header, b"x").unwrap();
+    let mut forged = header.to_vec();
+    forged.extend(body);
+    udp.send_to(&forged, ("127.0.0.1", session.udp_port)).unwrap();
+    assert!(wait_until(|| rig.server.stats.rejected.load(std::sync::atomic::Ordering::Relaxed) >= 1));
+
+    // The phone reports its state; the PC asks for a change and the phone receives it.
+    write_json(
+        &mut session.conn,
+        Some(&mut session.seal),
+        &json!({"t":"state","muted":false,"volume":1.0,"echo":true,"noise":true,"gain":false}),
+    )
+    .unwrap();
+    assert!(wait_until(|| rig.server.controller.state()["volume"] == 1.0));
+    assert!(rig.server.controller.set(json!({"muted": true})));
+    let set: Value = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
+    assert_eq!(set["t"], "set");
+    assert_eq!(set["muted"], true);
+
+    write_json(&mut session.conn, Some(&mut session.seal), &json!({"t":"ping"})).unwrap();
+    let pong = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
+    assert_eq!(pong["t"], "pong");
+}
+
+#[test]
+fn pcm_fallback_and_lost_packet_are_handled() {
+    let rig = start(true);
+    let (phone, _) = pair(rig.port, true).unwrap();
+    assert!(wait_until(|| rig.server.store.key_for(&phone.id).is_some()));
+    let session = connect(rig.port, &phone, "pcm16");
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let pcm: Vec<u8> = (0..FRAME).flat_map(|i| ((i as i16) * 10).to_le_bytes()).collect();
+    send_packet(&udp, &session, 0, &pcm);
+    send_packet(&udp, &session, 2, &pcm); // counter 1 is "lost"
+    assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 2));
+    assert_eq!(rig.server.stats.lost.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+/// Prints fixed values for the Android unit test. Run: cargo test vectors -- --nocapture
+#[test]
+fn vectors() {
+    use p256::SecretKey;
+    let sk_a = SecretKey::from_slice(&[0x11; 32]).unwrap();
+    let sk_b = SecretKey::from_slice(&[0x22; 32]).unwrap();
+    let pk_a = EncodedPoint::from(sk_a.public_key()).as_bytes().to_vec();
+    let pk_b = EncodedPoint::from(sk_b.public_key()).as_bytes().to_vec();
+    let z = p256::ecdh::diffie_hellman(sk_a.to_nonzero_scalar(), sk_b.public_key().as_affine());
+    let n_a = [0xA1u8; 16];
+    let n_b = [0xB2u8; 16];
+    let (key, code) = crypto::pairing_secrets(z.raw_secret_bytes(), &pk_a, &pk_b, &n_a, &n_b);
+    let keys = crypto::session_keys(&key, &n_a, &n_b);
+    let mut sealer = Sealer::new(&keys.phone_to_pc);
+    let first = sealer.seal(b"{\"t\":\"ping\"}").unwrap();
+    let second = sealer.seal(b"{\"t\":\"ping\"}").unwrap();
+    let header = audio_header(0x01020304, 7);
+    let audio = AudioCipher::new(&keys.audio).seal(0x01020304, 7, &header, b"opus-bytes").unwrap();
+    println!("PK_A={}\nPK_B={}", hex(&pk_a), hex(&pk_b));
+    println!("Z={}", hex(z.raw_secret_bytes()));
+    println!("COMMIT={}", hex(&crypto::commitment(&pk_a, &n_a)));
+    println!("PAIRING_KEY={}\nSAS={}", hex(&key), code);
+    println!("P2PC={}\nPC2P={}\nAUDIO={}", hex(&keys.phone_to_pc), hex(&keys.pc_to_phone), hex(&keys.audio));
+    println!("SEALED1={}\nSEALED2={}", hex(&first), hex(&second));
+    println!("AUDIO_PACKET_BODY={}", hex(&audio));
+}
