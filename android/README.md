@@ -2,7 +2,7 @@
 
 The Material Mic phone app: Kotlin, Jetpack Compose and Material 3 Expressive.
 
-## Status (0.0.3)
+## Status (0.0.4)
 
 What exists:
 
@@ -28,6 +28,11 @@ Opus). See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 3. Run the `app` configuration on a phone with USB debugging on.
 
 If the sync or build fails, copy the error message and send it along.
+
+## Updating
+
+From 0.0.4 on, builds are signed with the same key, so you can install a new APK over the
+old one. Do not uninstall in between if you want to keep your settings.
 
 ## Builds on GitHub
 

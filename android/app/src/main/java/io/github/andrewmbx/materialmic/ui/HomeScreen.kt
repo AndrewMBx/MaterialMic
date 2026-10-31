@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.andrewmbx.materialmic.audio.AudioInputs
 import io.github.andrewmbx.materialmic.audio.CaptureStatus
+import io.github.andrewmbx.materialmic.audio.LiveControls
 import io.github.andrewmbx.materialmic.audio.MicCaptureService
 import io.github.andrewmbx.materialmic.audio.MicSettings
 
@@ -58,6 +59,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val capture by CaptureStatus.state.collectAsStateWithLifecycle()
     val settings = viewModel.settings
     val level by animateFloatAsState(targetValue = capture.level, label = "level")
+    val live by LiveControls.state.collectAsStateWithLifecycle()
 
     var tabIndex by rememberSaveable { mutableStateOf(0) }
     val tab = Tab.entries[tabIndex]
@@ -130,6 +132,11 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             settings = settings,
                             effects = effects,
                             activeDeviceLabel = activeDevice?.label,
+                            muted = live.muted,
+                            volume = viewModel.volume,
+                            onMutedChange = { LiveControls.setMuted(it) },
+                            onVolumeChange = { viewModel.setVolume(it) },
+                            onVolumeChangeFinished = { viewModel.saveVolume() },
                             onStart = { startOrRequest() },
                             onStop = { MicCaptureService.stop(context) },
                         )

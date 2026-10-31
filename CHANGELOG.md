@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.4] - 2026-10-31
+
+### Added
+- Home: mute button and a volume slider (0 to 200%) that apply instantly.
+
+### Changed
+- Much shorter texts across the app.
+- Debug builds are now signed with a fixed, public key stored in the repository, so a new
+  APK installs over the old one and keeps your settings. This one time, uninstall the
+  previous version first (it was signed with a different key).
+
 ## [0.0.3] - 2026-10-31
 
 ### Changed

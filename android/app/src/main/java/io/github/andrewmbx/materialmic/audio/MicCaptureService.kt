@@ -29,7 +29,7 @@ import kotlin.math.sqrt
 
 /**
  * Foreground service that keeps capturing from the microphone while the app is in the
- * background. In 0.0.2 it only measures the level; sending audio to the PC comes later.
+ * background. For now it only measures the level; sending audio to the PC comes later.
  *
  * Starting it again while it runs restarts the capture with the latest saved settings.
  */
@@ -102,7 +102,9 @@ class MicCaptureService : Service() {
 
     private fun startCapture() {
         stopCapture()
-        val settings = SettingsStore(this).load()
+        val store = SettingsStore(this)
+        val settings = store.load()
+        LiveControls.setVolume(store.loadVolume())
         val stop = AtomicBoolean(false)
         val id = ++generation
         stopFlag = stop
@@ -173,6 +175,7 @@ class MicCaptureService : Service() {
                 val read = created.read(buffer, 0, buffer.size)
                 check(read >= 0) { "AudioRecord.read failed: $read" }
                 frames++
+                applyLiveControls(buffer, read)
                 if (read > 0 && frames % LEVEL_EVERY_FRAMES == 0 && id == generation) {
                     publishLevel(buffer, read)
                 }
@@ -225,6 +228,21 @@ class MicCaptureService : Service() {
             DirectionOption.BACK ->
                 record.setPreferredMicrophoneDirection(MicrophoneDirection.MIC_DIRECTION_AWAY_FROM_USER)
             DirectionOption.AUTO -> Unit
+        }
+    }
+
+    /** Applies mute and volume to the samples, so what is sent later is what the person set. */
+    private fun applyLiveControls(buffer: ShortArray, count: Int) {
+        val live = LiveControls.state.value
+        if (live.muted) {
+            buffer.fill(0, 0, count)
+        } else if (live.volume != 1f) {
+            val factor = live.volume
+            for (i in 0 until count) {
+                buffer[i] = (buffer[i] * factor).toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort()
+            }
         }
     }
 

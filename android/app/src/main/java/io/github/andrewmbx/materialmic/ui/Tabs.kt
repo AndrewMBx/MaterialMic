@@ -1,5 +1,6 @@
 package io.github.andrewmbx.materialmic.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,10 +9,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,8 +27,10 @@ import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.audio.CaptureState
 import io.github.andrewmbx.materialmic.audio.DirectionOption
 import io.github.andrewmbx.materialmic.audio.InputDevice
+import io.github.andrewmbx.materialmic.audio.LiveControls
 import io.github.andrewmbx.materialmic.audio.MicSettings
 import io.github.andrewmbx.materialmic.audio.SourceOption
+import kotlin.math.roundToInt
 
 /** Home: status, level meter, start/stop and a summary of what is active. */
 @Composable
@@ -34,6 +40,11 @@ internal fun HomeTab(
     settings: MicSettings,
     effects: EffectsAvailability,
     activeDeviceLabel: String?,
+    muted: Boolean,
+    volume: Float,
+    onMutedChange: (Boolean) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onVolumeChangeFinished: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -58,18 +69,20 @@ internal fun HomeTab(
                 },
             )
             Spacer(Modifier.width(16.dp))
-            androidx.compose.foundation.layout.Column {
+            Column {
                 Text(
                     text = stringResource(
                         if (capture.running) R.string.status_running else R.string.status_stopped,
                     ),
                     style = MaterialTheme.typography.headlineSmall,
                 )
-                Text(
-                    text = stringResource(R.string.status_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (activeDeviceLabel != null) {
+                    Text(
+                        text = activeDeviceLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -110,14 +123,48 @@ internal fun HomeTab(
                 Text(stringResource(R.string.action_start))
             }
         }
-        Spacer(Modifier.height(4.dp))
-        if (activeDeviceLabel != null) {
-            Text(
-                text = stringResource(R.string.mic_auto_using, activeDeviceLabel),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    }
+
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledIconToggleButton(
+                checked = muted,
+                onCheckedChange = onMutedChange,
+                modifier = Modifier.size(64.dp),
+                colors = IconButtonDefaults.filledIconToggleButtonColors(
+                    checkedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
+            ) {
+                Icon(
+                    painter = painterResource(if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic),
+                    contentDescription = stringResource(R.string.control_mute),
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row {
+                    Text(
+                        text = stringResource(if (muted) R.string.control_muted else R.string.control_volume),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${(volume * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Slider(
+                    value = volume,
+                    onValueChange = onVolumeChange,
+                    onValueChangeFinished = onVolumeChangeFinished,
+                    valueRange = 0f..LiveControls.MAX_VOLUME,
+                )
+            }
         }
+        Spacer(Modifier.height(4.dp))
         Text(
             text = if (enabledEffects.isEmpty()) {
                 stringResource(R.string.summary_effects_none)

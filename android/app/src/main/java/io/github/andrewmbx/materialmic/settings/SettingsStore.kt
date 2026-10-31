@@ -31,6 +31,12 @@ class SettingsStore(context: Context) {
         editor.apply()
     }
 
+    fun loadVolume(): Float = prefs.getFloat(KEY_VOLUME, 1f)
+
+    fun saveVolume(volume: Float) {
+        prefs.edit().putFloat(KEY_VOLUME, volume).apply()
+    }
+
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T =
         this?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: default
 
@@ -42,5 +48,6 @@ class SettingsStore(context: Context) {
         const val KEY_ECHO = "echo_cancellation"
         const val KEY_NOISE = "noise_suppression"
         const val KEY_GAIN = "auto_gain"
+        const val KEY_VOLUME = "volume"
     }
 }
