@@ -21,12 +21,12 @@ Opus). See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 ## Open it in Android Studio
 
 1. Open the `android/` folder (not the repository root) as the project.
-2. Let Gradle sync. The wrapper downloads Gradle 8.14.3; JDK 17 or newer is needed
-   (Android Studio's bundled JDK works).
+2. Let Gradle sync. The wrapper downloads Gradle 9.6.0; JDK 17 or newer is needed
+   (Android Studio's bundled JDK works). The Android Gradle Plugin 9.4 needs a recent
+   Android Studio; if it asks you to update, do that first.
 3. Run the `app` configuration on a phone with USB debugging on.
 
-If the sync or build fails, copy the error message; the project was written without
-being compiled locally, so small fixes are expected.
+If the sync or build fails, copy the error message and send it along.
 
 ## Builds on GitHub
 
@@ -35,5 +35,6 @@ builds the debug APK. Download it from the run's *Artifacts* section.
 
 ## Versions
 
-Android Gradle Plugin 8.13.0, Kotlin 2.2.20, Compose BOM 2025.09.00 (Material 3 1.4.0),
-`compileSdk` 36, `minSdk` 30.
+Android Gradle Plugin 9.4.0, Gradle 9.6.0, Kotlin 2.3.0, Material 3 1.5.0-beta02
+(the Expressive APIs are internal in the stable 1.4.0), `compileSdk` 37, `minSdk` 30.
+Compose libraries are pulled in at the versions Material 3 requires.
