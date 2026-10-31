@@ -5,26 +5,40 @@ plays it on an output device. Pick the **CABLE Input** device from
 [VB-CABLE](https://vb-audio.com/Cable/) (installed separately) and apps will see
 **CABLE Output** as a microphone.
 
-## Status (0.0.5)
+## Status (0.0.6)
 
-A console program, enough to pair, stream and test:
+A tray app. Run `materialmic-receiver.exe`: a window opens (Edge app window, or your default
+browser) and an icon stays in the tray. Left-click the icon to reopen the window; the right-click
+menu has Open, Mute/unmute the phone and Quit.
+
+The window shows and changes everything the phone has, in sync (mute, volume, level meters,
+microphone, echo, noise suppression, gain, stereo, compact or low-latency sending), plus:
+
+- **Output for apps**: the device the audio is played on (default "CABLE Input").
+- **Listen on the PC**: also plays on your headphones or speakers, with its own device and volume.
+- **Pairing**: the first time, the window shows a 6-digit code; tap *Same* if the phone shows
+  the same one. Paired phones are listed and can be forgotten.
+
+The window is a small web page served only on this PC (`127.0.0.1`, port 47615 or any free
+one), protected by a random token. Running the program a second time just opens the window.
+
+Options:
 
 ```
-materialmic-receiver [--output "CABLE Input"]
+materialmic-receiver [--minimized] [--console] [--output "CABLE Input"] [--demo]
 ```
 
-- Announces itself on the network so the phone finds it without typing an address.
-- First time: shows a 6-digit code; type `y` if the phone shows the same one.
-- Commands to change the phone's settings from the PC: `mute`, `unmute`, `vol 1.5`,
-  `echo on`, `noise off`, `gain on`, plus `state`, `stats`, `quit`.
+- `--minimized`: start in the tray without opening the window.
+- `--console`: print messages and accept text commands (`mute`, `unmute`, `vol 1.5`,
+  `echo on`, `noise off`, `gain on`, `state`, `stats`, `quit`), for debugging.
+- `--demo`: show the window with a made-up phone (also `--demo-disconnected`, `--demo-pairing`).
 
-A tray app with the same controls comes later. The wire format is in
-[`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
+The wire format is in [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
 
 ## Build and test
 
 ```
-cargo test            # a fake phone pairs and streams Opus over loopback
+cargo test            # a fake phone pairs and streams Opus over loopback; the window's API
 cargo build --release
 ```
 

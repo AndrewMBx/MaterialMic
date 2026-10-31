@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.6] - 2026-10-31
+
+### Receiver (Windows)
+- Tray app with a small window, in the phone's Material 3 Expressive style. It shows and changes
+  everything the phone has, in sync: mute, volume, level meters, microphone, echo, noise
+  suppression, gain, stereo and compact/low-latency sending.
+- Pairing happens in the window: compare the 6-digit code and tap Same.
+- Choose the output device (default "CABLE Input") and, new, "Listen on the PC": the phone also
+  plays on your headphones or speakers, with its own device and volume.
+- Stereo audio, noise suppression done on the PC (RNNoise), and a delay that adapts to the network.
+- Only one receiver runs at a time; opening it again shows the window. Settings are remembered.
+- `--console` keeps the old text commands; `--demo` shows the window with a made-up phone.
+
 ## [0.0.5] - 2026-10-31
 
 ### Added
