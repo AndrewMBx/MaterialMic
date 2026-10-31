@@ -63,9 +63,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
-          cp target/release/materialmic-receiver.exe "MaterialMic-Receiver-${version}.exe"
+          cp target/release/materialmic-receiver.exe MaterialMic-Receiver.exe
           gh release delete windows-latest --cleanup-tag --yes || true
           gh release create windows-latest --prerelease \
             --title "Windows receiver ${version} (latest build)" \
             --notes "Latest build of the Windows receiver. Needs VB-CABLE to appear as a microphone." \
-            "MaterialMic-Receiver-${version}.exe"
+            MaterialMic-Receiver.exe
