@@ -52,7 +52,8 @@ that make both codes match.
    `HKDF-Expand(prk, info, 32)` with these `info` strings:
    `"mm1 phone-to-pc"`, `"mm1 pc-to-phone"` (control keys) and `"mm1 audio"` (audio key).
    From here on every frame is encrypted. A correct first frame proves the other side has the key.
-4. phone → PC `{"t":"stream","codec":"opus"|"pcm16","rate":48000,"frame_ms":20}`
+4. phone → PC `{"t":"stream","codec":"opus"|"pcm16","channels":1|2,"rate":48000,"frame_ms":20}`
+   (`channels` is optional and defaults to 1; 2 means stereo, left and right interleaved)
 5. PC → phone `{"t":"ready","udp":<port>,"sid":<u32>}`
 
 ### Messages while connected
@@ -65,9 +66,16 @@ that make both codes match.
 | `{"t":"bye"}` | either | Closing on purpose. |
 
 `state` fields: `muted` (bool), `volume` (number, 1.0 = unchanged, 0 to 2),
-`echo`, `noise`, `gain` (bool, whether the effect is on), `can` (`{"echo":bool,"noise":bool,"gain":bool}`,
-which effects the phone offers), `mic` (id or `null` for automatic), `mics` (`[{"id":int,"label":text}]`).
-`set` accepts `muted`, `volume`, `echo`, `noise`, `gain`, `mic`.
+`echo`, `noise`, `gain` (bool, whether the effect is on), `can` (`{"echo":bool,"gain":bool,"stereo":bool}`,
+what the phone offers), `mic` (id or `null` for automatic), `mics` (`[{"id":int,"label":text}]`),
+`stereo` (bool, use both built-in microphones as left and right), `low_latency` (bool, send raw audio
+instead of Opus).
+`set` accepts `muted`, `volume`, `echo`, `noise`, `gain`, `mic`, `stereo`, `low_latency`.
+
+`noise` is noise suppression done **by the PC** (RNNoise), not by the phone: the phone only keeps
+the setting and the PC cleans the audio when it is on. `echo` and `gain` use the phone's own
+effects. The phone also reports `level` (`[left, right]`, 0 to 1) in `state` while capturing,
+at most 5 times a second, so the PC can show a meter.
 
 ## Audio (UDP)
 
@@ -81,8 +89,10 @@ bytes 6-13  counter, starts at 0, +1 per frame
 bytes 14-   AES-256-GCM(audio key, nonce = sid || counter, aad = bytes 0-13, plaintext = payload) + 16-byte tag
 ```
 
-Payload is one Opus packet (`opus`) or 960 little-endian 16-bit samples (`pcm16`, used if the
-phone cannot encode Opus). The PC drops packets that fail authentication, are older than the
+Payload is one Opus packet (`opus`) or little-endian 16-bit samples (`pcm16`: used if the phone
+cannot encode Opus, or when low latency is on). Raw packets are short (at most 1 KiB) so they fit in
+one network packet: 10 ms mono, 5 ms stereo. Each datagram has its own counter value. Stereo
+samples are interleaved left, right. The PC drops packets that fail authentication, are older than the
 frame it is playing, or repeat a counter. A missing counter makes the PC conceal one frame.
 
 ## Open points

@@ -49,19 +49,26 @@ pub fn start(device_hint: &str, playback: Arc<Playback>) -> Result<Output> {
     let channels = config.channels() as usize;
     let rate = config.sample_rate().0;
     let mut resampler = (rate != RATE).then(|| Resampler::new(rate));
-    let mut mono = Vec::<f32>::new();
+    let mut stereo = Vec::<f32>::new();
 
     let stream = device.build_output_stream(
         &config.into(),
         move |data: &mut [f32], _| {
             let frames = data.len() / channels;
-            mono.resize(frames, 0.0);
+            stereo.resize(frames * 2, 0.0);
             match resampler.as_mut() {
-                Some(r) => r.fill(&playback, &mut mono),
-                None => playback.pull(&mut mono),
+                Some(r) => r.fill(&playback, &mut stereo),
+                None => playback.pull(&mut stereo),
             }
-            for (frame, sample) in data.chunks_mut(channels).zip(mono.iter()) {
-                frame.fill(*sample);
+            for (frame, lr) in data.chunks_mut(channels).zip(stereo.chunks_exact(2)) {
+                match channels {
+                    1 => frame[0] = (lr[0] + lr[1]) * 0.5,
+                    _ => {
+                        frame[0] = lr[0];
+                        frame[1] = lr[1];
+                        frame[2..].fill(0.0);
+                    }
+                }
             }
         },
         |err| eprintln!("Output error: {err}"),
@@ -75,11 +82,26 @@ pub fn start(device_hint: &str, playback: Arc<Playback>) -> Result<Output> {
 pub fn start(_device_hint: &str, playback: Arc<Playback>) -> Result<Output> {
     // Development builds on other systems just drain the buffer in real time.
     std::thread::spawn(move || {
-        let mut sink = [0f32; 960];
+        let mut sink = [0f32; 1920];
         loop {
             std::thread::sleep(std::time::Duration::from_millis(20));
             playback.pull(&mut sink);
         }
     });
     Ok(Output { _stream: Box::new(()), device_name: "none (not Windows)".into() })
+}
+
+/// Names of the output devices on this PC (empty on other systems).
+#[cfg(windows)]
+pub fn list_outputs() -> Vec<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    cpal::default_host()
+        .output_devices()
+        .map(|devices| devices.filter_map(|d| d.name().ok()).collect())
+        .unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+pub fn list_outputs() -> Vec<String> {
+    Vec::new()
 }

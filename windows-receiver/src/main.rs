@@ -46,6 +46,7 @@ fn main() -> Result<()> {
         .unwrap_or_else(|_| "PC".into());
     let store = Arc::new(Store::open(default_path())?);
     let playback = Arc::new(Playback::default());
+    let monitor = Arc::new(Playback::default());
     let controller = Arc::new(Controller::default());
     let ui = Arc::new(ConsoleUi { pending: Mutex::new(None) });
     let stats = Arc::new(Stats::default());
@@ -63,6 +64,8 @@ fn main() -> Result<()> {
         store,
         ui: ui.clone(),
         playback: playback.clone(),
+        monitor: monitor.clone(),
+        noise_on: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         controller: controller.clone(),
         stats: stats.clone(),
         name,
@@ -95,12 +98,14 @@ fn main() -> Result<()> {
             ["stats"] => {
                 use std::sync::atomic::Ordering::Relaxed;
                 println!(
-                    "packets {} lost {} rejected {} underruns {} dropped samples {}",
+                    "packets {} lost {} rejected {} underruns {} dropped samples {} jitter {:.1} ms, delay {} ms",
                     stats.packets.load(Relaxed),
                     stats.lost.load(Relaxed),
                     stats.rejected.load(Relaxed),
                     playback.underruns.load(Relaxed),
                     playback.dropped.load(Relaxed),
+                    stats.jitter_ms10.load(Relaxed) as f32 / 10.0,
+                    playback.target_ms(),
                 );
                 true
             }

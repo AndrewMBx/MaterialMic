@@ -1,6 +1,7 @@
 //! TCP control server: pairing, sessions, and the UDP audio receiver.
 
 use crate::crypto::{self, AudioCipher, Sealer};
+use crate::denoise::Denoiser;
 use crate::playback::{Playback, FRAME};
 use crate::store::Store;
 use crate::util::{b64, unb64};
@@ -56,15 +57,22 @@ pub struct Stats {
     pub packets: AtomicU64,
     pub lost: AtomicU64,
     pub rejected: AtomicU64,
+    /// Network jitter (RFC 3550 style) and the delay chosen from it, in milliseconds x10.
+    pub jitter_ms10: AtomicU64,
 }
 
 pub struct Server {
     pub store: Arc<Store>,
     pub ui: Arc<dyn Ui>,
+    /// Where the audio is played for apps (a virtual cable).
     pub playback: Arc<Playback>,
+    /// A second copy, for listening on the PC's own speakers or headphones.
+    pub monitor: Arc<Playback>,
     pub controller: Arc<Controller>,
     pub stats: Arc<Stats>,
     pub name: String,
+    /// Whether to clean the noise on the PC; follows the phone's `noise` setting.
+    pub noise_on: Arc<AtomicBool>,
 }
 
 impl Server {
@@ -158,6 +166,8 @@ impl Server {
             _ => bail!("unsupported codec"),
         };
 
+        let channels = if stream_msg["channels"].as_u64() == Some(2) { 2 } else { 1 };
+
         let udp = UdpSocket::bind("0.0.0.0:0")?;
         udp.set_read_timeout(Some(Duration::from_millis(250)))?;
         let port = udp.local_addr()?.port();
@@ -169,9 +179,18 @@ impl Server {
 
         let stop = Arc::new(AtomicBool::new(false));
         let audio = {
-            let (stop, playback, stats) = (stop.clone(), self.playback.clone(), self.stats.clone());
-            let cipher = AudioCipher::new(&keys.audio);
-            thread::spawn(move || receive_audio(udp, sid, cipher, codec, playback, stats, stop))
+            let input = AudioInput {
+                udp,
+                sid,
+                cipher: AudioCipher::new(&keys.audio),
+                codec,
+                channels,
+                sinks: vec![self.playback.clone(), self.monitor.clone()],
+                stats: self.stats.clone(),
+                stop: stop.clone(),
+                noise_on: self.noise_on.clone(),
+            };
+            thread::spawn(move || receive_audio(input))
         };
 
         let (set_tx, set_rx) = mpsc::channel::<Value>();
@@ -203,6 +222,8 @@ impl Server {
         let _ = conn.shutdown(std::net::Shutdown::Both);
         let _ = audio.join();
         self.playback.clear();
+        self.monitor.clear();
+        self.noise_on.store(false, Ordering::Relaxed);
         self.ui.log(&format!("{phone_name} disconnected."));
         result
     }
@@ -225,7 +246,10 @@ impl Server {
                 Ok(Some(msg)) => {
                     last_heard = Instant::now();
                     match msg["t"].as_str() {
-                        Some("state") => *self.controller.state.lock().unwrap() = msg,
+                        Some("state") => {
+                            self.noise_on.store(msg["noise"].as_bool().unwrap_or(false), Ordering::Relaxed);
+                            *self.controller.state.lock().unwrap() = msg;
+                        }
                         Some("ping") => write_json(conn, Some(seal), &json!({"t":"pong"}))?,
                         Some("bye") => return Ok(()),
                         _ => {}
@@ -249,26 +273,49 @@ pub enum Codec {
     Pcm16,
 }
 
-fn receive_audio(
+struct AudioInput {
     udp: UdpSocket,
     sid: u32,
     cipher: AudioCipher,
     codec: Codec,
-    playback: Arc<Playback>,
+    channels: usize,
+    sinks: Vec<Arc<Playback>>,
     stats: Arc<Stats>,
     stop: Arc<AtomicBool>,
-) {
+    noise_on: Arc<AtomicBool>,
+}
+
+fn receive_audio(input: AudioInput) {
+    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on } = input;
     let mut decoder = match codec {
-        Codec::Opus => Decoder::new(SampleRate::Hz48000, Channels::Mono).ok(),
+        Codec::Opus => Decoder::new(
+            SampleRate::Hz48000,
+            if channels == 2 { Channels::Stereo } else { Channels::Mono },
+        )
+        .ok(),
         Codec::Pcm16 => None,
     };
     let mut buf = [0u8; 2048];
     let mut next: Option<u64> = None;
-    let mut pcm = [0f32; FRAME];
+    let mut pcm = [0f32; FRAME * 2];
+    let mut denoiser = Denoiser::default();
+    let mut denoising = false;
+    // The delay follows the network: 4x the jitter plus one packet, rising fast and falling slowly.
+    let mut last_arrival: Option<Instant> = None;
+    let mut last_frames = FRAME;
+    let mut jitter = 0f32;
+    let mut target = 40f32;
+
+    let push = |samples: &[f32]| {
+        for sink in &sinks {
+            sink.push(samples, channels);
+        }
+    };
 
     while !stop.load(Ordering::Relaxed) {
         let Ok((n, _from)) = udp.recv_from(&mut buf) else { continue };
         let packet = &buf[..n];
+        let arrived = Instant::now();
         let Some((packet_sid, counter)) = parse_audio_header(packet) else {
             stats.rejected.fetch_add(1, Ordering::Relaxed);
             continue;
@@ -282,21 +329,20 @@ fn receive_audio(
             continue;
         };
 
-        // A gap: count it and cover one frame. Opus guesses from what came before;
-        // raw audio just gets a frame of silence.
+        // A gap: count it and cover one packet. Opus guesses from what came before;
+        // raw audio just gets silence of the same length.
         if let Some(expected) = next {
             if counter > expected {
                 stats.lost.fetch_add(counter - expected, Ordering::Relaxed);
-                let concealed = decoder.as_mut().is_some_and(|dec| {
-                    MutSignals::try_from(&mut pcm[..])
-                        .ok()
-                        .and_then(|out| dec.decode_float(None, out, false).ok())
-                        .is_some()
+                let concealed = decoder.as_mut().and_then(|dec| {
+                    let out = MutSignals::try_from(&mut pcm[..FRAME * channels]).ok()?;
+                    dec.decode_float(None, out, false).ok()
                 });
-                if !concealed {
-                    pcm.fill(0.0);
+                let frames = concealed.unwrap_or(last_frames);
+                if concealed.is_none() {
+                    pcm[..frames * channels].fill(0.0);
                 }
-                playback.push(&pcm);
+                push(&pcm[..frames * channels]);
             }
         }
         next = Some(counter + 1);
@@ -304,20 +350,49 @@ fn receive_audio(
         let decoded = match codec {
             Codec::Opus => decoder.as_mut().and_then(|d| {
                 let input = Packet::try_from(&payload[..]).ok()?;
-                let out = MutSignals::try_from(&mut pcm[..]).ok()?;
+                let out = MutSignals::try_from(&mut pcm[..FRAME * channels]).ok()?;
                 d.decode_float(Some(input), out, false).ok()
             }),
-            Codec::Pcm16 if payload.len() == FRAME * 2 => {
+            // Raw audio comes in short packets (interleaved when stereo).
+            Codec::Pcm16
+                if !payload.is_empty()
+                    && payload.len() % (2 * channels) == 0
+                    && payload.len() <= FRAME * 2 * channels =>
+            {
                 for (slot, bytes) in pcm.iter_mut().zip(payload.chunks_exact(2)) {
                     *slot = i16::from_le_bytes([bytes[0], bytes[1]]) as f32 / 32768.0;
                 }
-                Some(FRAME)
+                Some(payload.len() / (2 * channels))
             }
             Codec::Pcm16 => None,
         };
-        if let Some(count) = decoded {
-            playback.push(&pcm[..count]);
-            stats.packets.fetch_add(1, Ordering::Relaxed);
+        let Some(frames) = decoded else { continue };
+
+        if let Some(previous) = last_arrival {
+            let gap_ms = arrived.duration_since(previous).as_secs_f32() * 1000.0;
+            let expected_ms = last_frames as f32 / 48.0;
+            jitter += ((gap_ms - expected_ms).abs() - jitter) / 16.0;
+            let wanted = (frames as f32 / 48.0 + 4.0 * jitter).clamp(20.0, 150.0);
+            target = if wanted > target { wanted } else { target * 0.995 + wanted * 0.005 };
+            for sink in &sinks {
+                sink.set_target_ms(target.round() as usize);
+            }
+            stats.jitter_ms10.store((jitter * 10.0) as u64, Ordering::Relaxed);
         }
+        last_arrival = Some(arrived);
+        last_frames = frames;
+
+        let samples = &pcm[..frames * channels];
+        if noise_on.load(Ordering::Relaxed) {
+            denoising = true;
+            push(&denoiser.process(samples, channels));
+        } else {
+            if denoising {
+                denoiser.reset();
+                denoising = false;
+            }
+            push(samples);
+        }
+        stats.packets.fetch_add(1, Ordering::Relaxed);
     }
 }

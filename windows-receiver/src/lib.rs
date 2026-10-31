@@ -2,6 +2,7 @@
 //! The wire format is described in `docs/PROTOCOL.md`.
 
 pub mod crypto;
+pub mod denoise;
 pub mod output;
 pub mod playback;
 pub mod server;

@@ -36,6 +36,8 @@ fn start(accept: bool) -> Rig {
         store: Arc::new(Store::open(None).unwrap()),
         ui: Arc::new(AutoUi(accept)),
         playback: Arc::new(Playback::default()),
+        monitor: Arc::new(Playback::default()),
+        noise_on: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         controller: Arc::new(Controller::default()),
         stats: Arc::new(Stats::default()),
         name: "TEST-PC".into(),
@@ -189,7 +191,7 @@ fn opus_audio_reaches_playback_and_control_works() {
         send_packet(&udp, &session, n, &packet[..len]);
     }
     assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 10));
-    let mut out = vec![0f32; FRAME * 4];
+    let mut out = vec![0f32; FRAME * 8];
     rig.server.playback.pull(&mut out);
     assert!(out.iter().any(|s| s.abs() > 0.1), "decoded audio should not be silent");
 
@@ -231,6 +233,10 @@ fn pcm_fallback_and_lost_packet_are_handled() {
     send_packet(&udp, &session, 2, &pcm); // counter 1 is "lost"
     assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 2));
     assert_eq!(rig.server.stats.lost.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+    // Raw audio also comes as 10 ms packets (480 samples).
+    send_packet(&udp, &session, 3, &pcm[..FRAME]);
+    assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 3));
 }
 
 /// Prints fixed values for the Android unit test. Run: cargo test vectors -- --nocapture
@@ -258,4 +264,85 @@ fn vectors() {
     println!("P2PC={}\nPC2P={}\nAUDIO={}", hex(&keys.phone_to_pc), hex(&keys.pc_to_phone), hex(&keys.audio));
     println!("SEALED1={}\nSEALED2={}", hex(&first), hex(&second));
     println!("AUDIO_PACKET_BODY={}", hex(&audio));
+}
+
+fn stereo_sine(frame: usize) -> Vec<f32> {
+    // Left: 440 Hz. Right: silence. So we can tell the channels apart.
+    let mut out = vec![0f32; FRAME * 2];
+    for i in 0..FRAME {
+        let t = (frame * FRAME + i) as f32 / 48_000.0;
+        out[i * 2] = (t * 440.0 * std::f32::consts::TAU).sin() * 0.5;
+    }
+    out
+}
+
+#[test]
+fn stereo_opus_keeps_the_channels_apart_and_reaches_the_monitor() {
+    let rig = start(true);
+    let (phone, _) = pair(rig.port, true).unwrap();
+    assert!(wait_until(|| rig.server.store.key_for(&phone.id).is_some()));
+
+    let mut conn = TcpStream::connect(("127.0.0.1", rig.port)).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut n_a = [0u8; 16];
+    OsRng.fill_bytes(&mut n_a);
+    write_json(&mut conn, None, &json!({"t":"hello","v":1,"id":phone.id,"n":b64(&n_a)})).unwrap();
+    let welcome = read_json(&mut conn, None).unwrap();
+    let keys = crypto::session_keys(&phone.key, &n_a, &unb64(welcome["n"].as_str().unwrap()).unwrap());
+    let (mut seal, mut open) = (Sealer::new(&keys.phone_to_pc), Sealer::new(&keys.pc_to_phone));
+    write_json(
+        &mut conn,
+        Some(&mut seal),
+        &json!({"t":"stream","codec":"opus","channels":2,"rate":48000,"frame_ms":20}),
+    )
+    .unwrap();
+    let ready = read_json(&mut conn, Some(&mut open)).unwrap();
+    let session = Session {
+        conn,
+        seal,
+        open,
+        audio_key: keys.audio,
+        udp_port: ready["udp"].as_u64().unwrap() as u16,
+        sid: ready["sid"].as_u64().unwrap() as u32,
+    };
+
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
+    let mut packet = [0u8; 1500];
+    for n in 0..10u64 {
+        let len = encoder.encode_float(&stereo_sine(n as usize)[..], &mut packet[..]).unwrap();
+        send_packet(&udp, &session, n, &packet[..len]);
+    }
+    assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 10));
+
+    // Both the main output and the monitor got the audio, with the right channel loud.
+    for sink in [&rig.server.playback, &rig.server.monitor] {
+        let mut out = vec![0f32; FRAME * 8];
+        sink.pull(&mut out);
+        let left: f32 = out.chunks_exact(2).map(|p| p[0].abs()).fold(0.0, f32::max);
+        let right: f32 = out.chunks_exact(2).map(|p| p[1].abs()).fold(0.0, f32::max);
+        assert!(left > 0.1, "left channel should carry the tone");
+        assert!(right < 0.05, "right channel should stay quiet");
+    }
+}
+
+#[test]
+fn noise_suppression_quiets_noise_and_keeps_length() {
+    use materialmic::denoise::Denoiser;
+    let mut d = Denoiser::default();
+    // Steady hiss: after some blocks the suppressor should clearly reduce it.
+    let mut seed = 12345u32;
+    let mut rng = move || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f32 / 8_388_608.0 - 1.0
+    };
+    let mut last_out = Vec::new();
+    for _ in 0..60 {
+        let input: Vec<f32> = (0..FRAME).map(|_| rng() * 0.05).collect();
+        let out = d.process(&input, 1);
+        assert_eq!(out.len(), input.len());
+        last_out = out;
+    }
+    let rms = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
+    assert!(rms(&last_out) < 0.02, "hiss should be reduced, rms {}", rms(&last_out));
 }
