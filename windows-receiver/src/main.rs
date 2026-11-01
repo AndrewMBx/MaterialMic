@@ -5,12 +5,11 @@
 //! then it reconnects by itself. The window controls the phone's settings in sync.
 
 use anyhow::Result;
-use materialmic::app::{App, Demo, WebUi};
+use materialmic::app::{App, Demo, PairingUi};
 use materialmic::output::AudioOut;
 use materialmic::playback::Playback;
 use materialmic::server::{Controller, Server, Stats};
 use materialmic::store::{default_path, Store};
-use materialmic::{launch, web};
 use serde_json::json;
 use std::io::BufRead;
 use std::net::TcpListener;
@@ -60,16 +59,10 @@ fn main() -> Result<()> {
     }
 
     // One receiver at a time: if another is running, just show its window.
-    let (http, port) = match web::bind_preferred() {
-        Some(bound) => bound,
-        None => {
-            if !args.demo && launch::show_running_instance() {
-                return Ok(());
-            }
-            web::bind_any()?
-        }
-    };
-    let token = web::random_token();
+    #[cfg(windows)]
+    if !args.demo && materialmic::winshell::show_running_instance() {
+        return Ok(());
+    }
 
     let name = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -80,7 +73,7 @@ fn main() -> Result<()> {
     }
     let playback = Arc::new(Playback::default());
     let monitor = Arc::new(Playback::default());
-    let ui = WebUi::new(args.console);
+    let ui = PairingUi::new(args.console);
     let server = Arc::new(Server {
         store: store.clone(),
         ui: ui.clone(),
@@ -93,7 +86,7 @@ fn main() -> Result<()> {
     });
     let audio = AudioOut::spawn(playback, monitor);
     let demo = args.demo.then(|| Demo::new(!args.demo_disconnected));
-    let app = Arc::new(App::new(server.clone(), audio, ui.clone(), token.clone(), demo));
+    let app = Arc::new(App::new(server.clone(), audio, ui.clone(), demo));
     app.apply_saved_settings();
 
     if args.demo {
@@ -109,16 +102,9 @@ fn main() -> Result<()> {
         std::thread::spawn(move || {
             let _ = server.serve(listener);
         });
-        launch::write_instance(port, &token);
     }
-    {
-        let app = app.clone();
-        std::thread::spawn(move || web::serve(http, port, app));
-    }
-
-    let url = web::url(port, &token);
-    if args.console || cfg!(not(windows)) {
-        println!("Material Mic receiver \"{name}\". Window: {url}");
+    if args.console {
+        println!("Material Mic receiver \"{name}\".");
     }
 
     if args.console {
@@ -126,15 +112,14 @@ fn main() -> Result<()> {
         console_loop(&app)?;
         return Ok(());
     }
-    let show_now = !args.minimized && !args.demo && cfg!(windows);
     #[cfg(windows)]
-    materialmic::shell::run(app, url, show_now);
+    materialmic::winshell::run(app, !args.minimized);
     #[cfg(not(windows))]
     {
-        let _ = show_now;
-        loop {
-            std::thread::park();
-        }
+        // The window is Windows-only; elsewhere the receiver is driven from the console.
+        println!("No window on this system. Commands: mute, unmute, vol <0-2>, echo|noise|gain on|off, state, stats, quit");
+        console_loop(&app)?;
+        Ok(())
     }
 }
 
@@ -159,7 +144,7 @@ fn console_loop(app: &Arc<App>) -> Result<()> {
                 true
             }
             ["stats"] => {
-                println!("{}", serde_json::to_string_pretty(&app.state()["stats"])?);
+                println!("{:?}", app.snapshot().stats);
                 true
             }
             ["quit"] => break,

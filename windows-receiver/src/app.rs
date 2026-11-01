@@ -1,4 +1,4 @@
-//! What the window shows and what its buttons do. No HTTP in here, so it can be tested directly.
+//! What the window shows and what its buttons do. Nothing here draws, so it can be tested directly.
 
 use crate::output::{list_outputs, AudioOut};
 use crate::server::{Server, Ui};
@@ -16,12 +16,12 @@ struct Pending {
 }
 
 /// Connects the pairing in the server to the window (and to the console, for debugging).
-pub struct WebUi {
+pub struct PairingUi {
     pending: Mutex<Option<Pending>>,
     console: bool,
 }
 
-impl WebUi {
+impl PairingUi {
     pub fn new(console: bool) -> Arc<Self> {
         Arc::new(Self { pending: Mutex::new(None), console })
     }
@@ -48,7 +48,7 @@ impl WebUi {
     }
 }
 
-impl Ui for WebUi {
+impl Ui for PairingUi {
     fn confirm_pairing(&self, phone_name: &str, code: &str) -> bool {
         let (tx, rx) = mpsc::channel();
         *self.pending.lock().unwrap() =
@@ -105,36 +105,99 @@ impl Demo {
     }
 }
 
+/// Everything the window shows, copied out of the receiver in one go.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Snapshot {
+    pub pc_name: String,
+    pub phone_name: String,
+    /// Set while a phone is connected.
+    pub phone: Option<PhoneState>,
+    /// Input levels, 0 to 64.
+    pub levels: [u8; 2],
+    /// A pairing waiting for an answer: (phone name, 6-digit code).
+    pub pairing: Option<(String, String)>,
+    pub output: Output,
+    pub monitor: Monitor,
+    /// Paired phones: (id, name).
+    pub phones: Vec<(String, String)>,
+    pub stats: StatsView,
+    pub version: &'static str,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhoneState {
+    pub muted: bool,
+    pub volume: f32,
+    pub echo: bool,
+    pub noise: bool,
+    pub gain: bool,
+    pub stereo: bool,
+    pub low_latency: bool,
+    pub can_echo: bool,
+    pub can_gain: bool,
+    pub can_stereo: bool,
+    pub mic: Option<i64>,
+    pub mics: Vec<(i64, String)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Output {
+    pub devices: Vec<String>,
+    /// What the person picked (may be part of a name).
+    pub wanted: String,
+    /// What is really playing.
+    pub current: String,
+    pub error: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Monitor {
+    pub enabled: bool,
+    pub device: String,
+    pub volume: f32,
+    pub error: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StatsView {
+    pub delay_ms: usize,
+    pub lost: u64,
+    pub jitter_ms: f32,
+}
+
+/// What a button in the window asks for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Mute(bool),
+    Volume(f32),
+    Echo(bool),
+    Noise(bool),
+    Gain(bool),
+    Stereo(bool),
+    LowLatency(bool),
+    Mic(Option<i64>),
+    Output(String),
+    Monitor(bool),
+    MonitorDevice(String),
+    MonitorVolume(f32),
+    Forget(String),
+    Pair(bool),
+    GetVbCable,
+}
+
 pub struct App {
     pub server: Arc<Server>,
     pub audio: AudioOut,
-    pub ui: Arc<WebUi>,
-    pub token: String,
+    pub ui: Arc<PairingUi>,
     pub demo: Option<Demo>,
     devices: Mutex<Option<(Instant, Vec<String>)>>,
-    show: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 impl App {
-    pub fn new(server: Arc<Server>, audio: AudioOut, ui: Arc<WebUi>, token: String, demo: Option<Demo>) -> Self {
-        Self { server, audio, ui, token, demo, devices: Mutex::new(None), show: Mutex::new(None) }
-    }
-
-    /// What to do when someone asks for the window (a second launch, or the tray icon).
-    pub fn set_show_handler(&self, handler: impl Fn() + Send + Sync + 'static) {
-        *self.show.lock().unwrap() = Some(Box::new(handler));
-    }
-
-    fn request_show(&self) -> bool {
-        match self.show.lock().unwrap().as_ref() {
-            Some(show) => {
-                show();
-                true
-            }
-            None => false,
-        }
+    pub fn new(server: Arc<Server>, audio: AudioOut, ui: Arc<PairingUi>, demo: Option<Demo>) -> Self {
+        Self { server, audio, ui, demo, devices: Mutex::new(None) }
     }
 
     /// Applies the saved output settings (at start).
@@ -166,147 +229,141 @@ impl App {
         }
     }
 
-    pub fn state(&self) -> Value {
-        let (connected, phone_name, phone) = match &self.demo {
-            Some(d) => (
-                d.connected.load(Ordering::Relaxed),
-                "Galaxy S20 FE".to_string(),
-                if d.connected.load(Ordering::Relaxed) {
-                    let mut p = d.phone.lock().unwrap().clone();
+    /// The raw phone state: the demo's, or what the phone last reported.
+    fn phone_json(&self) -> (bool, String, Value) {
+        match &self.demo {
+            Some(d) => {
+                let connected = d.connected.load(Ordering::Relaxed);
+                let mut p = if connected { d.phone.lock().unwrap().clone() } else { Value::Null };
+                if connected {
                     p["level"] = json!(d.levels());
-                    p
-                } else {
-                    Value::Null
-                },
-            ),
+                }
+                (connected, "Galaxy S20 FE".to_string(), p)
+            }
             None => {
                 let c = &self.server.controller;
                 (c.connected(), c.phone_name(), c.state())
             }
-        };
+        }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let (connected, phone_name, phone) = self.phone_json();
         let received = self.server.playback.levels();
-        let level_in = match phone.get("level").and_then(Value::as_array) {
-            Some(l) if l.len() == 2 => json!([l[0], l[1]]),
-            _ => json!([received.0, received.1]),
+        let level = match phone.get("level").and_then(Value::as_array) {
+            Some(l) if l.len() == 2 => (l[0].as_f64().unwrap_or(0.0) as f32, l[1].as_f64().unwrap_or(0.0) as f32),
+            _ => received,
         };
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 64.0).round() as u8;
         let settings = self.server.store.settings();
         let status = self.audio.status();
-        let devices = self.devices();
         let stats = &self.server.stats;
-        let rel = Ordering::Relaxed;
-        let pairing = self.ui.current().map(|(name, code)| json!({"name": name, "code": code}));
-        json!({
-            "connected": connected,
-            "phone_name": phone_name,
-            "phone": phone,
-            "levels": {"in": level_in, "out": [received.0, received.1]},
-            "pairing": pairing,
-            "output": {"current": status.current, "devices": devices, "error": status.error,
-                       "wanted": settings.output},
-            "monitor": {"enabled": settings.monitor_enabled, "device": settings.monitor_device,
-                        "volume": settings.monitor_volume, "devices": devices,
-                        "current": status.monitor_current, "error": status.monitor_error},
-            "phones": self.server.store.phones().iter()
-                .map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>(),
-            "stats": {
-                "packets": stats.packets.load(rel), "lost": stats.lost.load(rel),
-                "rejected": stats.rejected.load(rel),
-                "underruns": self.server.playback.underruns.load(rel),
-                "dropped": self.server.playback.dropped.load(rel),
-                "jitter_ms": stats.jitter_ms10.load(rel) as f64 / 10.0,
-                "delay_ms": self.server.playback.target_ms(),
+        let flag = |key: &str| phone[key].as_bool().unwrap_or(false);
+        let can = |key: &str| phone["can"][key].as_bool().unwrap_or(true);
+        let phone_state = (connected && phone.is_object()).then(|| PhoneState {
+            muted: flag("muted"),
+            volume: phone["volume"].as_f64().unwrap_or(1.0) as f32,
+            echo: flag("echo"),
+            noise: flag("noise"),
+            gain: flag("gain"),
+            stereo: flag("stereo"),
+            low_latency: flag("low_latency"),
+            can_echo: can("echo"),
+            can_gain: can("gain"),
+            can_stereo: phone["can"]["stereo"].as_bool().unwrap_or(false),
+            mic: phone["mic"].as_i64(),
+            mics: phone["mics"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|m| Some((m["id"].as_i64()?, m["label"].as_str()?.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        });
+        Snapshot {
+            pc_name: self.server.name.clone(),
+            phone_name,
+            phone: phone_state,
+            levels: [q(level.0), q(level.1)],
+            pairing: self.ui.current(),
+            output: Output {
+                devices: self.devices(),
+                wanted: settings.output,
+                current: status.current,
+                error: status.error.is_some(),
             },
-            "pc_name": self.server.name,
-            "accent": crate::accent::system_accent(),
-            "version": VERSION,
-        })
-    }
-
-    /// Handles one API call. Returns the HTTP status and the JSON answer.
-    pub fn handle(&self, method: &str, path: &str, body: &Value) -> (u16, Value) {
-        match (method, path) {
-            ("GET", "/api/state") => (200, self.state()),
-            ("POST", "/api/set") => self.set(body),
-            ("POST", "/api/pair") => {
-                let answered = self.ui.answer(body["ok"].as_bool().unwrap_or(false));
-                (200, json!({"ok": answered}))
-            }
-            ("POST", "/api/output") => match body["name"].as_str() {
-                Some(name) => {
-                    let _ = self.server.store.update_settings(|s| s.output = name.to_string());
-                    self.audio.set_output(name);
-                    (200, json!({"ok": true}))
-                }
-                None => bad("name"),
+            monitor: Monitor {
+                enabled: settings.monitor_enabled,
+                device: settings.monitor_device,
+                volume: settings.monitor_volume,
+                error: status.monitor_error.is_some(),
             },
-            ("POST", "/api/monitor") => self.monitor(body),
-            ("POST", "/api/show") => (200, json!({"ok": self.request_show()})),
-            ("POST", "/api/link") => match body["which"].as_str() {
-                // Only links that are written here can be opened, never one the page makes up.
-                Some("vbcable") => {
-                    crate::launch::open_in_browser("https://vb-audio.com/Cable/");
-                    (200, json!({"ok": true}))
-                }
-                _ => bad("which"),
+            phones: self.server.store.phones().iter().map(|p| (p.id.clone(), p.name.clone())).collect(),
+            stats: StatsView {
+                delay_ms: self.server.playback.target_ms(),
+                lost: stats.lost.load(Ordering::Relaxed),
+                jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            ("POST", "/api/forget") => match body["id"].as_str() {
-                Some(id) => {
-                    let _ = self.server.store.remove_phone(id);
-                    (200, json!({"ok": true}))
-                }
-                None => bad("id"),
-            },
-            _ => (404, json!({"ok": false, "error": "not found"})),
+            version: VERSION,
         }
     }
 
-    fn set(&self, body: &Value) -> (u16, Value) {
-        // Only the settings the phone knows about go through.
-        let mut fields = serde_json::Map::new();
-        for key in ["muted", "echo", "noise", "gain", "stereo", "low_latency"] {
-            if let Some(v) = body.get(key).and_then(Value::as_bool) {
-                fields.insert(key.into(), json!(v));
+    /// Does what a button asked for.
+    pub fn act(&self, action: Action) {
+        match action {
+            Action::Mute(v) => self.set_phone(json!({"muted": v})),
+            Action::Volume(v) => self.set_phone(json!({"volume": v.clamp(0.0, 2.0)})),
+            Action::Echo(v) => self.set_phone(json!({"echo": v})),
+            Action::Noise(v) => self.set_phone(json!({"noise": v})),
+            Action::Gain(v) => self.set_phone(json!({"gain": v})),
+            Action::Stereo(v) => self.set_phone(json!({"stereo": v})),
+            Action::LowLatency(v) => self.set_phone(json!({"low_latency": v})),
+            Action::Mic(id) => self.set_phone(json!({"mic": id})),
+            Action::Output(name) => {
+                let _ = self.server.store.update_settings(|s| s.output = name.clone());
+                self.audio.set_output(&name);
             }
-        }
-        if let Some(v) = body.get("volume").and_then(Value::as_f64) {
-            fields.insert("volume".into(), json!(v.clamp(0.0, 2.0)));
-        }
-        if let Some(mic) = body.get("mic") {
-            if mic.is_null() || mic.is_i64() {
-                fields.insert("mic".into(), mic.clone());
+            Action::Monitor(v) => self.monitor(Some(v), None, None),
+            Action::MonitorDevice(d) => self.monitor(None, Some(d), None),
+            Action::MonitorVolume(v) => self.monitor(None, None, Some(v)),
+            Action::Forget(id) => {
+                let _ = self.server.store.remove_phone(&id);
             }
+            Action::Pair(same) => {
+                self.ui.answer(same);
+            }
+            Action::GetVbCable => crate::open_link("https://vb-audio.com/Cable/"),
         }
-        if fields.is_empty() {
-            return bad("fields");
-        }
+    }
+
+    fn set_phone(&self, fields: Value) {
         if let Some(demo) = &self.demo {
             let mut phone = demo.phone.lock().unwrap();
-            for (k, v) in fields {
-                phone[k.as_str()] = v;
+            if let Some(map) = fields.as_object() {
+                for (k, v) in map {
+                    phone[k.as_str()] = v.clone();
+                }
             }
-            return (200, json!({"ok": true}));
+            return;
         }
-        if self.server.controller.set(Value::Object(fields)) {
-            (200, json!({"ok": true}))
-        } else {
-            (409, json!({"ok": false, "error": "phone not connected"}))
-        }
+        self.server.controller.set(fields);
     }
 
-    fn monitor(&self, body: &Value) -> (u16, Value) {
+    fn monitor(&self, enabled: Option<bool>, device: Option<String>, volume: Option<f32>) {
         let before = self.server.store.settings();
         let after = self
             .server
             .store
             .update_settings(|s| {
-                if let Some(v) = body["enabled"].as_bool() {
+                if let Some(v) = enabled {
                     s.monitor_enabled = v;
                 }
-                if let Some(v) = body["device"].as_str() {
-                    s.monitor_device = v.to_string();
+                if let Some(v) = &device {
+                    s.monitor_device = v.clone();
                 }
-                if let Some(v) = body["volume"].as_f64() {
-                    s.monitor_volume = v.clamp(0.0, 2.0) as f32;
+                if let Some(v) = volume {
+                    s.monitor_volume = v.clamp(0.0, 2.0);
                 }
             })
             .unwrap_or(before.clone());
@@ -314,10 +371,5 @@ impl App {
         if after.monitor_enabled != before.monitor_enabled || after.monitor_device != before.monitor_device {
             self.audio.set_monitor(after.monitor_enabled.then_some(after.monitor_device.as_str()));
         }
-        (200, json!({"ok": true}))
     }
-}
-
-fn bad(what: &str) -> (u16, Value) {
-    (400, json!({"ok": false, "error": format!("missing or wrong: {what}")}))
 }

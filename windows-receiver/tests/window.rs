@@ -1,0 +1,191 @@
+//! What the window shows and what its buttons do, without any real window.
+
+use materialmic::app::*;
+use materialmic::gfx::Canvas;
+use materialmic::playback::Playback;
+use materialmic::output::AudioOut;
+use materialmic::server::{Controller, Server, Stats};
+use materialmic::store::Store;
+use materialmic::strings::PT;
+use materialmic::theme::palette;
+use materialmic::ui::{Input, Ui, DEFAULT_SIZE};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+fn rig(demo: Option<Demo>) -> Arc<App> {
+    let ui = PairingUi::new(false);
+    let playback = Arc::new(Playback::default());
+    let monitor = Arc::new(Playback::default());
+    let server = Arc::new(Server {
+        store: Arc::new(Store::open(None).unwrap()),
+        ui: ui.clone(),
+        playback: playback.clone(),
+        monitor: monitor.clone(),
+        noise_on: Arc::new(AtomicBool::new(false)),
+        controller: Arc::new(Controller::default()),
+        stats: Arc::new(Stats::default()),
+        name: "TEST-PC".into(),
+    });
+    let audio = AudioOut::spawn(playback, monitor);
+    Arc::new(App::new(server, audio, ui, demo))
+}
+
+#[test]
+fn a_waiting_receiver_has_no_phone() {
+    let app = rig(None);
+    let s = app.snapshot();
+    assert!(s.phone.is_none());
+    assert_eq!(s.pc_name, "TEST-PC");
+    assert!(!s.monitor.enabled);
+    assert!(s.stats.delay_ms >= 20);
+    assert!(s.pairing.is_none());
+}
+
+#[test]
+fn the_demo_phone_follows_the_buttons() {
+    let app = rig(Some(Demo::new(true)));
+    let s = app.snapshot();
+    let phone = s.phone.expect("demo phone");
+    assert!(!phone.muted && phone.noise && !phone.gain);
+    assert_eq!(phone.mics.len(), 3);
+
+    app.act(Action::Mute(true));
+    app.act(Action::Volume(9.0));
+    app.act(Action::Gain(true));
+    app.act(Action::Mic(Some(2)));
+    let phone = app.snapshot().phone.unwrap();
+    assert!(phone.muted && phone.gain);
+    assert_eq!(phone.volume, 2.0, "volume is limited to 200%");
+    assert_eq!(phone.mic, Some(2));
+    app.act(Action::Mic(None));
+    assert_eq!(app.snapshot().phone.unwrap().mic, None);
+}
+
+#[test]
+fn output_listening_and_forgetting_are_saved() {
+    let app = rig(None);
+    app.act(Action::Output("Speakers".into()));
+    app.act(Action::Monitor(true));
+    app.act(Action::MonitorDevice("Headphones".into()));
+    app.act(Action::MonitorVolume(0.5));
+    let s = app.snapshot();
+    assert_eq!(s.output.wanted, "Speakers");
+    assert!(s.monitor.enabled);
+    assert_eq!(s.monitor.device, "Headphones");
+    assert_eq!(s.monitor.volume, 0.5);
+    assert_eq!(app.server.monitor.gain(), 0.5);
+
+    app.server.store.add_phone("abc", "Old phone", &[7u8; 32]).unwrap();
+    assert_eq!(app.snapshot().phones, vec![("abc".to_string(), "Old phone".to_string())]);
+    app.act(Action::Forget("abc".into()));
+    assert!(app.snapshot().phones.is_empty());
+}
+
+#[test]
+fn pairing_answer_reaches_the_server() {
+    let app = rig(None);
+    app.act(Action::Pair(true));
+    app.ui.show_fake("Fake phone", "123456");
+    assert_eq!(app.snapshot().pairing, Some(("Fake phone".to_string(), "123456".to_string())));
+    app.act(Action::Pair(true));
+    assert!(app.snapshot().pairing.is_none());
+}
+
+// ----- the screen --------------------------------------------------------------------------
+
+fn demo_snapshot() -> Snapshot {
+    rig(Some(Demo::new(true))).snapshot()
+}
+
+struct Screen {
+    ui: Ui,
+    cv: Canvas,
+    snap: Snapshot,
+    now: u64,
+}
+
+impl Screen {
+    fn new(snap: Snapshot) -> Self {
+        let cv = Canvas::new(DEFAULT_SIZE.0 as u32, DEFAULT_SIZE.1 as u32, 1.0).unwrap();
+        Self { ui: Ui::new(palette(None, false), &PT), cv, snap, now: 5000 }
+    }
+
+    fn frame(&mut self, input: Input) -> Vec<Action> {
+        self.now += 200;
+        let input = Input { now_ms: self.now, dt: 0.2, ..input };
+        self.ui.frame(&mut self.cv, &self.snap, &input).actions
+    }
+
+    fn click(&mut self, at: (f32, f32)) -> Vec<Action> {
+        self.frame(Input { mouse: at, ..Input::default() });
+        let mut actions = self.frame(Input { mouse: at, down: true, pressed: true, ..Input::default() });
+        actions.extend(self.frame(Input { mouse: at, released: true, ..Input::default() }));
+        actions
+    }
+}
+
+#[test]
+fn drawing_covers_the_window_and_uses_the_theme() {
+    let mut screen = Screen::new(demo_snapshot());
+    screen.frame(Input::default());
+    let px = screen.cv.pixmap().data();
+    // Background is the surface color; something else (the cards) is drawn on top.
+    let surface = palette(None, false).surface;
+    assert_eq!(&px[..3], &surface[..3]);
+    let different = px.chunks(4).filter(|p| p[..3] != surface[..3]).count();
+    assert!(different > px.len() / 4 / 3, "cards and controls should cover a good part of the window");
+}
+
+#[test]
+fn mute_button_and_a_switch_ask_for_their_actions() {
+    let mut screen = Screen::new(demo_snapshot());
+    assert_eq!(screen.click((62.0, 106.0)), vec![Action::Mute(true)]);
+    // The first switch is echo cancellation, which the demo phone has on.
+    assert_eq!(screen.click((500.0, 114.0)), vec![Action::Echo(false)]);
+}
+
+#[test]
+fn dragging_the_volume_slider_asks_for_the_new_volume() {
+    let mut screen = Screen::new(demo_snapshot());
+    // Press at the far right of the slider: 200%.
+    let actions = screen.frame(Input { mouse: (336.0, 186.0), down: true, pressed: true, ..Input::default() });
+    assert_eq!(actions.len(), 1);
+    match actions[0] {
+        Action::Volume(v) => assert!(v > 1.9, "got {v}"),
+        ref other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn the_phones_dialog_opens_and_closes_and_nothing_behind_it_reacts() {
+    let mut snap = demo_snapshot();
+    snap.phones = vec![("id1".into(), "Galaxy".into())];
+    let mut screen = Screen::new(snap);
+    assert!(screen.click((650.0, 30.0)).is_empty(), "the button only opens the dialog");
+    // The mute button is covered by the dialog's dim layer now.
+    assert!(screen.click((62.0, 106.0)).is_empty());
+    let forget = screen.click((DEFAULT_SIZE.0 / 2.0 + 120.0, DEFAULT_SIZE.1 / 2.0 - 8.0));
+    assert!(matches!(forget.as_slice(), [Action::Forget(id)] if id == "id1"), "got {forget:?}");
+    // Escape closes the dialog; then the mute button works again.
+    screen.frame(Input { escape: true, ..Input::default() });
+    assert_eq!(screen.click((62.0, 106.0)), vec![Action::Mute(true)]);
+}
+
+#[test]
+fn a_dropdown_lists_the_microphones_and_picks_one() {
+    let mut screen = Screen::new(demo_snapshot());
+    // Open the microphone list (the field is near the bottom of the left card).
+    assert!(screen.click((150.0, 346.0)).is_empty());
+    // Items appear right below the field: Automatic, then the three demo microphones.
+    let picked = screen.click((150.0, 346.0 + 20.0 + 4.0 + 6.0 + 36.0 * 1.5));
+    assert_eq!(picked, vec![Action::Mic(Some(1))]);
+}
+
+#[test]
+fn escape_refuses_a_pairing() {
+    let mut snap = demo_snapshot();
+    snap.pairing = Some(("Galaxy".into(), "123456".into()));
+    let mut screen = Screen::new(snap);
+    assert_eq!(screen.frame(Input { escape: true, ..Input::default() }), vec![Action::Pair(false)]);
+    assert_eq!(screen.click((DEFAULT_SIZE.0 / 2.0 + 70.0, DEFAULT_SIZE.1 / 2.0 + 70.0)), vec![Action::Pair(true)]);
+}

@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.8] - 2026-11-01
+
+### Receiver (Windows)
+- The window is now native (plain Win32 plus our own drawing code): no WebView, no web server, no
+  browser, so it uses a few MB instead of ~90 MB, and closing it frees all of that.
+- New layout made for the PC: one screen with microphone and level on the left, sound options on
+  the right, and output / "Listen on the PC" along the bottom. It fits a small window (resizable,
+  smallest 640 x 552) and follows the Windows accent color, light/dark mode and display scaling.
+- The paired phones moved to the "Phones" button; pairing and other prompts are dialogs.
+- Closing the window keeps the receiver in the tray; running it again brings the window up.
+- The tray hands unused memory back to Windows when no window is open.
+
 ## [0.0.7] - 2026-10-31
 
 ### Receiver (Windows)

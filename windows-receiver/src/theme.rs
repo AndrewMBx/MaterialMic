@@ -1,0 +1,153 @@
+//! Colors. The whole palette comes from one color (the Windows accent) and light or dark.
+
+use crate::gfx::Color;
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub dark: bool,
+    pub primary: Color,
+    pub on_primary: Color,
+    pub primary_container: Color,
+    pub on_primary_container: Color,
+    pub secondary_container: Color,
+    pub on_secondary_container: Color,
+    pub surface: Color,
+    pub card: Color,
+    pub card_high: Color,
+    pub on_surface: Color,
+    pub on_surface_variant: Color,
+    pub outline: Color,
+    pub error: Color,
+    pub error_container: Color,
+    pub on_error_container: Color,
+    pub scrim: Color,
+}
+
+/// The accent color of Material Mic when Windows gives none: a calm blue.
+pub const DEFAULT_ACCENT: [u8; 3] = [0x00, 0x78, 0xd4];
+
+/// Hue (degrees) and chroma of an sRGB color, in the OKLCH color space.
+pub fn hue_chroma(rgb: [u8; 3]) -> (f32, f32) {
+    let lin = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (lin(rgb[0]), lin(rgb[1]), lin(rgb[2]));
+    let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    let a = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s;
+    let b2 = 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s;
+    ((b2.atan2(a).to_degrees() + 360.0) % 360.0, a.hypot(b2))
+}
+
+fn oklch_to_linear(l: f32, c: f32, h: f32) -> [f32; 3] {
+    let (a, b) = (c * h.to_radians().cos(), c * h.to_radians().sin());
+    let l_ = l + 0.396_337_78 * a + 0.215_803_76 * b;
+    let m_ = l - 0.105_561_346 * a - 0.063_854_17 * b;
+    let s_ = l - 0.089_484_18 * a - 1.291_485_5 * b;
+    let (l3, m3, s3) = (l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_);
+    [
+        4.076_741_7 * l3 - 3.307_711_6 * m3 + 0.230_969_94 * s3,
+        -1.268_438 * l3 + 2.609_757_4 * m3 - 0.341_319_4 * s3,
+        -0.004_196_086 * l3 - 0.703_418_6 * m3 + 1.707_614_7 * s3,
+    ]
+}
+
+/// A color from OKLCH. If it does not fit in sRGB, it gets less colorful until it does.
+pub fn oklch(l: f32, c: f32, h: f32) -> Color {
+    let mut c = c;
+    let mut rgb = oklch_to_linear(l, c, h);
+    for _ in 0..24 {
+        if rgb.iter().all(|v| (-0.0005..=1.0005).contains(v)) {
+            break;
+        }
+        c *= 0.9;
+        rgb = oklch_to_linear(l, c, h);
+    }
+    let enc = |v: f32| {
+        let v = v.clamp(0.0, 1.0);
+        let s = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        (s * 255.0).round() as u8
+    };
+    [enc(rgb[0]), enc(rgb[1]), enc(rgb[2]), 255]
+}
+
+pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
+    let (h, c0) = hue_chroma(accent.unwrap_or(DEFAULT_ACCENT));
+    let c = c0.clamp(0.06, 0.15);
+    let t = |l: f32, k: f32| oklch(l, c * k, h);
+    let n = |l: f32, chroma: f32| oklch(l, chroma, h);
+    if dark {
+        Palette {
+            dark,
+            primary: t(0.80, 1.0),
+            on_primary: t(0.27, 0.8),
+            primary_container: t(0.38, 0.8),
+            on_primary_container: t(0.92, 0.4),
+            secondary_container: t(0.36, 0.25),
+            on_secondary_container: t(0.90, 0.2),
+            surface: n(0.19, 0.012),
+            card: n(0.235, 0.015),
+            card_high: n(0.285, 0.017),
+            on_surface: n(0.92, 0.01),
+            on_surface_variant: n(0.78, 0.015),
+            outline: n(0.62, 0.02),
+            error: oklch(0.78, 0.13, 25.0),
+            error_container: oklch(0.36, 0.10, 25.0),
+            on_error_container: oklch(0.92, 0.04, 25.0),
+            scrim: [0, 0, 0, 150],
+        }
+    } else {
+        Palette {
+            dark,
+            primary: t(0.50, 1.0),
+            on_primary: n(0.99, 0.005),
+            primary_container: t(0.90, 0.55),
+            on_primary_container: t(0.28, 0.9),
+            secondary_container: t(0.91, 0.22),
+            on_secondary_container: t(0.30, 0.3),
+            surface: n(0.985, 0.006),
+            card: n(0.95, 0.012),
+            card_high: n(0.92, 0.015),
+            on_surface: n(0.22, 0.02),
+            on_surface_variant: n(0.43, 0.02),
+            outline: n(0.58, 0.02),
+            error: oklch(0.52, 0.19, 27.0),
+            error_container: oklch(0.91, 0.06, 25.0),
+            on_error_container: oklch(0.30, 0.10, 25.0),
+            scrim: [0, 0, 0, 100],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blue_accent_has_a_blue_hue() {
+        let (h, c) = hue_chroma([0x00, 0x78, 0xd4]);
+        assert!((240.0..275.0).contains(&h), "hue {h}");
+        assert!(c > 0.1);
+    }
+
+    #[test]
+    fn every_tone_is_a_valid_opaque_color() {
+        for accent in [[255, 0, 0], [255, 255, 0], [0, 255, 0], [128, 128, 128], [0, 0, 0]] {
+            for dark in [false, true] {
+                let p = palette(Some(accent), dark);
+                for c in [p.primary, p.surface, p.card, p.on_surface] {
+                    assert_eq!(c[3], 255);
+                }
+                // Text must be readable on the card.
+                let lum = |c: Color| c[0] as i32 * 3 + c[1] as i32 * 6 + c[2] as i32;
+                assert!((lum(p.on_surface) - lum(p.card)).abs() > 1000);
+            }
+        }
+    }
+}

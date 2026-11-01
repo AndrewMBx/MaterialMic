@@ -5,23 +5,26 @@ plays it on an output device. Pick the **CABLE Input** device from
 [VB-CABLE](https://vb-audio.com/Cable/) (installed separately) and apps will see
 **CABLE Output** as a microphone.
 
-## Status (0.0.6)
+## Status (0.0.8)
 
-A tray app. Run `materialmic-receiver.exe`: a window opens (its own window, using the WebView2 that Windows 10 and 11 already include; if
-that is missing, your default browser) and an icon stays in the tray. Left-click the icon to reopen the window; the right-click
-menu has Open, Mute/unmute the phone and Quit.
+A tray app. Run `materialmic-receiver.exe`: a window opens and an icon stays in the tray.
+Left-click the icon to reopen the window; the right-click menu has Open, Mute/unmute the phone and
+Quit. Closing the window leaves the receiver running in the tray.
 
-The window has three pages like the phone (Home, Microphone, Settings), takes its colors from the
-Windows accent color (light and dark follow Windows), and shows and changes everything the phone has, in sync (mute, volume, level meters,
-microphone, echo, noise suppression, gain, stereo, compact or low-latency sending), plus:
+The window is native: plain Win32 plus a small software drawing layer (`gfx.rs`), with no web
+view, no browser and no GPU. It exists only while it is open, so the tray and the audio stay small.
+The screen is made for the PC: everything on one page that still fits a small window. It takes its
+colors from the Windows accent color (light and dark follow Windows) and shows and changes
+everything the phone has, in sync (mute, volume, level meters, microphone, echo, noise suppression,
+gain, stereo, compact or low-latency sending), plus:
 
-- **Output for apps**: the device the audio is played on (default "CABLE Input").
+- **Output for apps**: the device the audio is played on (default "CABLE Input"); a notice with a
+  download button appears if VB-CABLE is not installed.
 - **Listen on the PC**: also plays on your headphones or speakers, with its own device and volume.
 - **Pairing**: the first time, the window shows a 6-digit code; tap *Same* if the phone shows
-  the same one. Paired phones are listed and can be forgotten.
+  the same one. The *Phones* button lists the paired phones, which can be forgotten.
 
-The window is a small web page served only on this PC (`127.0.0.1`, port 47615 or any free
-one), protected by a random token. Running the program a second time just opens the window.
+Running the program a second time just brings the existing window up.
 
 Options:
 
@@ -39,7 +42,7 @@ The wire format is in [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
 ## Build and test
 
 ```
-cargo test            # a fake phone pairs and streams Opus over loopback; the window's API
+cargo test            # a fake phone pairs and streams Opus over loopback; the window's buttons
 cargo build --release
 ```
 

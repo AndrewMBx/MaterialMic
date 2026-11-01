@@ -11,6 +11,22 @@ pub fn system_accent() -> Option<String> {
     platform()
 }
 
+/// Like `system_accent`, as red, green, blue.
+pub fn system_accent_rgb() -> Option<[u8; 3]> {
+    let (r, g, b) = parse_hex(&system_accent()?)?;
+    Some([r, g, b])
+}
+
+/// True when Windows is set to dark mode for apps.
+pub fn apps_use_dark() -> bool {
+    #[cfg(windows)]
+    {
+        return dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") == Some(0);
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 fn parse_hex(text: &str) -> Option<(u8, u8, u8)> {
     let t = text.strip_prefix('#')?;
     if t.len() != 6 {

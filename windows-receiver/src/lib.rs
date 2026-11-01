@@ -1,18 +1,37 @@
-//! Material Mic receiver core: protocol, crypto, pairing, sessions and playback.
+//! Material Mic receiver core: protocol, crypto, pairing, sessions, playback and the window.
 //! The wire format is described in `docs/PROTOCOL.md`.
 
 pub mod accent;
 pub mod app;
 pub mod crypto;
 pub mod denoise;
+pub mod gfx;
 pub mod icon;
-pub mod launch;
 pub mod output;
 pub mod playback;
 pub mod server;
 pub mod store;
-#[cfg(windows)]
-pub mod shell;
+pub mod strings;
+pub mod theme;
+pub mod ui;
 pub mod util;
-pub mod web;
+#[cfg(windows)]
+pub mod winshell;
 pub mod wire;
+
+/// Opens a web page in the default browser.
+#[cfg(windows)]
+pub fn open_link(url: &str) {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (verb, target) = (wide("open"), wide(url));
+    unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn open_link(url: &str) {
+    println!("Open: {url}");
+}

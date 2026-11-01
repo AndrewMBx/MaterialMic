@@ -1,0 +1,90 @@
+//! Writes PNG pictures of the window (for checking the look without Windows).
+//! `cargo run --example shots -- OUT_DIR`
+
+use materialmic::app::*;
+use materialmic::gfx::Canvas;
+use materialmic::strings::{EN, PT};
+use materialmic::theme::palette;
+use materialmic::ui::{Input, Ui};
+
+fn phone(stereo: bool) -> PhoneState {
+    PhoneState {
+        muted: false,
+        volume: 1.0,
+        echo: true,
+        noise: true,
+        gain: false,
+        stereo,
+        low_latency: false,
+        can_echo: true,
+        can_gain: true,
+        can_stereo: true,
+        mic: None,
+        mics: vec![(1, "Microfone embutido (base)".into()), (2, "Microfone embutido (topo)".into())],
+    }
+}
+
+fn snapshot(connected: bool) -> Snapshot {
+    Snapshot {
+        pc_name: "DESKTOP-ANDREW".into(),
+        phone_name: "Galaxy S20 FE".into(),
+        phone: connected.then(|| phone(false)),
+        levels: [34, 20],
+        output: Output {
+            devices: vec!["CABLE Input (VB-Audio Virtual Cable)".into(), "Alto-falantes (Realtek Audio)".into()],
+            wanted: "CABLE Input".into(),
+            current: "CABLE Input (VB-Audio Virtual Cable)".into(),
+            error: false,
+        },
+        monitor: Monitor { enabled: false, device: String::new(), volume: 1.0, error: false },
+        phones: vec![("a".into(), "Galaxy S20 FE".into())],
+        stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
+        version: "0.0.8",
+        pairing: None,
+    }
+}
+
+fn shot(dir: &str, name: &str, snap: &Snapshot, accent: [u8; 3], dark: bool, scale: f32, size: (f32, f32), setup: impl Fn(&mut Ui, &mut Canvas, &Snapshot)) {
+    let strings = if name.starts_with("en") { &EN } else { &PT };
+    let mut cv = Canvas::new((size.0 * scale) as u32, (size.1 * scale) as u32, scale).unwrap();
+    let mut ui = Ui::new(palette(Some(accent), dark), strings);
+    setup(&mut ui, &mut cv, snap);
+    let t = std::time::Instant::now();
+    let input = Input { mouse: (-10.0, -10.0), ..Input::default() };
+    ui.frame(&mut cv, snap, &input);
+    println!("{name}: frame {:?}", t.elapsed());
+    cv.pixmap().save_png(format!("{dir}/{name}.png")).unwrap();
+}
+
+fn click(ui: &mut Ui, cv: &mut Canvas, snap: &Snapshot, at: (f32, f32)) {
+    cv.set_dry(true);
+    for (pressed, released) in [(true, false), (false, true)] {
+        let input = Input { mouse: at, down: pressed, pressed, released, now_ms: 10_000, ..Input::default() };
+        ui.frame(cv, snap, &input);
+    }
+    cv.set_dry(false);
+}
+
+fn main() {
+    let dir = std::env::args().nth(1).unwrap_or_else(|| ".".into());
+    let blue = [0x00, 0x78, 0xd4];
+    let nothing = |_: &mut Ui, _: &mut Canvas, _: &Snapshot| {};
+    let size = (720.0, 572.0);
+    shot(&dir, "connected-light", &snapshot(true), blue, false, 1.0, size, nothing);
+    shot(&dir, "connected-dark", &snapshot(true), blue, true, 1.0, size, nothing);
+    shot(&dir, "connected-dark-150", &snapshot(true), [0x10, 0x7c, 0x10], true, 1.5, size, nothing);
+    shot(&dir, "en-waiting-light", &snapshot(false), [0xe8, 0x11, 0x23], false, 1.0, size, nothing);
+    let mut first = snapshot(false);
+    first.phones.clear();
+    shot(&dir, "waiting-first-dark", &first, [0x87, 0x64, 0xb8], true, 1.0, size, nothing);
+    let mut stereo = snapshot(true);
+    stereo.phone = Some(phone(true));
+    stereo.monitor.enabled = true;
+    stereo.output.devices.remove(0);
+    shot(&dir, "stereo-listen-nocable-light", &stereo, blue, false, 1.0, (640.0, 552.0), nothing);
+    let mut pairing = snapshot(true);
+    pairing.pairing = Some(("Galaxy S20 FE".into(), "482913".into()));
+    shot(&dir, "pairing-dark", &pairing, blue, true, 1.0, size, nothing);
+    shot(&dir, "phones-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (660.0, 30.0)));
+    shot(&dir, "mic-popup-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (150.0, 346.0)));
+}
