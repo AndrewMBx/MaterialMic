@@ -92,9 +92,10 @@ pub struct Canvas {
     pm: Pixmap,
     pub scale: f32,
     fonts: [FontRef<'static>; 2],
-    glyphs: HashMap<(u8, u16, u16), Glyph>,
+    glyphs: HashMap<(u8, u16, u16, u8), Glyph>,
     clip: Option<Rect>,
     dry: bool,
+    lcd: bool,
 }
 
 impl Canvas {
@@ -107,6 +108,7 @@ impl Canvas {
             glyphs: HashMap::new(),
             clip: None,
             dry: false,
+            lcd: false,
         })
     }
 
@@ -148,6 +150,14 @@ impl Canvas {
         self.dry = dry;
     }
 
+    /// LCD text uses the three color stripes of each pixel for sharper small text (like ClearType).
+    pub fn set_lcd(&mut self, on: bool) {
+        if on != self.lcd {
+            self.lcd = on;
+            self.glyphs.clear();
+        }
+    }
+
     /// Text drawn while a clip is set only shows inside it (shapes are not clipped).
     pub fn set_clip(&mut self, clip: Option<Rect>) {
         self.clip = clip;
@@ -181,32 +191,39 @@ impl Canvas {
         self.pm.stroke_path(path, &Self::paint(c), &stroke, t, None);
     }
 
-    fn rrect_path(r: Rect, radius: f32) -> Option<Path> {
-        let rad = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
-        let k = 0.552_284_75 * rad;
+    fn rrect_path(r: Rect, radii: [f32; 4]) -> Option<Path> {
+        let lim = (r.w / 2.0).min(r.h / 2.0).max(0.0);
+        let [tl, tr, br, bl] = radii.map(|v| v.clamp(0.0, lim));
+        let k = 0.552_284_75;
         let (x, y, w, h) = (r.x, r.y, r.w, r.h);
         let mut pb = PathBuilder::new();
-        pb.move_to(x + rad, y);
-        pb.line_to(x + w - rad, y);
-        pb.cubic_to(x + w - rad + k, y, x + w, y + rad - k, x + w, y + rad);
-        pb.line_to(x + w, y + h - rad);
-        pb.cubic_to(x + w, y + h - rad + k, x + w - rad + k, y + h, x + w - rad, y + h);
-        pb.line_to(x + rad, y + h);
-        pb.cubic_to(x + rad - k, y + h, x, y + h - rad + k, x, y + h - rad);
-        pb.line_to(x, y + rad);
-        pb.cubic_to(x, y + rad - k, x + rad - k, y, x + rad, y);
+        pb.move_to(x + tl, y);
+        pb.line_to(x + w - tr, y);
+        pb.cubic_to(x + w - tr + k * tr, y, x + w, y + tr - k * tr, x + w, y + tr);
+        pb.line_to(x + w, y + h - br);
+        pb.cubic_to(x + w, y + h - br + k * br, x + w - br + k * br, y + h, x + w - br, y + h);
+        pb.line_to(x + bl, y + h);
+        pb.cubic_to(x + bl - k * bl, y + h, x, y + h - bl + k * bl, x, y + h - bl);
+        pb.line_to(x, y + tl);
+        pb.cubic_to(x, y + tl - k * tl, x + tl - k * tl, y, x + tl, y);
         pb.close();
         pb.finish()
     }
 
     pub fn fill_rrect(&mut self, r: Rect, radius: f32, c: Color) {
-        if let Some(p) = Self::rrect_path(r, radius) {
+        self.fill_rrect4(r, [radius; 4], c);
+    }
+
+    /// Radii for the top-left, top-right, bottom-right and bottom-left corners.
+    pub fn fill_rrect4(&mut self, r: Rect, radii: [f32; 4], c: Color) {
+        if let Some(p) = Self::rrect_path(r, radii) {
             self.fill(&p, c);
         }
     }
 
     pub fn stroke_rrect(&mut self, r: Rect, radius: f32, width: f32, c: Color) {
-        if let Some(p) = Self::rrect_path(r.inset(width / 2.0), radius - width / 2.0) {
+        let rad = (radius - width / 2.0).max(0.0);
+        if let Some(p) = Self::rrect_path(r.inset(width / 2.0), [rad; 4]) {
             self.stroke(&p, width, c);
         }
     }
@@ -305,6 +322,87 @@ impl Canvas {
         }
     }
 
+    pub fn icon_window_min(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        self.line(cx - 0.32 * s, cy, cx + 0.32 * s, cy, 0.1 * s, c);
+    }
+
+    pub fn icon_window_max(&mut self, cx: f32, cy: f32, s: f32, c: Color, restore: bool) {
+        if restore {
+            self.stroke_rrect(Rect::new(cx - 0.34 * s, cy - 0.16 * s, 0.50 * s, 0.50 * s), 0.1 * s, 0.1 * s, c);
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 0.16 * s, cy - 0.16 * s);
+            pb.line_to(cx - 0.16 * s, cy - 0.32 * s);
+            pb.line_to(cx + 0.32 * s, cy - 0.32 * s);
+            pb.line_to(cx + 0.32 * s, cy + 0.16 * s);
+            pb.line_to(cx + 0.16 * s, cy + 0.16 * s);
+            if let Some(p) = pb.finish() {
+                self.stroke(&p, 0.1 * s, c);
+            }
+        } else {
+            self.stroke_rrect(Rect::new(cx - 0.32 * s, cy - 0.32 * s, 0.64 * s, 0.64 * s), 0.12 * s, 0.1 * s, c);
+        }
+    }
+
+    /// A cross, turned by `angle` radians (it spins a quarter turn when hovered).
+    pub fn icon_window_close(&mut self, cx: f32, cy: f32, s: f32, c: Color, angle: f32) {
+        let (sin, cos) = angle.sin_cos();
+        let d = 0.28 * s;
+        for (x, y) in [(d, d), (d, -d)] {
+            let (rx, ry) = (x * cos - y * sin, x * sin + y * cos);
+            self.line(cx - rx, cy - ry, cx + rx, cy + ry, 0.1 * s, c);
+        }
+    }
+
+    /// Five bars of different heights: sound.
+    pub fn icon_wave(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        for (i, h) in [0.25f32, 0.55, 0.8, 0.45, 0.25].iter().enumerate() {
+            let x = cx + (i as f32 - 2.0) * 0.2 * s;
+            self.line(x, cy - h * s / 2.0, x, cy + h * s / 2.0, 0.1 * s, c);
+        }
+    }
+
+    /// Two sliders: the "settings" icon.
+    pub fn icon_tune(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        for (y, knob) in [(cy - 0.2 * s, -0.12f32), (cy + 0.2 * s, 0.14)] {
+            self.line(cx - 0.36 * s, y, cx + 0.36 * s, y, 0.08 * s, with_alpha(c, 160));
+            self.fill_circle(cx + knob * s, y, 0.13 * s, c);
+        }
+    }
+
+    /// A small phone (portrait) for lists.
+    pub fn icon_phone_small(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        self.fill_rrect(Rect::new(cx - 0.2 * s, cy - 0.38 * s, 0.4 * s, 0.76 * s), 0.08 * s, c);
+    }
+
+    /// A small desktop computer: screen on a stand.
+    pub fn icon_computer(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        self.fill_rrect(Rect::new(cx - 0.4 * s, cy - 0.34 * s, 0.8 * s, 0.52 * s), 0.07 * s, c);
+        self.line(cx, cy + 0.2 * s, cx, cy + 0.34 * s, 0.09 * s, c);
+        self.line(cx - 0.2 * s, cy + 0.36 * s, cx + 0.2 * s, cy + 0.36 * s, 0.09 * s, c);
+    }
+
+    /// A speaker with sound waves.
+    pub fn icon_speaker(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let mut pb = PathBuilder::new();
+        pb.move_to(cx - 0.36 * s, cy - 0.12 * s);
+        pb.line_to(cx - 0.18 * s, cy - 0.12 * s);
+        pb.line_to(cx + 0.04 * s, cy - 0.32 * s);
+        pb.line_to(cx + 0.04 * s, cy + 0.32 * s);
+        pb.line_to(cx - 0.18 * s, cy + 0.12 * s);
+        pb.line_to(cx - 0.36 * s, cy + 0.12 * s);
+        pb.close();
+        if let Some(p) = pb.finish() {
+            self.fill(&p, c);
+        }
+        for (r, a) in [(0.2f32, 255u8), (0.34, 150)] {
+            let mut pb = PathBuilder::new();
+            Self::arc(&mut pb, cx + 0.04 * s, cy, r * s, -0.9, 0.9);
+            if let Some(p) = pb.finish() {
+                self.stroke(&p, 0.07 * s, with_alpha(c, a));
+            }
+        }
+    }
+
     // ----- text --------------------------------------------------------------------------
 
     fn font(&self, w: Weight) -> &FontRef<'static> {
@@ -364,6 +462,9 @@ impl Canvas {
     }
 
     /// Draws `s` with its capital letters centered on `cy`. `x` is the left, center or right edge.
+    ///
+    /// Letters sit on a third-of-a-pixel grid sideways (so spacing stays even), and with LCD text
+    /// on, each color channel gets its own coverage, like ClearType.
     pub fn text(&mut self, s: &str, x: f32, cy: f32, size: f32, w: Weight, c: Color, align: Align) {
         if self.dry {
             return;
@@ -376,9 +477,10 @@ impl Canvas {
         };
         let scale = self.scale;
         let px = size * scale;
-        let baseline = ((cy + size * CAP_HEIGHT / 2.0) * scale).round();
+        let baseline = ((cy + size * CAP_HEIGHT / 2.0) * scale).round() as i32;
         let which = (w == Weight::Semi) as u8;
         let light = (c[0] as u32 + c[1] as u32 + c[2] as u32) > 384;
+        let lcd = self.lcd;
         let font = self.fonts[which as usize].clone();
         let scaled = font.as_scaled(PxScale::from(px));
         let clip = self.clip.map(|r| {
@@ -398,20 +500,25 @@ impl Canvas {
                 pen += scaled.kern(p, id);
             }
             prev = Some(id);
-            let origin = pen.round() as i32;
+            let mut origin = pen.floor() as i32;
+            let mut step = ((pen - pen.floor()) * 3.0).round() as u8;
+            if step == 3 {
+                step = 0;
+                origin += 1;
+            }
             pen += scaled.h_advance(id);
             if ch == ' ' {
                 continue;
             }
-            let key = (which, id.0, (px * 4.0) as u16 | ((light as u16) << 15));
+            let key = (which, id.0, (px * 4.0) as u16, step | (light as u8) << 2 | (lcd as u8) << 3);
             if !self.glyphs.contains_key(&key) {
-                let glyph = Self::rasterize(&font, id, px, light);
+                let glyph = Self::rasterize(&font, id, px, step, light, lcd);
                 self.glyphs.insert(key, glyph);
             }
             let g = &self.glyphs[&key];
             let data = self.pm.data_mut();
             for gy in 0..g.h {
-                let y = baseline as i32 + g.top + gy as i32;
+                let y = baseline + g.top + gy as i32;
                 if y < 0 || y >= ph {
                     continue;
                 }
@@ -421,8 +528,8 @@ impl Canvas {
                     }
                 }
                 for gx in 0..g.w {
-                    let cov = g.coverage[gy * g.w + gx] as u32;
-                    if cov == 0 {
+                    let cov = &g.coverage[(gy * g.w + gx) * 3..(gy * g.w + gx) * 3 + 3];
+                    if cov[0] | cov[1] | cov[2] == 0 {
                         continue;
                     }
                     let x = origin + g.left + gx as i32;
@@ -434,9 +541,9 @@ impl Canvas {
                             continue;
                         }
                     }
-                    let a = cov * c[3] as u32 / 255;
                     let i = ((y * pw + x) * 4) as usize;
                     for k in 0..3 {
+                        let a = cov[k] as u32 * c[3] as u32 / 255;
                         let d = data[i + k] as u32;
                         data[i + k] = ((d * (255 - a) + c[k] as u32 * a + 127) / 255) as u8;
                     }
@@ -445,25 +552,57 @@ impl Canvas {
         }
     }
 
-    fn rasterize(font: &FontRef<'static>, id: GlyphId, px: f32, light: bool) -> Glyph {
-        let glyph = id.with_scale_and_position(PxScale::from(px), ab_glyph::point(0.0, 0.0));
-        let Some(outline) = font.outline_glyph(glyph) else {
-            return Glyph { w: 0, h: 0, left: 0, top: 0, coverage: Vec::new() };
-        };
+    /// One glyph as coverage (three values per pixel: red, green, blue).
+    fn rasterize(font: &FontRef<'static>, id: GlyphId, px: f32, step: u8, light: bool, lcd: bool) -> Glyph {
+        let empty = Glyph { w: 0, h: 0, left: 0, top: 0, coverage: Vec::new() };
+        // With LCD text the glyph is drawn three times as wide, one column per color stripe.
+        let (sx, offset) = if lcd { (3.0, step as f32) } else { (1.0, step as f32 / 3.0) };
+        let glyph = id.with_scale_and_position(PxScale { x: px * sx, y: px }, ab_glyph::point(offset, 0.0));
+        let Some(outline) = font.outline_glyph(glyph) else { return empty };
         let b = outline.px_bounds();
-        let (left, top) = (b.min.x.floor() as i32, b.min.y.floor() as i32);
-        let (w, h) = ((b.max.x.ceil() as i32 - left).max(0) as usize, (b.max.y.ceil() as i32 - top).max(0) as usize);
-        let mut coverage = vec![0u8; w * h];
-        let (ox, oy) = ((b.min.x - left as f32), (b.min.y - top as f32));
+        let (bx, by) = (b.min.x.floor() as i32, b.min.y.floor() as i32);
+        let (bw, bh) = ((b.max.x.ceil() as i32 - bx).max(0) as usize, (b.max.y.ceil() as i32 - by).max(0) as usize);
+        if bw == 0 || bh == 0 {
+            return empty;
+        }
+        let mut raw = vec![0f32; bw * bh];
         outline.draw(|x, y, cov| {
-            let (gx, gy) = (x as f32 + ox, y as f32 + oy);
-            let (gx, gy) = (gx as usize, gy as usize);
-            if gx < w && gy < h {
-                // Light text on a dark ground looks thinner than dark on light; thicken it a bit.
-                let cov = if light { cov.powf(0.8) } else { cov };
-                coverage[gy * w + gx] = (cov.clamp(0.0, 1.0) * 255.0) as u8;
+            let (x, y) = (x as usize, y as usize);
+            if x < bw && y < bh {
+                raw[y * bw + x] = cov;
             }
         });
-        Glyph { w, h, left, top, coverage }
+        // Light text on a dark ground looks thinner than dark on light; thicken it a bit.
+        let tone = |v: f32| ((if light { v.clamp(0.0, 1.0).powf(0.8) } else { v.clamp(0.0, 1.0) }) * 255.0) as u8;
+        if !lcd {
+            let mut coverage = Vec::with_capacity(bw * bh * 3);
+            for v in &raw {
+                let t = tone(*v);
+                coverage.extend_from_slice(&[t, t, t]);
+            }
+            return Glyph { w: bw, h: bh, left: bx, top: by, coverage };
+        }
+        // Pixel columns that the stripes (and the filter's reach) touch.
+        let first = (bx - 2).div_euclid(3);
+        let last = (bx + bw as i32 + 2 + 2).div_euclid(3);
+        let pw = (last - first).max(1) as usize;
+        const FIR: [f32; 5] = [8.0 / 256.0, 77.0 / 256.0, 86.0 / 256.0, 77.0 / 256.0, 8.0 / 256.0];
+        let mut coverage = vec![0u8; pw * bh * 3];
+        for y in 0..bh {
+            for p in 0..pw {
+                for ch in 0..3 {
+                    let stripe = (first + p as i32) * 3 + ch as i32 - bx;
+                    let mut sum = 0.0;
+                    for (k, weight) in FIR.iter().enumerate() {
+                        let sx = stripe + k as i32 - 2;
+                        if sx >= 0 && (sx as usize) < bw {
+                            sum += raw[y * bw + sx as usize] * weight;
+                        }
+                    }
+                    coverage[(y * pw + p) * 3 + ch] = tone(sum);
+                }
+            }
+        }
+        Glyph { w: pw, h: bh, left: first, top: by, coverage }
     }
 }

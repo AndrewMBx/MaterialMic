@@ -5,24 +5,30 @@ plays it on an output device. Pick the **CABLE Input** device from
 [VB-CABLE](https://vb-audio.com/Cable/) (installed separately) and apps will see
 **CABLE Output** as a microphone.
 
-## Status (0.0.8)
+## Status (0.0.9)
 
 A tray app. Run `materialmic-receiver.exe`: a window opens and an icon stays in the tray.
-Left-click the icon to reopen the window; the right-click menu has Open, Mute/unmute the phone and
-Quit. Closing the window leaves the receiver running in the tray.
+Left-click the icon to reopen the window; right-click opens a Material menu (who is connected,
+Mute with its shortcut, Listen on the PC, Noise suppression, Open, Preferences, Quit). Closing the
+window leaves the receiver running in the tray.
 
 The window is native: plain Win32 plus a small software drawing layer (`gfx.rs`), with no web
-view, no browser and no GPU. It exists only while it is open, so the tray and the audio stay small.
-The screen is made for the PC: everything on one page that still fits a small window. It takes its
-colors from the Windows accent color (light and dark follow Windows) and shows and changes
-everything the phone has, in sync (mute, volume, level meters, microphone, echo, noise suppression,
-gain, stereo, compact or low-latency sending), plus:
+view, no browser and no GPU. It has no standard frame: the title bar is drawn by the app (round
+minimize / maximize / close buttons with hover animations), while Windows still handles dragging,
+resizing, snapping and the shadow. It exists only while it is open, so the tray and the audio stay
+small. The screen is made for the PC: everything on one page that still fits a small window. It
+takes its colors from the Windows accent color (light and dark follow Windows), uses ClearType-style
+text when Windows does, and shows and changes everything the phone has, in sync (mute, volume,
+level meters, microphone, echo, noise suppression, gain, stereo, compact or low-latency sending),
+plus:
 
 - **Output for apps**: the device the audio is played on (default "CABLE Input"); a notice with a
   download button appears if VB-CABLE is not installed.
 - **Listen on the PC**: also plays on your headphones or speakers, with its own device and volume.
 - **Pairing**: the first time, the window shows a 6-digit code; tap *Same* if the phone shows
   the same one. The *Phones* button lists the paired phones, which can be forgotten.
+- **Preferences** (the sliders button): a global shortcut to mute the phone (default
+  Ctrl + Alt + M, changeable), a small sound when muting or unmuting, and start with Windows.
 
 Running the program a second time just brings the existing window up.
 

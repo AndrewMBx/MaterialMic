@@ -33,6 +33,7 @@ pub struct Controller {
     sender: Mutex<Option<Sender<Value>>>,
     state: Mutex<Value>,
     phone_name: Mutex<String>,
+    mute_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
 }
 
 impl Controller {
@@ -54,6 +55,27 @@ impl Controller {
 
     pub fn connected(&self) -> bool {
         self.sender.lock().unwrap().is_some()
+    }
+
+    /// Calls `hook(muted)` whenever the phone reports a different mute state than before (not for
+    /// the first report of a connection).
+    pub fn on_mute_change(&self, hook: impl Fn(bool) + Send + Sync + 'static) {
+        *self.mute_hook.lock().unwrap() = Some(Box::new(hook));
+    }
+
+    fn new_state(&self, msg: Value) {
+        let muted = msg["muted"].as_bool().unwrap_or(false);
+        let before = {
+            let mut state = self.state.lock().unwrap();
+            let before = state.get("muted").and_then(Value::as_bool);
+            *state = msg;
+            before
+        };
+        if before.is_some_and(|b| b != muted) {
+            if let Some(hook) = self.mute_hook.lock().unwrap().as_ref() {
+                hook(muted);
+            }
+        }
     }
 }
 
@@ -254,7 +276,7 @@ impl Server {
                     match msg["t"].as_str() {
                         Some("state") => {
                             self.noise_on.store(msg["noise"].as_bool().unwrap_or(false), Ordering::Relaxed);
-                            *self.controller.state.lock().unwrap() = msg;
+                            self.controller.new_state(msg);
                         }
                         Some("ping") => write_json(conn, Some(seal), &json!({"t":"pong"}))?,
                         Some("bye") => return Ok(()),

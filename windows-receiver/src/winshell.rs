@@ -4,47 +4,57 @@
 //! copied to the window; there is no web view, no GPU and no UI toolkit. While the window is
 //! closed it does not exist at all, so only the tray icon and the audio remain in memory.
 
-use crate::app::{Action, App, Snapshot};
+use crate::app::{App, Snapshot};
 use crate::gfx::Canvas;
 use crate::strings::{self, Strings};
 use crate::theme::{self, Palette};
-use crate::ui::{Input, Ui, DEFAULT_SIZE, MIN_SIZE};
+use crate::ui::{Input, MenuCmd, Ui, WindowCmd, DEFAULT_SIZE, MENU_H, MENU_SHADOW, MENU_W, MIN_SIZE};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
-use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, InvalidateRect, ScreenToClient, SetDIBitsToDevice, BITMAPINFO, BITMAPINFOHEADER, PAINTSTRUCT,
+    BeginPaint, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint, GetDC, GetMonitorInfoW,
+    InvalidateRect, MonitorFromPoint, ReleaseDC, ScreenToClient, SelectObject, SetDIBitsToDevice, BITMAPINFO,
+    BITMAPINFOHEADER, BLENDFUNCTION, MONITORINFO, PAINTSTRUCT,
 };
+use windows_sys::Win32::Media::Audio::PlaySoundW;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 use windows_sys::Win32::UI::HiDpi::{
-    AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TRACKMOUSEEVENT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, RegisterHotKey, ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey, TRACKMOUSEEVENT,
+};
 use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, FindWindowExW, GetClientRect, GetCursorPos, GetMessageW, IsIconic, KillTimer, LoadCursorW,
-    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetCursor, SetForegroundWindow,
-    SetTimer, SetWindowPos, ShowWindow, TrackPopupMenu, TranslateMessage, MINMAXINFO, MSG, WNDCLASSEXW,
+    CreateIcon, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
+    GetCursorPos, GetMessageW, IsIconic, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, WNDCLASSEXW,
 };
 
 // Windows constants, written here so their types are never in doubt.
-const WM_NULL: u32 = 0x0000;
 const WM_DESTROY: u32 = 0x0002;
 const WM_SIZE: u32 = 0x0005;
+const WM_ACTIVATE: u32 = 0x0006;
 const WM_PAINT: u32 = 0x000F;
 const WM_CLOSE: u32 = 0x0010;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_GETMINMAXINFO: u32 = 0x0024;
 const WM_SETCURSOR: u32 = 0x0020;
+const WM_NCCALCSIZE: u32 = 0x0083;
+const WM_NCHITTEST: u32 = 0x0084;
 const WM_KEYDOWN: u32 = 0x0100;
+const WM_SYSKEYDOWN: u32 = 0x0104;
+const WM_SYSCOMMAND: u32 = 0x0112;
 const WM_TIMER: u32 = 0x0113;
+const WM_HOTKEY: u32 = 0x0312;
 const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
@@ -55,38 +65,71 @@ const WM_DPICHANGED: u32 = 0x02E0;
 const WM_APP: u32 = 0x8000;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_SHOW_WINDOW: u32 = WM_APP + 2;
+const WM_MUTE_CHANGED: u32 = WM_APP + 3;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+const WS_POPUP: u32 = 0x8000_0000;
+const WS_EX_TOPMOST: u32 = 0x0000_0008;
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+const WS_EX_LAYERED: u32 = 0x0008_0000;
 const CW_USEDEFAULT: i32 = i32::MIN;
 const SW_SHOW: i32 = 5;
 const SW_RESTORE: i32 = 9;
 const SIZE_MINIMIZED: usize = 1;
+const SIZE_MAXIMIZED: usize = 2;
+const SC_MINIMIZE: usize = 0xF020;
+const SC_MAXIMIZE: usize = 0xF030;
+const SC_RESTORE: usize = 0xF120;
 const HTCLIENT: isize = 1;
-const VK_ESCAPE: usize = 0x1B;
+const HTCAPTION: isize = 2;
+const HTLEFT: isize = 10;
+const HTRIGHT: isize = 11;
+const HTTOP: isize = 12;
+const HTTOPLEFT: isize = 13;
+const HTTOPRIGHT: isize = 14;
+const HTBOTTOM: isize = 15;
+const HTBOTTOMLEFT: isize = 16;
+const HTBOTTOMRIGHT: isize = 17;
+const VK_ESCAPE: u32 = 0x1B;
 const TME_LEAVE: u32 = 2;
 const IDC_ARROW: usize = 32512;
 const IDC_HAND: usize = 32649;
 const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOZORDER: u32 = 0x0004;
+const SWP_NOSIZE: u32 = 0x0001;
 const SWP_NOACTIVATE: u32 = 0x0010;
+const SWP_FRAMECHANGED: u32 = 0x0020;
 const NIM_ADD: u32 = 0;
 const NIM_DELETE: u32 = 2;
 const NIF_MESSAGE: u32 = 1;
 const NIF_ICON: u32 = 2;
 const NIF_TIP: u32 = 4;
-const TPM_RIGHTBUTTON: u32 = 0x0002;
-const TPM_RETURNCMD: u32 = 0x0100;
-const MF_STRING: u32 = 0;
-const MF_SEPARATOR: u32 = 0x0800;
 const HWND_MESSAGE: isize = -3;
 const TIMER_POLL: usize = 1;
 const TIMER_ANIM: usize = 2;
 const TIMER_TRIM: usize = 10;
-const CMD_OPEN: usize = 1;
-const CMD_MUTE: usize = 2;
-const CMD_QUIT: usize = 3;
-const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-const DWMWA_CAPTION_COLOR: u32 = 35;
-const DWMWA_TEXT_COLOR: u32 = 36;
+const HOTKEY_ID: i32 = 1;
+const MOD_NOREPEAT: u32 = 0x4000;
+const SND_ASYNC: u32 = 0x0001;
+const SND_NODEFAULT: u32 = 0x0002;
+const SND_MEMORY: u32 = 0x0004;
+const SPI_GETFONTSMOOTHING: u32 = 0x004A;
+const SPI_GETFONTSMOOTHINGTYPE: u32 = 0x200A;
+const FE_FONTSMOOTHINGCLEARTYPE: u32 = 2;
+const SM_CXSIZEFRAME: i32 = 32;
+const SM_CYSIZEFRAME: i32 = 33;
+const SM_CXPADDEDBORDER: i32 = 92;
+const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+const DWMWCP_ROUND: i32 = 2;
+/// Width, in logical pixels, of the invisible band along the edges that resizes the window.
+const RESIZE_BAND: f32 = 6.0;
+
+#[repr(C)]
+struct Margins {
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
+}
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -116,6 +159,12 @@ struct Shell {
     strings: &'static Strings,
     tray: HWND,
     win: Option<Win>,
+    /// The tray menu, while it is open.
+    menu: Option<Win>,
+    /// Open the preferences as soon as the window is there.
+    want_prefs: bool,
+    /// The shortcut we last tried to register.
+    hotkey: Option<(u32, u32)>,
     snap: Snapshot,
     dark: bool,
     accent: Option<[u8; 3]>,
@@ -201,6 +250,7 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
         };
         register("MaterialMic.Tray", tray_proc);
         register("MaterialMic.Window", win_proc);
+        register("MaterialMic.Menu", menu_proc);
 
         let tray = CreateWindowExW(
             0,
@@ -219,12 +269,20 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
 
         let strings = strings::for_language(&user_language());
         let snap = app.snapshot();
+        // A change of the mute state (from the phone, the window or the shortcut) plays the sound.
+        let tray_id = tray as usize;
+        app.server.controller.on_mute_change(move |muted| {
+            PostMessageW(tray_id as HWND, WM_MUTE_CHANGED, muted as usize, 0);
+        });
         SHELL.with(|cell| {
             *cell.borrow_mut() = Some(Shell {
                 app,
                 strings,
                 tray,
                 win: None,
+                menu: None,
+                want_prefs: false,
+                hotkey: None,
                 snap,
                 dark: crate::accent::apps_use_dark(),
                 accent: crate::accent::system_accent_rgb(),
@@ -233,6 +291,7 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
             });
         });
         add_tray_icon(tray, icon);
+        with_shell(sync_hotkey);
         // Give back the memory used while starting, now and once a minute while only the tray runs.
         SetTimer(tray, TIMER_TRIM, 3000, None);
         if show_now {
@@ -281,14 +340,44 @@ fn trim_memory() {
 
 // ----- the tray window -----------------------------------------------------------------------
 
+/// Plays the small sound of muting (`muted`) or unmuting.
+fn play_chime(muted: bool) {
+    static SOUNDS: std::sync::OnceLock<[Vec<u8>; 2]> = std::sync::OnceLock::new();
+    let sounds = SOUNDS.get_or_init(|| [crate::chime::wav(false), crate::chime::wav(true)]);
+    unsafe {
+        PlaySoundW(sounds[muted as usize].as_ptr() as *const u16, null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
+/// Registers the mute shortcut (or removes it while the window is waiting for a new one).
+fn sync_hotkey(sh: &mut Shell) {
+    let capturing = sh.win.as_ref().map(|w| w.ui.capturing()).unwrap_or(false);
+    let wanted = if capturing {
+        None
+    } else {
+        let key = sh.snap.prefs.hotkey;
+        (key.1 != 0).then_some(key)
+    };
+    if wanted == sh.hotkey {
+        return;
+    }
+    unsafe {
+        UnregisterHotKey(sh.tray, HOTKEY_ID);
+        if let Some((mods, key)) = wanted {
+            RegisterHotKey(sh.tray, HOTKEY_ID, mods | MOD_NOREPEAT, key);
+        }
+    }
+    sh.hotkey = wanted;
+}
+
 unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     static TASKBAR_CREATED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let taskbar = *TASKBAR_CREATED.get_or_init(|| RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
     match msg {
         WM_TRAY => {
             match lparam as u32 & 0xffff {
-                x if x == 0x0202 => show_window(),
-                x if x == WM_RBUTTONUP => tray_menu(hwnd),
+                x if x == WM_LBUTTONUP => show_window(),
+                x if x == WM_RBUTTONUP => show_menu(),
                 _ => {}
             }
             0
@@ -297,9 +386,19 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             show_window();
             0
         }
+        WM_HOTKEY => {
+            with_shell(|sh| sh.app.toggle_mute());
+            0
+        }
+        WM_MUTE_CHANGED => {
+            if with_shell(|sh| sh.app.server.store.settings().mute_sound).unwrap_or(false) {
+                play_chime(wparam != 0);
+            }
+            0
+        }
         WM_TIMER if wparam == TIMER_TRIM => {
             SetTimer(hwnd, TIMER_TRIM, 60_000, None);
-            if with_shell(|sh| sh.win.is_none()).unwrap_or(false) {
+            if with_shell(|sh| sh.win.is_none() && sh.menu.is_none()).unwrap_or(false) {
                 trim_memory();
             }
             0
@@ -312,42 +411,234 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
     }
 }
 
-unsafe fn tray_menu(hwnd: HWND) {
-    let Some(strings) = with_shell(|sh| sh.strings) else { return };
-    let menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, CMD_OPEN, wide(strings.tray_open).as_ptr());
-    AppendMenuW(menu, MF_STRING, CMD_MUTE, wide(strings.tray_mute).as_ptr());
-    AppendMenuW(menu, MF_SEPARATOR, 0, null());
-    AppendMenuW(menu, MF_STRING, CMD_QUIT, wide(strings.tray_quit).as_ptr());
-    let mut at = POINT { x: 0, y: 0 };
-    GetCursorPos(&mut at);
-    // Without this, the menu does not close when the person clicks elsewhere.
-    SetForegroundWindow(hwnd);
-    let chosen = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, at.x, at.y, 0, hwnd, null());
-    PostMessageW(hwnd, WM_NULL, 0, 0);
-    DestroyMenu(menu);
-    match chosen as usize {
-        CMD_OPEN => show_window(),
-        CMD_MUTE => {
+// ----- the tray menu ---------------------------------------------------------------------------
+
+fn close_menu() {
+    let menu = with_shell(|sh| sh.menu.take()).flatten();
+    if let Some(menu) = menu {
+        unsafe {
+            DestroyWindow(menu.hwnd);
+        }
+    }
+    trim_memory();
+}
+
+/// Opens our own Material menu next to the mouse (the tray icon was just clicked).
+fn show_menu() {
+    close_menu();
+    let Some((strings, pal)) = with_shell(|sh| {
+        sh.snap = sh.app.snapshot();
+        sh.dark = crate::accent::apps_use_dark();
+        sh.accent = crate::accent::system_accent_rgb();
+        (sh.strings, palette_now(sh))
+    }) else {
+        return;
+    };
+    unsafe {
+        let mut at = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut at);
+        let monitor = MonitorFromPoint(at, 2);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(monitor, &mut info);
+        let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
+        GetDpiForMonitor(monitor, 0, &mut dpi_x, &mut dpi_y);
+        let scale = dpi_x.max(96) as f32 / 96.0;
+        let px = |v: f32| (v * scale).round() as i32;
+        let (card_w, card_h, edge) = (px(MENU_W), px(MENU_H), px(MENU_SHADOW));
+        let work = info.rcWork;
+        let x = (at.x - card_w / 2).clamp(work.left + 8, (work.right - card_w - 8).max(work.left + 8));
+        let mut y = at.y - card_h - 10;
+        if y < work.top + 8 {
+            y = at.y + 10;
+        }
+        let y = y.clamp(work.top + 8, (work.bottom - card_h - 8).max(work.top + 8));
+        let (w, h) = (card_w + 2 * edge, card_h + 2 * edge);
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            wide("MaterialMic.Menu").as_ptr(),
+            wide(strings.app).as_ptr(),
+            WS_POPUP,
+            x - edge,
+            y - edge,
+            w,
+            h,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        if hwnd.is_null() {
+            return;
+        }
+        let Some(canvas) = Canvas::new(w as u32, h as u32, scale) else {
+            DestroyWindow(hwnd);
+            return;
+        };
+        let mut canvas = canvas;
+        canvas.set_lcd(cleartype_on());
+        let menu = Win {
+            hwnd,
+            canvas,
+            ui: Ui::new(pal, strings),
+            input: Input { mouse: (-100.0, -100.0), ..Input::default() },
+            scale,
+            hot: 0,
+            hand: false,
+            tracking: false,
+            last_frame: Instant::now(),
+        };
+        with_shell(|sh| {
+            sh.menu = Some(menu);
+            paint_menu(sh);
+        });
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+/// Draws the menu and hands the picture to Windows with per-pixel transparency.
+fn paint_menu(sh: &mut Shell) {
+    let Some(win) = sh.menu.as_mut() else { return };
+    let now = Instant::now();
+    win.input.dt = now.duration_since(win.last_frame).as_secs_f32().min(0.1);
+    win.last_frame = now;
+    win.input.now_ms = sh.start.elapsed().as_millis() as u64;
+    let out = win.ui.menu_frame(&mut win.canvas, &sh.snap, &win.input);
+    win.hand = out.hand;
+    unsafe {
+        if out.animating {
+            SetTimer(win.hwnd, TIMER_ANIM, 16, None);
+        } else {
+            KillTimer(win.hwnd, TIMER_ANIM);
+        }
+    }
+    let (w, h) = (win.canvas.width(), win.canvas.height());
+    let pixels = win.canvas.pixels_mut();
+    for px in pixels.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    unsafe {
+        let screen = GetDC(null_mut());
+        let memory = CreateCompatibleDC(screen);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w as i32,
+            biHeight: -(h as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: 0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        };
+        let mut bits: *mut core::ffi::c_void = null_mut();
+        let bitmap = CreateDIBSection(screen, &info, 0, &mut bits, null_mut(), 0);
+        if !bitmap.is_null() && !bits.is_null() {
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
+            let old = SelectObject(memory, bitmap);
+            let size = SIZE { cx: w as i32, cy: h as i32 };
+            let source = POINT { x: 0, y: 0 };
+            let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
+            UpdateLayeredWindow(win.hwnd, screen, null(), &size, memory, &source, 0, &blend, 2);
+            SelectObject(memory, old);
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        DeleteDC(memory);
+        ReleaseDC(null_mut(), screen);
+    }
+}
+
+unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_ACTIVATE => {
+            // Clicking anywhere else closes the menu.
+            if wparam & 0xffff == 0 {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            0
+        }
+        WM_CLOSE => {
+            close_menu();
+            0
+        }
+        WM_MOUSEMOVE => {
+            let (x, y) = (lo(lparam), hi(lparam));
+            let mut track = false;
             with_shell(|sh| {
-                if let Some(phone) = &sh.snap.phone {
-                    sh.app.act(Action::Mute(!phone.muted));
-                }
+                let Some(win) = sh.menu.as_mut() else { return };
+                track = !win.tracking;
+                win.tracking = true;
+                let s = win.scale;
+                pump(sh, true, |i| i.mouse = (x as f32 / s, y as f32 / s));
             });
+            if track {
+                let mut e = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                TrackMouseEvent(&mut e);
+            }
+            0
         }
-        CMD_QUIT => {
-            PostQuitMessage(0);
+        WM_MOUSELEAVE => {
+            with_shell(|sh| {
+                if let Some(win) = sh.menu.as_mut() {
+                    win.tracking = false;
+                }
+                pump(sh, true, |i| i.mouse = (-100.0, -100.0));
+            });
+            0
         }
-        _ => {}
+        WM_LBUTTONDOWN | WM_LBUTTONUP => {
+            let down = msg == WM_LBUTTONDOWN;
+            with_shell(|sh| {
+                let s = sh.menu.as_ref().map(|w| w.scale).unwrap_or(1.0);
+                let (x, y) = (lo(lparam) as f32 / s, hi(lparam) as f32 / s);
+                pump(sh, true, |i| {
+                    i.mouse = (x, y);
+                    i.down = down;
+                    i.pressed = down;
+                    i.released = !down;
+                });
+            });
+            0
+        }
+        WM_KEYDOWN => {
+            if wparam as u32 == VK_ESCAPE {
+                with_shell(|sh| pump(sh, true, |i| i.escape = true));
+            }
+            0
+        }
+        WM_SETCURSOR => {
+            let hand = with_shell(|sh| sh.menu.as_ref().map(|w| w.hand)).flatten().unwrap_or(false);
+            SetCursor(LoadCursorW(null_mut(), (if hand { IDC_HAND } else { IDC_ARROW }) as *const u16));
+            1
+        }
+        WM_TIMER => {
+            if wparam == TIMER_ANIM {
+                with_shell(paint_menu);
+            }
+            0
+        }
+        WM_DESTROY => 0,
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
 
 // ----- the window ----------------------------------------------------------------------------
 
-fn client_to_window(client: (f32, f32), scale: f32, dpi: u32) -> (i32, i32) {
-    let mut rect = RECT { left: 0, top: 0, right: (client.0 * scale).round() as i32, bottom: (client.1 * scale).round() as i32 };
-    unsafe { AdjustWindowRectExForDpi(&mut rect, WS_OVERLAPPEDWINDOW, 0, 0, dpi) };
-    (rect.right - rect.left, rect.bottom - rect.top)
+/// True if Windows shows text with ClearType: then ours uses its colored edges too.
+fn cleartype_on() -> bool {
+    unsafe {
+        let mut on: i32 = 0;
+        let mut kind: u32 = 0;
+        SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &mut on as *mut i32 as *mut _, 0);
+        SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &mut kind as *mut u32 as *mut _, 0);
+        on != 0 && kind == FE_FONTSMOOTHINGCLEARTYPE
+    }
 }
 
 fn show_window() {
@@ -360,6 +651,7 @@ fn show_window() {
             }
             SetForegroundWindow(hwnd);
         }
+        open_wanted_preferences();
         return;
     }
     let Some(started) = with_shell(|sh| {
@@ -373,7 +665,7 @@ fn show_window() {
     let (strings, pal) = started;
     unsafe {
         let dpi = GetDpiForSystem();
-        let (w, h) = client_to_window(DEFAULT_SIZE, dpi as f32 / 96.0, dpi);
+        let scale = dpi as f32 / 96.0;
         let hwnd = CreateWindowExW(
             0,
             wide("MaterialMic.Window").as_ptr(),
@@ -381,8 +673,8 @@ fn show_window() {
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            w,
-            h,
+            (DEFAULT_SIZE.0 * scale).round() as i32,
+            (DEFAULT_SIZE.1 * scale).round() as i32,
             null_mut(),
             null_mut(),
             GetModuleHandleW(null()),
@@ -393,16 +685,29 @@ fn show_window() {
         }
         let dpi = GetDpiForWindow(hwnd).max(96);
         let scale = dpi as f32 / 96.0;
-        let (w, h) = client_to_window(DEFAULT_SIZE, scale, dpi);
-        SetWindowPos(hwnd, null_mut(), 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // No standard frame: the window draws its own title bar. Windows still gives it a shadow
+        // and rounded corners (from the thin extended frame) and handles resizing and snapping.
+        let margins = Margins { left: 1, right: 1, top: 1, bottom: 1 };
+        DwmExtendFrameIntoClientArea(hwnd, &margins as *const Margins as *const _);
+        let round = DWMWCP_ROUND;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as *const _, 4);
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            0,
+            0,
+            (DEFAULT_SIZE.0 * scale).round() as i32,
+            (DEFAULT_SIZE.1 * scale).round() as i32,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
         let mut client: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut client);
         let (cw, ch) = ((client.right - client.left).max(1) as u32, (client.bottom - client.top).max(1) as u32);
-        let Some(canvas) = Canvas::new(cw, ch, scale) else {
+        let Some(mut canvas) = Canvas::new(cw, ch, scale) else {
             DestroyWindow(hwnd);
             return;
         };
-        style_title_bar(hwnd, &pal);
+        canvas.set_lcd(cleartype_on());
         let win = Win {
             hwnd,
             canvas,
@@ -420,17 +725,19 @@ fn show_window() {
         SetForegroundWindow(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
+    open_wanted_preferences();
 }
 
-/// Dark or light title bar in the window's own colors (Windows 11 shows the colors; Windows 10 the mode).
-unsafe fn style_title_bar(hwnd: HWND, pal: &Palette) {
-    let dark: i32 = pal.dark as i32;
-    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const i32 as *const _, 4);
-    let colorref = |c: [u8; 4]| c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16;
-    let caption = colorref(pal.surface);
-    let text = colorref(pal.on_surface);
-    DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &caption as *const u32 as *const _, 4);
-    DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &text as *const u32 as *const _, 4);
+fn open_wanted_preferences() {
+    with_shell(|sh| {
+        if sh.want_prefs {
+            sh.want_prefs = false;
+            if let Some(win) = sh.win.as_mut() {
+                win.ui.open_preferences();
+                unsafe { InvalidateRect(win.hwnd, null(), 0) };
+            }
+        }
+    });
 }
 
 fn close_window(hwnd: HWND) {
@@ -440,37 +747,81 @@ fn close_window(hwnd: HWND) {
         DestroyWindow(hwnd);
     }
     drop(win);
+    with_shell(sync_hotkey);
     trim_memory();
 }
 
 /// Runs one dry frame with the given mouse or keyboard change, does what was asked and repaints
-/// if anything on screen changed.
-fn pump(sh: &mut Shell, edit: impl FnOnce(&mut Input)) {
-    let Some(win) = sh.win.as_mut() else { return };
+/// if anything on screen changed. `menu` picks the tray menu instead of the main window.
+fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
+    let win = if menu { sh.menu.as_mut() } else { sh.win.as_mut() };
+    let Some(win) = win else { return };
     let now = Instant::now();
     win.input.dt = now.duration_since(win.last_frame).as_secs_f32().min(0.1);
     win.last_frame = now;
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
     edit(&mut win.input);
     win.canvas.set_dry(true);
-    let out = win.ui.frame(&mut win.canvas, &sh.snap, &win.input);
+    let out = if menu {
+        win.ui.menu_frame(&mut win.canvas, &sh.snap, &win.input)
+    } else {
+        win.ui.frame(&mut win.canvas, &sh.snap, &win.input)
+    };
     win.canvas.set_dry(false);
     win.input.pressed = false;
     win.input.released = false;
     win.input.wheel = 0.0;
     win.input.escape = false;
+    win.input.key = None;
     let redraw = out.hot != win.hot || out.busy || out.animating || !out.actions.is_empty();
     win.hot = out.hot;
     win.hand = out.hand;
     let hwnd = win.hwnd;
+    let maximized = win.input.maximized;
+    let tray = sh.tray;
+    if let Some(cmd) = out.window {
+        unsafe {
+            match cmd {
+                WindowCmd::Minimize => PostMessageW(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0),
+                WindowCmd::ToggleMaximize => {
+                    PostMessageW(hwnd, WM_SYSCOMMAND, if maximized { SC_RESTORE } else { SC_MAXIMIZE }, 0)
+                }
+                WindowCmd::Close => PostMessageW(hwnd, WM_CLOSE, 0, 0),
+            };
+        }
+    }
+    if let Some(cmd) = out.menu {
+        unsafe {
+            match cmd {
+                MenuCmd::Open => {
+                    PostMessageW(tray, WM_SHOW_WINDOW, 0, 0);
+                }
+                MenuCmd::Preferences => {
+                    sh.want_prefs = true;
+                    PostMessageW(tray, WM_SHOW_WINDOW, 0, 0);
+                }
+                MenuCmd::Quit => PostQuitMessage(0),
+            }
+        }
+    }
+    if out.close_menu {
+        unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+    }
     if !out.actions.is_empty() {
         for action in out.actions {
             sh.app.act(action);
         }
         sh.snap = sh.app.snapshot();
+        sync_hotkey(sh);
+    } else if !menu {
+        sync_hotkey(sh);
     }
     if redraw {
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        if menu {
+            paint_menu(sh);
+        } else {
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+        }
     }
 }
 
@@ -520,6 +871,7 @@ fn poll(sh: &mut Shell) {
     let snap = sh.app.snapshot();
     let mut changed = snap != sh.snap;
     sh.snap = snap;
+    sync_hotkey(sh);
     if sh.last_theme_check.elapsed() > Duration::from_secs(1) {
         sh.last_theme_check = Instant::now();
         let (dark, accent) = (crate::accent::apps_use_dark(), crate::accent::system_accent_rgb());
@@ -529,7 +881,6 @@ fn poll(sh: &mut Shell) {
             let pal = palette_now(sh);
             if let Some(win) = sh.win.as_mut() {
                 win.ui.set_theme(pal);
-                unsafe { style_title_bar(hwnd, &pal) };
             }
             changed = true;
         }
@@ -537,6 +888,29 @@ fn poll(sh: &mut Shell) {
     if changed && unsafe { IsIconic(hwnd) } == 0 {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
+}
+
+/// Which of the window's edges (if any) a point is on, for resizing.
+fn edge_hit(x: f32, y: f32, w: f32, h: f32, scale: f32) -> Option<isize> {
+    let b = RESIZE_BAND * scale;
+    let (left, right, top, bottom) = (x < b, x >= w - b, y < b, y >= h - b);
+    match (left, right, top, bottom) {
+        (true, _, true, _) => Some(HTTOPLEFT),
+        (_, true, true, _) => Some(HTTOPRIGHT),
+        (true, _, _, true) => Some(HTBOTTOMLEFT),
+        (_, true, _, true) => Some(HTBOTTOMRIGHT),
+        (true, ..) => Some(HTLEFT),
+        (_, true, ..) => Some(HTRIGHT),
+        (_, _, true, _) => Some(HTTOP),
+        (_, _, _, true) => Some(HTBOTTOM),
+        _ => None,
+    }
+}
+
+/// Modifier keys held now, as `RegisterHotKey` names them (Alt 1, Ctrl 2, Shift 4, Win 8).
+unsafe fn modifiers_now() -> u32 {
+    let down = |vk: i32| GetKeyState(vk) < 0;
+    (down(0x12) as u32) | (down(0x11) as u32) << 1 | (down(0x10) as u32) << 2 | ((down(0x5B) || down(0x5C)) as u32) << 3
 }
 
 unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -549,6 +923,43 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_ERASEBKGND => 1,
+        // The whole window is ours: no standard title bar or border. When maximized, Windows lets
+        // the window stick out past the screen by the frame's width, so pull that back in.
+        WM_NCCALCSIZE => {
+            if wparam != 0 && IsZoomed(hwnd) != 0 {
+                let params = &mut *(lparam as *mut NCCALCSIZE_PARAMS);
+                let dpi = GetDpiForWindow(hwnd).max(96);
+                let fx = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                let fy = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                let r = &mut params.rgrc[0];
+                r.left += fx;
+                r.right -= fx;
+                r.top += fy;
+                r.bottom -= fy;
+            }
+            0
+        }
+        // Edges resize, the empty part of the title bar drags (and double-click maximizes).
+        WM_NCHITTEST => {
+            let mut at = POINT { x: lo(lparam), y: hi(lparam) };
+            ScreenToClient(hwnd, &mut at);
+            let mut client: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut client);
+            let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+            if IsZoomed(hwnd) == 0 {
+                if let Some(hit) = edge_hit(at.x as f32, at.y as f32, client.right as f32, client.bottom as f32, scale) {
+                    return hit;
+                }
+            }
+            let drag = with_shell(|sh| sh.win.as_ref().map(|w| w.ui.caption_at(at.x as f32 / scale, at.y as f32 / scale)))
+                .flatten()
+                .unwrap_or(false);
+            if drag {
+                HTCAPTION
+            } else {
+                HTCLIENT
+            }
+        }
         WM_SIZE => {
             if wparam != SIZE_MINIMIZED {
                 let (w, h) = (lo(lparam).max(1) as u32, hi(lparam).max(1) as u32);
@@ -556,18 +967,28 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     if let Some(win) = sh.win.as_mut() {
                         let scale = win.scale;
                         win.canvas.resize(w, h, scale);
+                        win.input.maximized = wparam == SIZE_MAXIMIZED;
                     }
                 });
                 InvalidateRect(hwnd, null(), 0);
             }
             0
         }
+        WM_ACTIVATE => {
+            let inactive = wparam & 0xffff == 0;
+            with_shell(|sh| {
+                if let Some(win) = sh.win.as_mut() {
+                    win.input.unfocused = inactive;
+                }
+            });
+            InvalidateRect(hwnd, null(), 0);
+            0
+        }
         WM_GETMINMAXINFO => {
-            let dpi = GetDpiForWindow(hwnd).max(96);
-            let (w, h) = client_to_window(MIN_SIZE, dpi as f32 / 96.0, dpi);
+            let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
             let info = lparam as *mut MINMAXINFO;
             if !info.is_null() {
-                (*info).ptMinTrackSize = POINT { x: w, y: h };
+                (*info).ptMinTrackSize = POINT { x: (MIN_SIZE.0 * scale).round() as i32, y: (MIN_SIZE.1 * scale).round() as i32 };
             }
             0
         }
@@ -590,7 +1011,7 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 track = !win.tracking;
                 win.tracking = true;
                 let s = win.scale;
-                pump(sh, |i| i.mouse = (x as f32 / s, y as f32 / s));
+                pump(sh, false, |i| i.mouse = (x as f32 / s, y as f32 / s));
             });
             if track {
                 let mut e = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
@@ -603,7 +1024,7 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 if let Some(win) = sh.win.as_mut() {
                     win.tracking = false;
                 }
-                pump(sh, |i| i.mouse = (-100.0, -100.0));
+                pump(sh, false, |i| i.mouse = (-100.0, -100.0));
             });
             0
         }
@@ -612,7 +1033,7 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             with_shell(|sh| {
                 let s = sh.win.as_ref().map(|w| w.scale).unwrap_or(1.0);
                 let (x, y) = (lo(lparam) as f32 / s, hi(lparam) as f32 / s);
-                pump(sh, |i| {
+                pump(sh, false, |i| {
                     i.mouse = (x, y);
                     i.down = true;
                     i.pressed = true;
@@ -625,7 +1046,7 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             with_shell(|sh| {
                 let s = sh.win.as_ref().map(|w| w.scale).unwrap_or(1.0);
                 let (x, y) = (lo(lparam) as f32 / s, hi(lparam) as f32 / s);
-                pump(sh, |i| {
+                pump(sh, false, |i| {
                     i.mouse = (x, y);
                     i.down = false;
                     i.released = true;
@@ -639,16 +1060,31 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             ScreenToClient(hwnd, &mut at);
             with_shell(|sh| {
                 let s = sh.win.as_ref().map(|w| w.scale).unwrap_or(1.0);
-                pump(sh, |i| {
+                pump(sh, false, |i| {
                     i.mouse = (at.x as f32 / s, at.y as f32 / s);
                     i.wheel = delta;
                 });
             });
             0
         }
-        WM_KEYDOWN => {
-            if wparam == VK_ESCAPE {
-                with_shell(|sh| pump(sh, |i| i.escape = true));
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let vk = wparam as u32;
+            if vk == VK_ESCAPE {
+                with_shell(|sh| pump(sh, false, |i| i.escape = true));
+                return 0;
+            }
+            // Shift, Ctrl, Alt and the Windows keys alone are not a shortcut.
+            let is_modifier = matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5);
+            let capturing = with_shell(|sh| sh.win.as_ref().map(|w| w.ui.capturing())).flatten().unwrap_or(false);
+            if capturing {
+                if !is_modifier {
+                    let mods = modifiers_now();
+                    with_shell(|sh| pump(sh, false, |i| i.key = Some((mods, vk))));
+                }
+                return 0;
+            }
+            if msg == WM_SYSKEYDOWN {
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
             }
             0
         }

@@ -121,7 +121,16 @@ pub struct Snapshot {
     /// Paired phones: (id, name).
     pub phones: Vec<(String, String)>,
     pub stats: StatsView,
+    pub prefs: Prefs,
     pub version: &'static str,
+}
+
+/// Settings of the program itself (not of the phone or the sound).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Prefs {
+    pub hotkey: (u32, u32),
+    pub mute_sound: bool,
+    pub autostart: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -183,6 +192,10 @@ pub enum Action {
     Forget(String),
     Pair(bool),
     GetVbCable,
+    /// New mute shortcut: (modifiers, key); key 0 removes it.
+    Hotkey(u32, u32),
+    MuteSound(bool),
+    Autostart(bool),
 }
 
 pub struct App {
@@ -305,6 +318,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
+            prefs: Prefs { hotkey: settings.mute_hotkey, mute_sound: settings.mute_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -334,7 +348,28 @@ impl App {
                 self.ui.answer(same);
             }
             Action::GetVbCable => crate::open_link("https://vb-audio.com/Cable/"),
+            Action::Hotkey(mods, key) => {
+                let _ = self.server.store.update_settings(|s| s.mute_hotkey = (mods, key));
+            }
+            Action::MuteSound(v) => {
+                let _ = self.server.store.update_settings(|s| s.mute_sound = v);
+            }
+            Action::Autostart(v) => {
+                let _ = self.server.store.update_settings(|s| s.autostart = v);
+                crate::autostart::set(v);
+            }
         }
+    }
+
+    /// Mutes or unmutes the phone (for the shortcut). False if no phone is connected.
+    pub fn toggle_mute(&self) -> bool {
+        let (connected, _, phone) = self.phone_json();
+        if !connected || !phone.is_object() {
+            return false;
+        }
+        let muted = phone["muted"].as_bool().unwrap_or(false);
+        self.set_phone(json!({"muted": !muted}));
+        true
     }
 
     fn set_phone(&self, fields: Value) {

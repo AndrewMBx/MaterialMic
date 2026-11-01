@@ -3,6 +3,8 @@
 
 pub mod accent;
 pub mod app;
+pub mod autostart;
+pub mod chime;
 pub mod crypto;
 pub mod denoise;
 pub mod gfx;

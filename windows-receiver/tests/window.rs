@@ -141,14 +141,14 @@ fn mute_button_and_a_switch_ask_for_their_actions() {
     let mut screen = Screen::new(demo_snapshot());
     assert_eq!(screen.click((62.0, 106.0)), vec![Action::Mute(true)]);
     // The first switch is echo cancellation, which the demo phone has on.
-    assert_eq!(screen.click((500.0, 114.0)), vec![Action::Echo(false)]);
+    assert_eq!(screen.click((500.0, 105.0)), vec![Action::Echo(false)]);
 }
 
 #[test]
 fn dragging_the_volume_slider_asks_for_the_new_volume() {
     let mut screen = Screen::new(demo_snapshot());
     // Press at the far right of the slider: 200%.
-    let actions = screen.frame(Input { mouse: (336.0, 186.0), down: true, pressed: true, ..Input::default() });
+    let actions = screen.frame(Input { mouse: (330.0, 186.0), down: true, pressed: true, ..Input::default() });
     assert_eq!(actions.len(), 1);
     match actions[0] {
         Action::Volume(v) => assert!(v > 1.9, "got {v}"),
@@ -161,7 +161,7 @@ fn the_phones_dialog_opens_and_closes_and_nothing_behind_it_reacts() {
     let mut snap = demo_snapshot();
     snap.phones = vec![("id1".into(), "Galaxy".into())];
     let mut screen = Screen::new(snap);
-    assert!(screen.click((650.0, 30.0)).is_empty(), "the button only opens the dialog");
+    assert!(screen.click((460.0, 26.0)).is_empty(), "the button only opens the dialog");
     // The mute button is covered by the dialog's dim layer now.
     assert!(screen.click((62.0, 106.0)).is_empty());
     let forget = screen.click((DEFAULT_SIZE.0 / 2.0 + 120.0, DEFAULT_SIZE.1 / 2.0 - 8.0));
@@ -175,9 +175,9 @@ fn the_phones_dialog_opens_and_closes_and_nothing_behind_it_reacts() {
 fn a_dropdown_lists_the_microphones_and_picks_one() {
     let mut screen = Screen::new(demo_snapshot());
     // Open the microphone list (the field is near the bottom of the left card).
-    assert!(screen.click((150.0, 346.0)).is_empty());
+    assert!(screen.click((150.0, 326.0)).is_empty());
     // Items appear right below the field: Automatic, then the three demo microphones.
-    let picked = screen.click((150.0, 346.0 + 20.0 + 4.0 + 6.0 + 36.0 * 1.5));
+    let picked = screen.click((150.0, 424.0));
     assert_eq!(picked, vec![Action::Mic(Some(1))]);
 }
 
@@ -188,4 +188,93 @@ fn escape_refuses_a_pairing() {
     let mut screen = Screen::new(snap);
     assert_eq!(screen.frame(Input { escape: true, ..Input::default() }), vec![Action::Pair(false)]);
     assert_eq!(screen.click((DEFAULT_SIZE.0 / 2.0 + 70.0, DEFAULT_SIZE.1 / 2.0 + 70.0)), vec![Action::Pair(true)]);
+}
+
+fn out_of(screen: &mut Screen, input: Input) -> materialmic::ui::FrameOut {
+    screen.now += 200;
+    let input = Input { now_ms: screen.now, dt: 0.2, ..input };
+    screen.ui.frame(&mut screen.cv, &screen.snap, &input)
+}
+
+#[test]
+fn the_round_window_buttons_ask_the_window_and_the_title_bar_drags() {
+    use materialmic::ui::WindowCmd;
+    let mut screen = Screen::new(demo_snapshot());
+    out_of(&mut screen, Input::default());
+    assert!(screen.ui.caption_at(5.0, 5.0), "empty title bar drags");
+    assert!(!screen.ui.caption_at(689.0, 26.0), "the close button does not");
+    assert!(!screen.ui.caption_at(300.0, 100.0), "below the title bar is the window's content");
+    for (x, want) in [(609.0, WindowCmd::Minimize), (649.0, WindowCmd::ToggleMaximize), (689.0, WindowCmd::Close)] {
+        let at = (x, 26.0);
+        out_of(&mut screen, Input { mouse: at, ..Input::default() });
+        out_of(&mut screen, Input { mouse: at, down: true, pressed: true, ..Input::default() });
+        let out = out_of(&mut screen, Input { mouse: at, released: true, ..Input::default() });
+        assert_eq!(out.window, Some(want));
+    }
+}
+
+#[test]
+fn the_window_buttons_work_even_with_a_dialog_open() {
+    use materialmic::ui::WindowCmd;
+    let mut snap = demo_snapshot();
+    snap.pairing = Some(("Galaxy".into(), "123456".into()));
+    let mut screen = Screen::new(snap);
+    let at = (689.0, 26.0);
+    out_of(&mut screen, Input { mouse: at, ..Input::default() });
+    out_of(&mut screen, Input { mouse: at, down: true, pressed: true, ..Input::default() });
+    let out = out_of(&mut screen, Input { mouse: at, released: true, ..Input::default() });
+    assert_eq!(out.window, Some(WindowCmd::Close));
+}
+
+#[test]
+fn the_shortcut_is_captured_in_the_preferences() {
+    let mut screen = Screen::new(demo_snapshot());
+    assert!(screen.click((562.0, 26.0)).is_empty(), "the button opens the preferences");
+    assert!(!screen.ui.capturing());
+    assert!(screen.click((230.0, 232.0)).is_empty(), "the shortcut button starts listening");
+    assert!(screen.ui.capturing());
+    // A letter alone is not a shortcut.
+    assert!(screen.frame(Input { key: Some((0, 0x4B)), ..Input::default() }).is_empty());
+    assert!(screen.ui.capturing());
+    // Ctrl + Alt + K is.
+    let actions = screen.frame(Input { key: Some((3, 0x4B)), ..Input::default() });
+    assert_eq!(actions, vec![Action::Hotkey(3, 0x4B)]);
+    assert!(!screen.ui.capturing());
+    // Escape while listening only stops listening.
+    screen.click((230.0, 232.0));
+    assert!(screen.ui.capturing());
+    screen.frame(Input { escape: true, ..Input::default() });
+    assert!(!screen.ui.capturing());
+}
+
+#[test]
+fn shortcuts_are_written_for_people() {
+    use materialmic::ui::hotkey_label;
+    assert_eq!(hotkey_label(3, 0x4D), "Ctrl + Alt + M");
+    assert_eq!(hotkey_label(2 | 4, 0x70), "Ctrl + Shift + F1");
+    assert_eq!(hotkey_label(8, 0x20), "Win + Space");
+}
+
+#[test]
+fn the_tray_menu_mutes_and_closes() {
+    use materialmic::ui::{MenuCmd, MENU_H, MENU_SHADOW, MENU_W};
+    let snap = demo_snapshot();
+    let mut cv = Canvas::new((MENU_W + 2.0 * MENU_SHADOW) as u32, (MENU_H + 2.0 * MENU_SHADOW) as u32, 1.0).unwrap();
+    let mut ui = Ui::new(palette(None, true), &PT);
+    let mut run = |at: (f32, f32), down: bool, pressed: bool, released: bool| {
+        let input = Input { mouse: at, down, pressed, released, now_ms: 9000, dt: 0.2, ..Input::default() };
+        ui.menu_frame(&mut cv, &snap, &input)
+    };
+    // The big mute button.
+    run((150.0, 116.0), false, false, false);
+    run((150.0, 116.0), true, true, false);
+    let out = run((150.0, 116.0), false, false, true);
+    assert_eq!(out.actions, vec![Action::Mute(true)]);
+    assert!(out.close_menu);
+    // The last row quits.
+    let quit = (150.0, MENU_SHADOW + MENU_H - 8.0 - 22.0);
+    run(quit, false, false, false);
+    run(quit, true, true, false);
+    let out = run(quit, false, false, true);
+    assert_eq!(out.menu, Some(MenuCmd::Quit));
 }

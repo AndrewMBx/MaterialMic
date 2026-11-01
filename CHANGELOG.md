@@ -3,6 +3,25 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.9] - 2026-11-01
+
+### Receiver (Windows)
+- The window has its own title bar: round minimize, maximize and close buttons that react to the
+  mouse (color, size, a turning cross), the connected phone, the paired phones and the preferences.
+  Dragging, resizing, snapping, maximizing and the shadow still come from Windows.
+- Sharper text: letters sit on a third-of-a-pixel grid, and with ClearType on in Windows the text
+  uses colored edges like other Windows programs.
+- Components follow Material 3 Expressive more closely: larger corners, new switches with a check
+  mark, a thick slider with a bar handle, a connected button group, filled fields with their label
+  inside, and shapes that change when pressed.
+- The tray menu is a Material menu with the connected phone, Mute (with its shortcut), Listen on
+  the PC, Noise suppression, Open, Preferences and Quit.
+- Global shortcut to mute the phone (Ctrl + Alt + M by default; change it in Preferences) and a
+  small sound when the microphone is muted or unmuted, from anywhere (phone, window, shortcut).
+- Preferences: shortcut, mute sound and start with Windows.
+- The paired phones list shows a phone icon and which one is connected now.
+- `THIRD_PARTY_NOTICES.md` lists what the project uses, including the noise suppression (RNNoise).
+
 ## [0.0.8] - 2026-11-01
 
 ### Receiver (Windows)

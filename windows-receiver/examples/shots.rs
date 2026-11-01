@@ -5,7 +5,7 @@ use materialmic::app::*;
 use materialmic::gfx::Canvas;
 use materialmic::strings::{EN, PT};
 use materialmic::theme::palette;
-use materialmic::ui::{Input, Ui};
+use materialmic::ui::{Input, Ui, DEFAULT_SIZE, MENU_H, MENU_SHADOW, MENU_W};
 
 fn phone(stereo: bool) -> PhoneState {
     PhoneState {
@@ -39,7 +39,8 @@ fn snapshot(connected: bool) -> Snapshot {
         monitor: Monitor { enabled: false, device: String::new(), volume: 1.0, error: false },
         phones: vec![("a".into(), "Galaxy S20 FE".into())],
         stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
-        version: "0.0.8",
+        prefs: Prefs { hotkey: (3, 0x4D), mute_sound: true, autostart: false },
+        version: "0.0.9",
         pairing: None,
     }
 }
@@ -47,6 +48,7 @@ fn snapshot(connected: bool) -> Snapshot {
 fn shot(dir: &str, name: &str, snap: &Snapshot, accent: [u8; 3], dark: bool, scale: f32, size: (f32, f32), setup: impl Fn(&mut Ui, &mut Canvas, &Snapshot)) {
     let strings = if name.starts_with("en") { &EN } else { &PT };
     let mut cv = Canvas::new((size.0 * scale) as u32, (size.1 * scale) as u32, scale).unwrap();
+    cv.set_lcd(!name.contains("gray"));
     let mut ui = Ui::new(palette(Some(accent), dark), strings);
     setup(&mut ui, &mut cv, snap);
     let t = std::time::Instant::now();
@@ -69,7 +71,7 @@ fn main() {
     let dir = std::env::args().nth(1).unwrap_or_else(|| ".".into());
     let blue = [0x00, 0x78, 0xd4];
     let nothing = |_: &mut Ui, _: &mut Canvas, _: &Snapshot| {};
-    let size = (720.0, 572.0);
+    let size = DEFAULT_SIZE;
     shot(&dir, "connected-light", &snapshot(true), blue, false, 1.0, size, nothing);
     shot(&dir, "connected-dark", &snapshot(true), blue, true, 1.0, size, nothing);
     shot(&dir, "connected-dark-150", &snapshot(true), [0x10, 0x7c, 0x10], true, 1.5, size, nothing);
@@ -81,10 +83,24 @@ fn main() {
     stereo.phone = Some(phone(true));
     stereo.monitor.enabled = true;
     stereo.output.devices.remove(0);
-    shot(&dir, "stereo-listen-nocable-light", &stereo, blue, false, 1.0, (640.0, 552.0), nothing);
+    shot(&dir, "stereo-listen-nocable-light", &stereo, blue, false, 1.0, (640.0, 548.0), nothing);
     let mut pairing = snapshot(true);
     pairing.pairing = Some(("Galaxy S20 FE".into(), "482913".into()));
     shot(&dir, "pairing-dark", &pairing, blue, true, 1.0, size, nothing);
-    shot(&dir, "phones-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (660.0, 30.0)));
-    shot(&dir, "mic-popup-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (150.0, 346.0)));
+    shot(&dir, "phones-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (460.0, 26.0)));
+    shot(&dir, "prefs-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (562.0, 26.0)));
+    shot(&dir, "connected-gray-light", &snapshot(true), blue, false, 1.0, size, nothing);
+    menu(&dir, "menu-dark", &snapshot(true), blue, true);
+    menu(&dir, "menu-light-waiting", &snapshot(false), blue, false);
+    shot(&dir, "mic-popup-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (150.0, 326.0)));
+}
+
+fn menu(dir: &str, name: &str, snap: &Snapshot, accent: [u8; 3], dark: bool) {
+    let (w, h) = (MENU_W + 2.0 * MENU_SHADOW, MENU_H + 2.0 * MENU_SHADOW);
+    let mut cv = Canvas::new(w as u32, h as u32, 1.0).unwrap();
+    cv.set_lcd(true);
+    let mut ui = Ui::new(palette(Some(accent), dark), &PT);
+    let input = Input { mouse: (100.0, 150.0), ..Input::default() };
+    ui.menu_frame(&mut cv, snap, &input);
+    cv.pixmap().save_png(format!("{dir}/{name}.png")).unwrap();
 }

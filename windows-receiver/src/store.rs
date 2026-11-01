@@ -29,6 +29,27 @@ pub struct Settings {
     pub monitor_device: String,
     #[serde(default = "default_volume")]
     pub monitor_volume: f32,
+    /// Global shortcut that mutes the phone: (modifiers, key code) as Windows defines them.
+    /// Key code 0 means no shortcut.
+    #[serde(default = "default_hotkey")]
+    pub mute_hotkey: (u32, u32),
+    /// Play a small sound when the microphone is muted or unmuted.
+    #[serde(default = "default_true")]
+    pub mute_sound: bool,
+    /// Start with Windows, in the tray.
+    #[serde(default)]
+    pub autostart: bool,
+}
+
+/// Ctrl + Alt + M.
+pub const DEFAULT_HOTKEY: (u32, u32) = (0x0002 | 0x0001, 0x4D);
+
+fn default_hotkey() -> (u32, u32) {
+    DEFAULT_HOTKEY
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_output() -> String {
@@ -46,6 +67,9 @@ impl Default for Settings {
             monitor_enabled: false,
             monitor_device: String::new(),
             monitor_volume: 1.0,
+            mute_hotkey: DEFAULT_HOTKEY,
+            mute_sound: true,
+            autostart: false,
         }
     }
 }
