@@ -112,13 +112,29 @@ pub struct App {
     pub token: String,
     pub demo: Option<Demo>,
     devices: Mutex<Option<(Instant, Vec<String>)>>,
+    show: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 impl App {
     pub fn new(server: Arc<Server>, audio: AudioOut, ui: Arc<WebUi>, token: String, demo: Option<Demo>) -> Self {
-        Self { server, audio, ui, token, demo, devices: Mutex::new(None) }
+        Self { server, audio, ui, token, demo, devices: Mutex::new(None), show: Mutex::new(None) }
+    }
+
+    /// What to do when someone asks for the window (a second launch, or the tray icon).
+    pub fn set_show_handler(&self, handler: impl Fn() + Send + Sync + 'static) {
+        *self.show.lock().unwrap() = Some(Box::new(handler));
+    }
+
+    fn request_show(&self) -> bool {
+        match self.show.lock().unwrap().as_ref() {
+            Some(show) => {
+                show();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Applies the saved output settings (at start).
@@ -201,6 +217,7 @@ impl App {
                 "delay_ms": self.server.playback.target_ms(),
             },
             "pc_name": self.server.name,
+            "accent": crate::accent::system_accent(),
             "version": VERSION,
         })
     }
@@ -223,6 +240,15 @@ impl App {
                 None => bad("name"),
             },
             ("POST", "/api/monitor") => self.monitor(body),
+            ("POST", "/api/show") => (200, json!({"ok": self.request_show()})),
+            ("POST", "/api/link") => match body["which"].as_str() {
+                // Only links that are written here can be opened, never one the page makes up.
+                Some("vbcable") => {
+                    crate::launch::open_in_browser("https://vb-audio.com/Cable/");
+                    (200, json!({"ok": true}))
+                }
+                _ => bad("which"),
+            },
             ("POST", "/api/forget") => match body["id"].as_str() {
                 Some(id) => {
                     let _ = self.server.store.remove_phone(id);

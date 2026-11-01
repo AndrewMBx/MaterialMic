@@ -145,3 +145,33 @@ fn forgetting_a_phone_removes_it() {
     api(&rig, "POST", "/api/forget", json!({"id": "abc"}));
     assert!(rig.app.server.store.key_for("abc").is_none());
 }
+
+#[test]
+fn show_asks_the_window_to_open() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let rig = start(None);
+    assert_eq!(api(&rig, "POST", "/api/show", json!({})).1["ok"], false, "no window handler yet");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    rig.app.set_show_handler(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    });
+    assert_eq!(api(&rig, "POST", "/api/show", json!({})).1["ok"], true);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn only_known_links_can_be_opened() {
+    let rig = start(None);
+    assert_eq!(api(&rig, "POST", "/api/link", json!({"which": "https://evil.example"})).0, 400);
+    assert_eq!(api(&rig, "POST", "/api/link", json!({})).0, 400);
+}
+
+#[test]
+fn state_carries_the_accent_color_when_there_is_one() {
+    std::env::set_var("MATERIALMIC_ACCENT", "#0078d4");
+    let rig = start(None);
+    let (_, state) = api(&rig, "GET", "/api/state", Value::Null);
+    assert_eq!(state["accent"], "#0078d4");
+    std::env::remove_var("MATERIALMIC_ACCENT");
+}

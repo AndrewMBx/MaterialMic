@@ -63,11 +63,8 @@ fn main() -> Result<()> {
     let (http, port) = match web::bind_preferred() {
         Some(bound) => bound,
         None => {
-            if !args.demo {
-                if let Some(url) = launch::running_instance_url() {
-                    launch::open_ui(&url);
-                    return Ok(());
-                }
+            if !args.demo && launch::show_running_instance() {
+                return Ok(());
             }
             web::bind_any()?
         }
@@ -123,25 +120,22 @@ fn main() -> Result<()> {
     if args.console || cfg!(not(windows)) {
         println!("Material Mic receiver \"{name}\". Window: {url}");
     }
-    if !args.minimized && !args.demo && cfg!(windows) {
-        launch::open_ui(&url);
-    }
 
     if args.console {
         println!("Commands: mute, unmute, vol <0-2>, echo|noise|gain on|off, state, stats, quit");
         console_loop(&app)?;
         return Ok(());
     }
+    let show_now = !args.minimized && !args.demo && cfg!(windows);
     #[cfg(windows)]
-    {
-        materialmic::tray::run(app, url)?;
-    }
+    materialmic::shell::run(app, url, show_now);
     #[cfg(not(windows))]
-    loop {
-        std::thread::park();
+    {
+        let _ = show_now;
+        loop {
+            std::thread::park();
+        }
     }
-    #[allow(unreachable_code)]
-    Ok(())
 }
 
 fn console_loop(app: &Arc<App>) -> Result<()> {

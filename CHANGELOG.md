@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.7] - 2026-10-31
+
+### Receiver (Windows)
+- The window no longer needs Edge: it is the receiver's own window (WebView2, already part of
+  Windows 10 and 11), and the tray icon and the window run in the same loop. If WebView2 is missing,
+  the default browser is used. Closing the window keeps the receiver in the tray.
+- New, simpler screen with 3 pages like the phone: Home (mute, volume, level, "Listen on the PC"),
+  Microphone (microphone, echo, noise, gain, stereo, sending) and Settings (output, listening
+  device, paired phones, connection).
+- Colors follow the Windows accent color, in light and dark.
+- Home explains how to connect when no phone is connected, and warns when VB-CABLE is not installed
+  (with a download button).
+- Running the program again brings the existing window up.
+
 ## [0.0.6] - 2026-10-31
 
 ### Phone

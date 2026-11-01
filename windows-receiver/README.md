@@ -7,11 +7,12 @@ plays it on an output device. Pick the **CABLE Input** device from
 
 ## Status (0.0.6)
 
-A tray app. Run `materialmic-receiver.exe`: a window opens (Edge app window, or your default
-browser) and an icon stays in the tray. Left-click the icon to reopen the window; the right-click
+A tray app. Run `materialmic-receiver.exe`: a window opens (its own window, using the WebView2 that Windows 10 and 11 already include; if
+that is missing, your default browser) and an icon stays in the tray. Left-click the icon to reopen the window; the right-click
 menu has Open, Mute/unmute the phone and Quit.
 
-The window shows and changes everything the phone has, in sync (mute, volume, level meters,
+The window has three pages like the phone (Home, Microphone, Settings), takes its colors from the
+Windows accent color (light and dark follow Windows), and shows and changes everything the phone has, in sync (mute, volume, level meters,
 microphone, echo, noise suppression, gain, stereo, compact or low-latency sending), plus:
 
 - **Output for apps**: the device the audio is played on (default "CABLE Input").
