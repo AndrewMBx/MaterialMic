@@ -71,6 +71,8 @@ const WM_SHOW_WINDOW: u32 = WM_APP + 2;
 const WM_MUTE_CHANGED: u32 = WM_APP + 3;
 /// Sent by the frame clock once per screen refresh while something is animating.
 const WM_FRAME: u32 = WM_APP + 4;
+/// A phone connected (1) or went away (0).
+const WM_LINK_CHANGED: u32 = WM_APP + 5;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
@@ -329,6 +331,9 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
         app.server.controller.on_mute_change(move |muted| {
             PostMessageW(tray_id as HWND, WM_MUTE_CHANGED, muted as usize, 0);
         });
+        app.server.controller.on_link_change(move |connected| {
+            PostMessageW(tray_id as HWND, WM_LINK_CHANGED, connected as usize, 0);
+        });
         SHELL.with(|cell| {
             *cell.borrow_mut() = Some(Shell {
                 app,
@@ -397,9 +402,13 @@ fn trim_memory() {
 
 /// Plays the small sound of muting (`muted`) or unmuting, a little different each time.
 fn play_chime(muted: bool, vary: bool) {
+    play_sound(if vary { crate::chime::varied(muted) } else { crate::chime::wav(muted) });
+}
+
+/// Plays a WAV file made in memory.
+fn play_sound(sound: Vec<u8>) {
     // PlaySound reads the sound from memory while it plays, so a few recent ones are kept alive.
     static RING: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
-    let sound = if vary { crate::chime::varied(muted) } else { crate::chime::wav(muted) };
     let mut ring = RING.lock().unwrap();
     ring.push(sound);
     if ring.len() > 4 {
@@ -511,6 +520,14 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             if let Some(s) = with_shell(|sh| sh.app.server.store.settings()) {
                 if s.mute_sound {
                     play_chime(wparam != 0, s.mute_vary);
+                }
+            }
+            0
+        }
+        WM_LINK_CHANGED => {
+            if let Some(s) = with_shell(|sh| sh.app.server.store.settings()) {
+                if s.link_sound {
+                    play_sound(crate::chime::link(wparam != 0, s.mute_vary));
                 }
             }
             0

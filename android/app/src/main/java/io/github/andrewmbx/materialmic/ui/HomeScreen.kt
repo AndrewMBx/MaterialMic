@@ -56,6 +56,7 @@ import io.github.andrewmbx.materialmic.audio.AudioInputs
 import io.github.andrewmbx.materialmic.audio.CaptureStatus
 import io.github.andrewmbx.materialmic.audio.LiveControls
 import io.github.andrewmbx.materialmic.audio.MicCaptureService
+import io.github.andrewmbx.materialmic.net.AppWake
 import io.github.andrewmbx.materialmic.audio.MicSettings
 import io.github.andrewmbx.materialmic.net.LinkStatus
 import io.github.andrewmbx.materialmic.settings.SettingsHub
@@ -107,6 +108,12 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     LifecycleResumeEffect(Unit) {
         unrestricted = isUnrestricted(context)
         onPauseOrDispose { }
+    }
+
+    // With the screen open, a paired PC can connect even if "Ready for the PC" is off.
+    LifecycleResumeEffect(settings.ready) {
+        if (!settings.ready && hasPermission(context, Manifest.permission.RECORD_AUDIO)) AppWake.start(context)
+        onPauseOrDispose { AppWake.stop() }
     }
 
     // "Ready" mode: wait quietly for the PC to ask for a connection. Runs when the app opens

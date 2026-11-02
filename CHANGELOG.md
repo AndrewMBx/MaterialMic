@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.14] - 2026-11-02
+
+### Receiver (Windows)
+- Disconnect is now a round power button in the corner of the phone card (it turns red on hover).
+- New sound when a phone connects (three notes up) and when it goes away (three notes down),
+  different from the mute sound. It can be turned off in Preferences.
+
+### Phone (Android)
+- With the app open, pressing Connect on the PC works even when "Ready for the PC" is off.
+
 ## [0.0.13] - 2026-11-02
 
 ### Receiver (Windows)

@@ -42,7 +42,7 @@ fn snapshot(connected: bool) -> Snapshot {
         trying: None,
         failed: None,
         stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
-        prefs: Prefs { hotkey: (3, 0x4D), mute_sound: true, mute_vary: true, autostart: false },
+        prefs: Prefs { hotkey: (3, 0x4D), mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
         version: "0.0.10",
         pairing: None,
     }

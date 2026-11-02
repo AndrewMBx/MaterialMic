@@ -34,6 +34,7 @@ pub struct Controller {
     state: Mutex<Value>,
     phone_name: Mutex<String>,
     mute_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
+    link_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
 }
 
 impl Controller {
@@ -66,6 +67,17 @@ impl Controller {
     /// the first report of a connection).
     pub fn on_mute_change(&self, hook: impl Fn(bool) + Send + Sync + 'static) {
         *self.mute_hook.lock().unwrap() = Some(Box::new(hook));
+    }
+
+    /// Calls `hook(true)` when a phone connects and `hook(false)` when it goes away.
+    pub fn on_link_change(&self, hook: impl Fn(bool) + Send + Sync + 'static) {
+        *self.link_hook.lock().unwrap() = Some(Box::new(hook));
+    }
+
+    fn link_changed(&self, connected: bool) {
+        if let Some(hook) = self.link_hook.lock().unwrap().as_ref() {
+            hook(connected);
+        }
     }
 
     fn new_state(&self, msg: Value) {
@@ -229,6 +241,7 @@ impl Server {
         let (set_tx, set_rx) = mpsc::channel::<Value>();
         *self.controller.sender.lock().unwrap() = Some(set_tx);
         *self.controller.phone_name.lock().unwrap() = phone_name.clone();
+        self.controller.link_changed(true);
 
         // A reader thread keeps reading frames so the loop below can also send.
         let (event_tx, event_rx) = mpsc::channel::<Option<Value>>();
@@ -253,6 +266,7 @@ impl Server {
         stop.store(true, Ordering::Relaxed);
         *self.controller.sender.lock().unwrap() = None;
         *self.controller.state.lock().unwrap() = Value::Null;
+        self.controller.link_changed(false);
         let _ = conn.shutdown(std::net::Shutdown::Both);
         let _ = audio.join();
         self.playback.clear();

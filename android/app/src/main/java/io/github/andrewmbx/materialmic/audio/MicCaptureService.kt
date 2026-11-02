@@ -97,6 +97,25 @@ class MicCaptureService : Service() {
                 if (SettingsHub.settings.value.ready) goStandby() else shutDown()
                 return START_NOT_STICKY
             }
+            ACTION_WAKE -> {
+                // A PC asked while the app was open. Started as a foreground service, so show the
+                // notification first.
+                val pc = PairingStore(this).pcs().firstOrNull { it.id == intent?.getStringExtra(EXTRA_PC) }
+                val host = intent?.getStringExtra(EXTRA_HOST)
+                val port = intent?.getIntExtra(EXTRA_PORT, 0) ?: 0
+                try {
+                    startInForeground(capturing = true)
+                } catch (e: Exception) {
+                    shutDown()
+                    return START_NOT_STICKY
+                }
+                if (pc == null || host == null || port !in 1..65535) {
+                    if (!CaptureStatus.state.value.running) shutDown()
+                    return START_NOT_STICKY
+                }
+                onWake(pc, InetSocketAddress(host, port))
+                return START_NOT_STICKY
+            }
             ACTION_STANDBY -> {
                 if (!SettingsHub.settings.value.ready) {
                     // Started as a foreground service, so it must show a notification before it ends.
@@ -630,6 +649,10 @@ class MicCaptureService : Service() {
     companion object {
         private const val ACTION_START = "io.github.andrewmbx.materialmic.action.START"
         private const val ACTION_STANDBY = "io.github.andrewmbx.materialmic.action.STANDBY"
+        private const val ACTION_WAKE = "io.github.andrewmbx.materialmic.action.WAKE"
+        private const val EXTRA_PC = "pc"
+        private const val EXTRA_HOST = "host"
+        private const val EXTRA_PORT = "port"
         private const val ACTION_QUIT = "io.github.andrewmbx.materialmic.action.QUIT"
         private const val ACTION_STOP = "io.github.andrewmbx.materialmic.action.STOP"
         private const val CHANNEL_ID = "capture"
@@ -659,6 +682,17 @@ class MicCaptureService : Service() {
         fun start(context: Context) {
             val intent = Intent(context, MicCaptureService::class.java).setAction(ACTION_START)
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** A paired PC asked this phone to connect (the app is open). */
+        fun wake(context: Context, pcId: String, host: String, port: Int) {
+            val intent = Intent(context, MicCaptureService::class.java).setAction(ACTION_WAKE)
+                .putExtra(EXTRA_PC, pcId).putExtra(EXTRA_HOST, host).putExtra(EXTRA_PORT, port)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                // The app is not in a state where Android lets it start the microphone.
+            }
         }
 
         /** Starts waiting for the PC (when "ready" is on), or stops waiting (when it is off). */

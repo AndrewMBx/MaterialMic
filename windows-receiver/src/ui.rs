@@ -808,8 +808,16 @@ impl Frame<'_> {
         self.text(title, x + 76.0, btn.y + 21.0, 16.0, Weight::Semi, p.on_surface, Align::Left);
         self.text(hint, x + 76.0, btn.y + 42.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
 
-        let bye = Rect::new(x + inner - 120.0, btn.y + 10.0, 120.0, 40.0);
-        if self.text_button("disconnect", bye, self.s.disconnect) {
+        // Disconnect: a round power button in the corner. It turns red when the mouse is on it.
+        let bye = Rect::new(x + inner - 40.0, btn.y + 10.0, 40.0, 40.0);
+        let bye_id = id("disconnect");
+        let (bye_hover, bye_clicked) = self.click_area(bye_id, bye, true);
+        let bt = self.anim(bye_id, bye_hover as u8 as f32);
+        let bpress = self.anim(bye_id ^ 1, (bye_hover && self.pressed(bye_id)) as u8 as f32);
+        let bradius = (20.0 - 8.0 * bpress) * (1.0 + 0.0 * bt);
+        self.cv.fill_rrect(bye, bradius, lerp(p.secondary_container, p.error_container, bt));
+        self.cv.icon_power(bye.cx(), bye.cy(), 22.0, lerp(p.on_secondary_container, p.on_error_container, bt));
+        if bye_clicked {
             self.out.actions.push(Action::Disconnect);
         }
 
@@ -1119,7 +1127,7 @@ impl Frame<'_> {
         }
         let p = self.pal;
         let prefs = self.snap.prefs.clone();
-        let r = self.dialog_frame(400.0, 392.0);
+        let r = self.dialog_frame(400.0, 448.0);
         self.text(self.s.prefs, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
 
         // Shortcut: a button that listens for the next keys.
@@ -1165,7 +1173,11 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("mute-vary", vary, self.s.mute_vary, prefs.mute_vary, prefs.mute_sound) {
             self.out.actions.push(Action::MuteVary(v));
         }
-        let auto = Rect::new(r.x + 28.0, r.y + 276.0, r.w - 56.0, 48.0);
+        let link = Rect::new(r.x + 28.0, r.y + 276.0, r.w - 56.0, 48.0);
+        if let Some(v) = self.switch_row("link-sound", link, self.s.link_sound, prefs.link_sound, true) {
+            self.out.actions.push(Action::LinkSound(v));
+        }
+        let auto = Rect::new(r.x + 28.0, r.y + 332.0, r.w - 56.0, 48.0);
         if let Some(v) = self.switch_row("autostart", auto, self.s.autostart, prefs.autostart, true) {
             self.out.actions.push(Action::Autostart(v));
         }

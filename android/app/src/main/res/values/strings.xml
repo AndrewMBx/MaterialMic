@@ -106,7 +106,7 @@
     <string name="section_connection">Connection</string>
     <string name="low_latency_title">Low latency</string>
     <string name="ready_title">Ready for the PC</string>
-    <string name="ready_desc">The PC can connect this phone by itself. Keeps a small notice on.</string>
+    <string name="ready_desc">Lets the PC connect this phone even with the app closed. Keeps a small notice on. With the app open it always works.</string>
     <string name="notification_ready">Waiting for the PC</string>
     <string name="action_turn_off">Turn off</string>
     <string name="low_latency_desc">No compression: less delay, more Wi-Fi.</string>

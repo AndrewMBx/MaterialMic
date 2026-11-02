@@ -292,6 +292,18 @@ impl Canvas {
         }
     }
 
+    /// The power symbol: a ring with a gap at the top and a bar going into it.
+    pub fn icon_power(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let mut pb = PathBuilder::new();
+        let gap = 0.75;
+        Self::arc(&mut pb, cx, cy + 0.04 * s, 0.32 * s, -std::f32::consts::FRAC_PI_2 + gap, 1.5 * std::f32::consts::PI - gap);
+        pb.move_to(cx, cy - 0.40 * s);
+        pb.line_to(cx, cy - 0.04 * s);
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, 0.1 * s, c);
+        }
+    }
+
     pub fn icon_chevron_down(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let mut pb = PathBuilder::new();
         pb.move_to(cx - 0.3 * s, cy - 0.12 * s);

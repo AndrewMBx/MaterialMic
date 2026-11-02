@@ -41,6 +41,9 @@ pub struct Settings {
     /// Play a small sound when the microphone is muted or unmuted.
     #[serde(default = "default_true")]
     pub mute_sound: bool,
+    /// Play a sound when a phone connects or goes away.
+    #[serde(default = "default_true")]
+    pub link_sound: bool,
     /// Let that sound change a little each time (still lower to mute, higher to unmute).
     #[serde(default = "default_true")]
     pub mute_vary: bool,
@@ -78,6 +81,7 @@ impl Default for Settings {
             mute_hotkey: DEFAULT_HOTKEY,
             mute_sound: true,
             mute_vary: true,
+            link_sound: true,
             autostart: false,
         }
     }

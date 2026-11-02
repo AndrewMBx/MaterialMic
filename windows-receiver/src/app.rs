@@ -137,6 +137,7 @@ pub struct Prefs {
     pub hotkey: (u32, u32),
     pub mute_sound: bool,
     pub mute_vary: bool,
+    pub link_sound: bool,
     pub autostart: bool,
 }
 
@@ -206,6 +207,7 @@ pub enum Action {
     Hotkey(u32, u32),
     MuteSound(bool),
     MuteVary(bool),
+    LinkSound(bool),
     Autostart(bool),
 }
 
@@ -355,7 +357,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { hotkey: settings.mute_hotkey, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, autostart: settings.autostart },
+            prefs: Prefs { hotkey: settings.mute_hotkey, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -400,6 +402,9 @@ impl App {
             }
             Action::MuteSound(v) => {
                 let _ = self.server.store.update_settings(|s| s.mute_sound = v);
+            }
+            Action::LinkSound(v) => {
+                let _ = self.server.store.update_settings(|s| s.link_sound = v);
             }
             Action::MuteVary(v) => {
                 let _ = self.server.store.update_settings(|s| s.mute_vary = v);

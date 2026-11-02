@@ -106,7 +106,7 @@
     <string name="section_connection">Conexão</string>
     <string name="low_latency_title">Baixa latência</string>
     <string name="ready_title">Pronto para o PC</string>
-    <string name="ready_desc">O PC conecta o celular sozinho. Mantém um aviso pequeno ligado.</string>
+    <string name="ready_desc">O PC conecta o celular mesmo com o app fechado. Mantém um aviso ligado. Com o app aberto, sempre funciona.</string>
     <string name="notification_ready">Esperando o PC</string>
     <string name="action_turn_off">Desligar</string>
     <string name="low_latency_desc">Sem compressão: menos atraso, mais Wi-Fi.</string>
