@@ -45,6 +45,11 @@ impl Controller {
         }
     }
 
+    /// Ends the connection on purpose: the phone is told so, and does not come back by itself.
+    pub fn disconnect(&self) -> bool {
+        self.set(json!({"bye": true}))
+    }
+
     pub fn state(&self) -> Value {
         self.state.lock().unwrap().clone()
     }
@@ -267,6 +272,10 @@ impl Server {
         let mut last_heard = Instant::now();
         loop {
             while let Ok(fields) = sets.try_recv() {
+                if fields.get("bye").is_some() {
+                    write_json(conn, Some(seal), &json!({"t":"bye","why":"user"}))?;
+                    return Ok(());
+                }
                 let mut msg = fields;
                 msg["t"] = json!("set");
                 write_json(conn, Some(seal), &msg)?;
@@ -405,7 +414,11 @@ fn receive_audio(input: AudioInput) {
         match last_arrival {
             Some(previous) => {
                 let gap_ms = arrived.duration_since(previous).as_secs_f32() * 1000.0;
-                if gap_ms >= 3.0 {
+                if gap_ms > 500.0 {
+                    // The phone stopped sending for a while (it releases the microphone when it is
+                    // muted for long) and started again: not network jitter.
+                    carried_ms = ms;
+                } else if gap_ms >= 3.0 {
                     jitter += ((gap_ms - carried_ms).abs() - jitter) / 16.0;
                     let wanted = (carried_ms + 4.0 * jitter).clamp(20.0, 150.0);
                     target = if wanted > target { wanted } else { target * 0.995 + wanted * 0.005 };

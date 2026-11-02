@@ -41,6 +41,9 @@ pub struct Settings {
     /// Play a small sound when the microphone is muted or unmuted.
     #[serde(default = "default_true")]
     pub mute_sound: bool,
+    /// Let that sound change a little each time (still lower to mute, higher to unmute).
+    #[serde(default = "default_true")]
+    pub mute_vary: bool,
     /// Start with Windows, in the tray.
     #[serde(default)]
     pub autostart: bool,
@@ -74,6 +77,7 @@ impl Default for Settings {
             monitor_volume: 1.0,
             mute_hotkey: DEFAULT_HOTKEY,
             mute_sound: true,
+            mute_vary: true,
             autostart: false,
         }
     }

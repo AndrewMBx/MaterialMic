@@ -795,6 +795,11 @@ impl Frame<'_> {
         self.text(title, x + 76.0, btn.y + 21.0, 16.0, Weight::Semi, p.on_surface, Align::Left);
         self.text(hint, x + 76.0, btn.y + 42.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
 
+        let bye = Rect::new(x + inner - 120.0, btn.y + 10.0, 120.0, 40.0);
+        if self.text_button("disconnect", bye, self.s.disconnect) {
+            self.out.actions.push(Action::Disconnect);
+        }
+
         // Volume.
         let vy = r.y + 94.0;
         let vol_id = id("volume");
@@ -1101,7 +1106,7 @@ impl Frame<'_> {
         }
         let p = self.pal;
         let prefs = self.snap.prefs.clone();
-        let r = self.dialog_frame(400.0, 336.0);
+        let r = self.dialog_frame(400.0, 392.0);
         self.text(self.s.prefs, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
 
         // Shortcut: a button that listens for the next keys.
@@ -1143,7 +1148,11 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("mute-sound", sound, self.s.mute_sound, prefs.mute_sound, true) {
             self.out.actions.push(Action::MuteSound(v));
         }
-        let auto = Rect::new(r.x + 28.0, r.y + 220.0, r.w - 56.0, 48.0);
+        let vary = Rect::new(r.x + 28.0, r.y + 220.0, r.w - 56.0, 48.0);
+        if let Some(v) = self.switch_row("mute-vary", vary, self.s.mute_vary, prefs.mute_vary, prefs.mute_sound) {
+            self.out.actions.push(Action::MuteVary(v));
+        }
+        let auto = Rect::new(r.x + 28.0, r.y + 276.0, r.w - 56.0, 48.0);
         if let Some(v) = self.switch_row("autostart", auto, self.s.autostart, prefs.autostart, true) {
             self.out.actions.push(Action::Autostart(v));
         }
@@ -1292,7 +1301,9 @@ impl Frame<'_> {
         }
         debug_assert!((y + 8.0 - card.y - MENU_H).abs() < 0.5, "menu height {}", y + 8.0 - card.y);
 
-        if !self.out.actions.is_empty() || self.out.menu.is_some() || self.input.escape {
+        // Switches (mute, listen, noise) leave the menu open so several can be changed; only
+        // Open, Preferences, Quit and Escape close it.
+        if self.out.menu.is_some() || self.input.escape {
             self.out.close_menu = true;
         }
     }

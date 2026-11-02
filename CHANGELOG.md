@@ -3,6 +3,29 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.11] - 2026-11-02
+
+### Receiver (Windows)
+- Fixes the mouse stutter while the window was open: the list of audio devices was read on the
+  window's own thread every 5 seconds (it can stall the system for a moment with virtual audio
+  drivers). It now happens in the background, every 20 seconds, and the window never waits for it.
+- The tray menu stays open when you flip a switch (Mute, Listen on the PC, Noise suppression);
+  only Open, Preferences, Quit or Esc close it. It opens beside the "hidden icons" panel instead of
+  on top of it.
+- New Disconnect button on the phone card. The phone stops and waits instead of reconnecting.
+- Mute sound: muting is always lower than unmuting, so they are not confused. The random change
+  is now optional ("Vary the sound" in Preferences).
+- Pauses in the audio (a muted phone that released its microphone) are no longer read as jitter.
+
+### Phone (Android)
+- Changing noise suppression no longer restarts the microphone (no gap in the sound, no flicker
+  on either side). Only changes that need it (microphone, echo, gain, stereo, low latency) restart.
+- The microphone is released when nothing needs it: when the phone is muted for more than 12 s,
+  or when it is not connected to the PC and the app is not on screen. Short mutes keep it on, so
+  unmuting is instant.
+- Pressing Disconnect on the PC stops the phone's microphone (it waits again if "Ready for the PC"
+  is on).
+
 ## [0.0.10] - 2026-11-01
 
 ### Receiver (Windows)

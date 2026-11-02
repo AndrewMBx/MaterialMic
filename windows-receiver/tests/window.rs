@@ -231,7 +231,7 @@ fn the_shortcut_is_captured_in_the_preferences() {
     let mut screen = Screen::new(demo_snapshot());
     assert!(screen.click((562.0, 26.0)).is_empty(), "the button opens the preferences");
     assert!(!screen.ui.capturing());
-    assert!(screen.click((230.0, 232.0)).is_empty(), "the shortcut button starts listening");
+    assert!(screen.click((230.0, 204.0)).is_empty(), "the shortcut button starts listening");
     assert!(screen.ui.capturing());
     // A letter alone is not a shortcut.
     assert!(screen.frame(Input { key: Some((0, 0x4B)), ..Input::default() }).is_empty());
@@ -241,7 +241,7 @@ fn the_shortcut_is_captured_in_the_preferences() {
     assert_eq!(actions, vec![Action::Hotkey(3, 0x4B)]);
     assert!(!screen.ui.capturing());
     // Escape while listening only stops listening.
-    screen.click((230.0, 232.0));
+    screen.click((230.0, 204.0));
     assert!(screen.ui.capturing());
     screen.frame(Input { escape: true, ..Input::default() });
     assert!(!screen.ui.capturing());
@@ -270,11 +270,13 @@ fn the_tray_menu_mutes_and_closes() {
     run((150.0, 116.0), true, true, false);
     let out = run((150.0, 116.0), false, false, true);
     assert_eq!(out.actions, vec![Action::Mute(true)]);
-    assert!(out.close_menu);
-    // The last row quits.
+    // A switch leaves the menu open.
+    assert!(!out.close_menu);
+    // The last row quits, and closes the menu.
     let quit = (150.0, MENU_SHADOW + MENU_H - 8.0 - 22.0);
     run(quit, false, false, false);
     run(quit, true, true, false);
     let out = run(quit, false, false, true);
     assert_eq!(out.menu, Some(MenuCmd::Quit));
+    assert!(out.close_menu);
 }

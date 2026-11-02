@@ -110,6 +110,12 @@ mDNS: instance name = the phone id, port = a TCP port that only answers wake-up 
    opens the normal control connection to the address the call came from, at `port`. Otherwise it
    answers `{"t":"error","code":"denied"}`.
 
+`bye` may carry `"why":"user"` when the person pressed Disconnect on the PC; the phone then stops
+and does not reconnect by itself. A plain `bye` (the PC is closing) lets the phone try again later.
+
+The phone may stop sending audio while it is muted for a long time. Counters continue where they
+stopped, so the PC sees a pause, not loss.
+
 The challenge makes every call single-use, so a recorded call cannot be replayed. The call
 carries no audio and no secret. When the PC later says `bye`, a phone that was woken this way goes
 back to waiting.

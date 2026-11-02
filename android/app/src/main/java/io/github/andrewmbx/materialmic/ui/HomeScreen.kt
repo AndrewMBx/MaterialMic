@@ -141,8 +141,9 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
 
     // Saves the change and, if the capture is running, restarts it with the new settings.
     fun change(transform: (MicSettings) -> MicSettings) {
+        val restart = transform(settings).needsRestartFrom(settings)
         viewModel.update(transform)
-        if (capture.running) MicCaptureService.start(context)
+        if (capture.running && restart) MicCaptureService.start(context)
     }
 
     val selectedDeviceId = settings.deviceId?.takeIf { id -> viewModel.devices.any { it.id == id } }

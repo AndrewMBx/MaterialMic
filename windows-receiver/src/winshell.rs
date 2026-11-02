@@ -35,7 +35,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateIcon, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
-    GetCursorPos, GetMessageW, GetWindowRect, IsIconic, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
+    FindWindowW, GetCursorPos, GetMessageW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
     SetWindowsHookExW, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, MSLLHOOKSTRUCT, UpdateLayeredWindow, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, WNDCLASSEXW,
 };
@@ -349,10 +349,10 @@ fn trim_memory() {
 // ----- the tray window -----------------------------------------------------------------------
 
 /// Plays the small sound of muting (`muted`) or unmuting, a little different each time.
-fn play_chime(muted: bool) {
+fn play_chime(muted: bool, vary: bool) {
     // PlaySound reads the sound from memory while it plays, so a few recent ones are kept alive.
     static RING: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
-    let sound = crate::chime::varied(muted);
+    let sound = if vary { crate::chime::varied(muted) } else { crate::chime::wav(muted) };
     let mut ring = RING.lock().unwrap();
     ring.push(sound);
     if ring.len() > 4 {
@@ -461,8 +461,10 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             0
         }
         WM_MUTE_CHANGED => {
-            if with_shell(|sh| sh.app.server.store.settings().mute_sound).unwrap_or(false) {
-                play_chime(wparam != 0);
+            if let Some(s) = with_shell(|sh| sh.app.server.store.settings()) {
+                if s.mute_sound {
+                    play_chime(wparam != 0, s.mute_vary);
+                }
             }
             0
         }
@@ -494,6 +496,22 @@ fn close_menu() {
 }
 
 /// Opens our own Material menu next to the mouse (the tray icon was just clicked).
+/// The panel Windows opens for the tray's hidden icons, if it is showing now.
+fn overflow_panel() -> Option<RECT> {
+    unsafe {
+        for class in ["TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow"] {
+            let hwnd = FindWindowW(wide(class).as_ptr(), null());
+            if !hwnd.is_null() && IsWindowVisible(hwnd) != 0 {
+                let mut r: RECT = std::mem::zeroed();
+                if GetWindowRect(hwnd, &mut r) != 0 && r.right > r.left && r.bottom > r.top {
+                    return Some(r);
+                }
+            }
+        }
+        None
+    }
+}
+
 fn show_menu() {
     close_menu();
     let Some((strings, pal)) = with_shell(|sh| {
@@ -520,18 +538,30 @@ fn show_menu() {
         // whichever side of the click has room when the taskbar is somewhere else.
         let work = info.rcWork;
         let gap = px(8.0);
-        let x = if at.x < work.left {
-            at.x + gap // taskbar on the left
-        } else {
-            at.x - card_w + px(12.0)
-        };
-        let y = if at.y > work.bottom {
-            at.y - card_h - gap // taskbar below
-        } else if at.y < work.top {
-            at.y + gap // taskbar above
-        } else {
-            at.y - card_h
-        };
+        let (mut x, mut y) = (
+            if at.x < work.left { at.x + gap } else { at.x - card_w + px(12.0) },
+            if at.y > work.bottom {
+                at.y - card_h - gap // taskbar below
+            } else if at.y < work.top {
+                at.y + gap // taskbar above
+            } else {
+                at.y - card_h
+            },
+        );
+        // The icon can sit in the "hidden icons" panel. Open next to that panel instead of on top
+        // of it, so the icon stays visible (and the panel stays open).
+        if let Some(panel) = overflow_panel() {
+            let inside = at.x >= panel.left && at.x <= panel.right && at.y >= panel.top && at.y <= panel.bottom;
+            if inside {
+                if panel.left - card_w - gap >= work.left {
+                    x = panel.left - card_w - gap;
+                    y = panel.bottom - card_h;
+                } else {
+                    x = panel.right - card_w;
+                    y = panel.top - card_h - gap;
+                }
+            }
+        }
         let x = x.clamp(work.left + gap, (work.right - card_w - gap).max(work.left + gap));
         let y = y.clamp(work.top + gap, (work.bottom - card_h - gap).max(work.top + gap));
         let (w, h) = (card_w + 2 * edge, card_h + 2 * edge);

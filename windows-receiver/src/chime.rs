@@ -3,17 +3,23 @@
 
 const RATE: u32 = 24_000;
 
+/// Muting is always lower than unmuting, so the two are never confused: the base pitch is a few
+/// semitones down for muting and up for unmuting.
+const BASE_SHIFT: f32 = 2.5;
+
 /// The sound as designed: no variation.
 pub fn wav(muted: bool) -> Vec<u8> {
-    wav_with(muted, 0.0, 1.0, 1.0)
+    wav_with(muted, if muted { -BASE_SHIFT } else { BASE_SHIFT }, 1.0, 1.0)
 }
 
-/// The sound with a little random change each time (pitch within about a semitone and a half,
-/// loudness and length by a few percent), so hearing it many times does not get tiresome.
+/// The sound with a little random change each time (pitch within a semitone, loudness and length
+/// by a few percent), so hearing it many times does not get tiresome. The change is smaller than
+/// the gap between muting and unmuting, so muting stays lower.
 pub fn varied(muted: bool) -> Vec<u8> {
     use rand::Rng;
     let mut rng = rand::thread_rng();
-    wav_with(muted, rng.gen_range(-1.5..1.5), rng.gen_range(0.8..1.0), rng.gen_range(0.9..1.12))
+    let base = if muted { -BASE_SHIFT } else { BASE_SHIFT };
+    wav_with(muted, base + rng.gen_range(-1.0..1.0), rng.gen_range(0.8..1.0), rng.gen_range(0.9..1.12))
 }
 
 /// A mono 16-bit WAV file in memory. `semitones` shifts the pitch, `gain` the loudness (0 to 1)

@@ -44,7 +44,7 @@ class LinkClient(
     /** Where the PC is, if it just told us (a wake-up call); skips the search. */
     hint: InetSocketAddress? = null,
     /** The PC said goodbye on purpose. */
-    private val onBye: () -> Unit = {},
+    private val onBye: (byUser: Boolean) -> Unit = {},
 ) {
     val pcId: String get() = pc.id
 
@@ -159,7 +159,7 @@ class LinkClient(
             } finally {
                 connection = null
                 conn.close()
-                if (conn.byeReceived && !stopped) onBye()
+                if (conn.byeReceived && !stopped) onBye(conn.byeByUser)
                 if (wifiLock?.isHeld == true) wifiLock.release()
             }
         }
@@ -183,6 +183,7 @@ class LinkClient(
         private val frameSamples = if (format.raw) RAW_PACKET_SAMPLES else 960 * format.channels
         @Volatile private var closed = false
         @Volatile var byeReceived = false
+        @Volatile var byeByUser = false
         @Volatile private var lastHeard = System.currentTimeMillis()
 
         fun send(message: JSONObject) {
@@ -233,6 +234,7 @@ class LinkClient(
                             "set" -> onSet(message)
                             "bye" -> {
                                 byeReceived = true
+                                byeByUser = message.optString("why") == "user"
                                 break
                             }
                         }

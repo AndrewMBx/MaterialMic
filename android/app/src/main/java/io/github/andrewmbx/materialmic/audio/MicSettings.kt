@@ -29,4 +29,11 @@ data class MicSettings(
     val lowLatency: Boolean = false,
     /** Stay ready in the background so the PC can ask the phone to connect. */
     val ready: Boolean = false,
-)
+) {
+    /**
+     * True if changing from [old] to this needs the capture to start over. Turning noise
+     * suppression on or off does not: the PC does that work.
+     */
+    fun needsRestartFrom(old: MicSettings): Boolean =
+        copy(noiseSuppression = old.noiseSuppression, ready = old.ready) != old
+}

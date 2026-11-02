@@ -258,7 +258,22 @@ class MicCaptureService : Service() {
         val stop = AtomicBoolean(false)
         val id = ++generation
         stopFlag = stop
-        worker = Thread({ runCapture(settings, stop, id) }, "MaterialMic-capture").also { it.start() }
+        worker = Thread({
+            var current = settings
+            while (!stop.get()) {
+                val paused = runCapture(current, stop, id)
+                if (!paused) break
+                // Nothing needs the microphone now; wait until something does.
+                while (!stop.get() && !shouldRecord(muted = LiveControls.state.value.muted, mutedLong = true)) {
+                    try {
+                        Thread.sleep(IDLE_POLL_MS)
+                    } catch (e: InterruptedException) {
+                        return@Thread
+                    }
+                }
+                current = SettingsHub.settings.value
+            }
+        }, "MaterialMic-capture").also { it.start() }
     }
 
     /** Connects to the paired PC (if any) and keeps its copy of the settings up to date. */
@@ -272,13 +287,14 @@ class MicCaptureService : Service() {
         val format = desiredFormat()
         if (link?.pcId == pc.id && link?.format == format) return
         stopLink()
-        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet, hint) {
-            // The PC closed on purpose. If it had called us, go back to waiting for its next call.
-            if (wakeStarted && SettingsHub.settings.value.ready) {
+        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet, hint) { byUser ->
+            // The PC closed on purpose. If the person pressed Disconnect there, or the PC had called
+            // us, stop and go back to waiting for the next call (or switch off).
+            if (byUser || (wakeStarted && SettingsHub.settings.value.ready)) {
                 mainHandler.post {
                     stopCapture()
                     stopLink()
-                    goStandby()
+                    if (SettingsHub.settings.value.ready) goStandby() else shutDown()
                 }
             }
         }
@@ -361,8 +377,9 @@ class MicCaptureService : Service() {
             }
             next
         }
-        // Echo, gain, stereo and microphone choices only take effect when the capture restarts.
-        if (SettingsHub.settings.value != before) mainHandler.post { restartAll() }
+        // Echo, gain, stereo and microphone choices only take effect when the capture restarts;
+        // noise suppression (done on the PC) does not need that, so it never interrupts the sound.
+        if (SettingsHub.settings.value.needsRestartFrom(before)) mainHandler.post { restartAll() }
         link?.pushState()
     }
 
@@ -381,8 +398,21 @@ class MicCaptureService : Service() {
         else -> settings.source
     }
 
+    /**
+     * Whether the microphone is needed now. Not while it is muted for a while (a short mute keeps it
+     * on, so unmuting is instant), and, with a PC paired, not while nothing is connected unless the
+     * app's screen is open (then it shows the level).
+     */
+    private fun shouldRecord(muted: Boolean, mutedLong: Boolean): Boolean {
+        if (muted && mutedLong) return false
+        if (link != null && LinkStatus.state.value.phase != LinkPhase.CONNECTED && !AppForeground.visible) return false
+        return true
+    }
+
+    /** Records until stopped. Returns true if it only paused because nothing needs the microphone. */
     @SuppressLint("MissingPermission")
-    private fun runCapture(settings: MicSettings, stop: AtomicBoolean, id: Int) {
+    private fun runCapture(settings: MicSettings, stop: AtomicBoolean, id: Int): Boolean {
+        var paused = false
         var record: AudioRecord? = null
         var echo: AcousticEchoCanceler? = null
         var gain: AutomaticGainControl? = null
@@ -447,7 +477,15 @@ class MicCaptureService : Service() {
             val levelEvery = (LEVEL_EVERY_MS * SAMPLE_RATE / 1000 * channels / buffer.size).coerceAtLeast(1)
             val meter = LevelMeter(channels)
             var frames = 0
+            var mutedAt = 0L
             while (!stop.get()) {
+                val muted = LiveControls.state.value.muted
+                val now = System.currentTimeMillis()
+                if (!muted) mutedAt = 0L else if (mutedAt == 0L) mutedAt = now
+                if (!shouldRecord(muted, muted && now - mutedAt > MUTE_GRACE_MS)) {
+                    paused = true
+                    break
+                }
                 val read = created.read(buffer, 0, buffer.size)
                 check(read >= 0) { "AudioRecord.read failed: $read" }
                 frames++
@@ -482,7 +520,8 @@ class MicCaptureService : Service() {
             if (id == generation) {
                 CaptureStatus.update {
                     it.copy(
-                        running = false,
+                        // Paused is still "on" for the person: it comes back by itself.
+                        running = paused,
                         levelL = 0f,
                         levelR = 0f,
                         echoActive = false,
@@ -491,7 +530,7 @@ class MicCaptureService : Service() {
                 }
                 // The loop ended by itself (an error), so shut the service down,
                 // unless it only needs to restart in mono.
-                if (!stop.get() && !(wantStereo && stereoRefused)) {
+                if (!paused && !stop.get() && !(wantStereo && stereoRefused)) {
                     mainHandler.post {
                         if (id != generation) return@post
                         stopLink()
@@ -500,6 +539,7 @@ class MicCaptureService : Service() {
                 }
             }
         }
+        return paused
     }
 
     /** The phone cannot record stereo: remember it and restart the capture in mono. */
@@ -609,6 +649,10 @@ class MicCaptureService : Service() {
         /** Update the level meter about every 80 ms to keep the UI cheap. */
         private const val LEVEL_EVERY_MS = 80
         private const val STOP_JOIN_MS = 500L
+
+        /** A mute shorter than this keeps the microphone on, so unmuting is instant. */
+        private const val MUTE_GRACE_MS = 12_000L
+        private const val IDLE_POLL_MS = 150L
         private const val STATE_PUSH_GAP_MS = 150L
 
         /** Starts the capture, or restarts it with the latest settings if it is running. */

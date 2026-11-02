@@ -136,6 +136,7 @@ pub struct Snapshot {
 pub struct Prefs {
     pub hotkey: (u32, u32),
     pub mute_sound: bool,
+    pub mute_vary: bool,
     pub autostart: bool,
 }
 
@@ -184,6 +185,7 @@ pub struct StatsView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Mute(bool),
+    Disconnect,
     Volume(f32),
     Echo(bool),
     Noise(bool),
@@ -203,6 +205,7 @@ pub enum Action {
     /// New mute shortcut: (modifiers, key); key 0 removes it.
     Hotkey(u32, u32),
     MuteSound(bool),
+    MuteVary(bool),
     Autostart(bool),
 }
 
@@ -212,14 +215,17 @@ pub struct App {
     pub ui: Arc<PairingUi>,
     pub demo: Option<Demo>,
     pub wake: Arc<Wake>,
-    devices: Mutex<Option<(Instant, Vec<String>)>>,
+    devices: Arc<Mutex<Option<(Instant, Vec<String>)>>>,
+    devices_busy: Arc<AtomicBool>,
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+const DEVICES_REFRESH: Duration = Duration::from_secs(20);
+
 impl App {
     pub fn new(server: Arc<Server>, audio: AudioOut, ui: Arc<PairingUi>, demo: Option<Demo>) -> Self {
-        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Mutex::new(None) }
+        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Arc::new(Mutex::new(None)), devices_busy: Arc::new(AtomicBool::new(false)) }
     }
 
     /// Applies the saved output settings (at start).
@@ -240,15 +246,20 @@ impl App {
                 "Fones de ouvido (USB Audio)".into(),
             ];
         }
+        // Listing the Windows audio devices can take a while (and stall the system a little when a
+        // virtual driver is slow), so it is never done on the window's thread: the window gets the
+        // last list, and a helper thread refreshes it now and then.
         let mut cache = self.devices.lock().unwrap();
-        match cache.as_ref() {
-            Some((at, list)) if at.elapsed() < Duration::from_secs(5) => list.clone(),
-            _ => {
+        let stale = cache.as_ref().map(|(at, _)| at.elapsed() > DEVICES_REFRESH).unwrap_or(true);
+        if stale && !self.devices_busy.swap(true, Ordering::AcqRel) {
+            let (slot, busy) = (self.devices.clone(), self.devices_busy.clone());
+            std::thread::spawn(move || {
                 let list = list_outputs();
-                *cache = Some((Instant::now(), list.clone()));
-                list
-            }
+                *slot.lock().unwrap() = Some((Instant::now(), list));
+                busy.store(false, Ordering::Release);
+            });
         }
+        cache.as_ref().map(|(_, list)| list.clone()).unwrap_or_default()
     }
 
     /// The raw phone state: the demo's, or what the phone last reported.
@@ -344,7 +355,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { hotkey: settings.mute_hotkey, mute_sound: settings.mute_sound, autostart: settings.autostart },
+            prefs: Prefs { hotkey: settings.mute_hotkey, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -379,11 +390,19 @@ impl App {
                     self.wake.connect(id, key, self.server.store.pc_id());
                 }
             }
+            Action::Disconnect => {
+                if self.demo.is_none() {
+                    self.server.controller.disconnect();
+                }
+            }
             Action::Hotkey(mods, key) => {
                 let _ = self.server.store.update_settings(|s| s.mute_hotkey = (mods, key));
             }
             Action::MuteSound(v) => {
                 let _ = self.server.store.update_settings(|s| s.mute_sound = v);
+            }
+            Action::MuteVary(v) => {
+                let _ = self.server.store.update_settings(|s| s.mute_vary = v);
             }
             Action::Autostart(v) => {
                 let _ = self.server.store.update_settings(|s| s.autostart = v);
