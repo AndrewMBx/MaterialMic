@@ -114,6 +114,8 @@ pub struct Ui {
     /// Parts of the title bar that are buttons (the rest drags the window).
     nodrag: Vec<Rect>,
     anim: HashMap<u32, f32>,
+    /// How fast each animated value is moving (they are springs).
+    anim_speed: HashMap<u32, f32>,
     holds: HashMap<u32, (f32, u64)>,
     last_send: HashMap<u32, u64>,
 }
@@ -167,6 +169,7 @@ impl Ui {
             capturing: false,
             nodrag: Vec::new(),
             anim: HashMap::new(),
+            anim_speed: HashMap::new(),
             holds: HashMap::new(),
             last_send: HashMap::new(),
         }
@@ -268,17 +271,27 @@ impl Frame<'_> {
     }
 
     fn anim(&mut self, wid: u32, target: f32) -> f32 {
-        let v = *self.ui.anim.entry(wid).or_insert(target);
-        let next = if (target - v).abs() < 0.01 {
-            target
+        // A critically damped spring: it starts gently, speeds up and settles without bouncing,
+        // instead of jumping most of the way in the first frame.
+        const STIFFNESS: f32 = 800.0;
+        let damping = 2.0 * STIFFNESS.sqrt();
+        let mut x = *self.ui.anim.entry(wid).or_insert(target);
+        let mut speed = self.ui.anim_speed.get(&wid).copied().unwrap_or(0.0);
+        if (target - x).abs() < 0.002 && speed.abs() < 0.02 {
+            x = target;
+            speed = 0.0;
         } else {
-            v + (target - v) * (self.input.dt * 18.0).clamp(0.0, 1.0)
-        };
-        if next != target {
+            let steps = (self.input.dt * 240.0).ceil().clamp(0.0, 24.0) as u32;
+            let h = if steps > 0 { self.input.dt / steps as f32 } else { 0.0 };
+            for _ in 0..steps {
+                speed += (STIFFNESS * (target - x) - damping * speed) * h;
+                x += speed * h;
+            }
             self.out.animating = true;
         }
-        self.ui.anim.insert(wid, next);
-        next
+        self.ui.anim.insert(wid, x);
+        self.ui.anim_speed.insert(wid, speed);
+        x
     }
 
     fn held(&self, wid: u32, real: f32) -> f32 {

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
-use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmFlush, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint, GetDC, GetMonitorInfoW,
     InvalidateRect, MonitorFromPoint, ReleaseDC, ScreenToClient, SelectObject, SetDIBitsToDevice, BITMAPINFO,
@@ -69,6 +69,8 @@ const WM_APP: u32 = 0x8000;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_SHOW_WINDOW: u32 = WM_APP + 2;
 const WM_MUTE_CHANGED: u32 = WM_APP + 3;
+/// Sent by the frame clock once per screen refresh while something is animating.
+const WM_FRAME: u32 = WM_APP + 4;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
@@ -165,6 +167,46 @@ struct Win {
     /// Menu only: when it opened and where it ends up (for the opening animation).
     born: Instant,
     origin: (i32, i32),
+    /// Menu only: set when it started to close (it fades out before it goes away).
+    closing: Option<Instant>,
+    /// The frame clock, while something is animating (see `drive`).
+    clock: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl Drop for Win {
+    fn drop(&mut self) {
+        if let Some(clock) = self.clock.take() {
+            clock.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Starts or stops the frame clock of a window. While something moves, a helper thread waits for
+/// each screen refresh (so frames come at the display's pace, which a plain timer cannot do) and
+/// tells the window to draw the next step. When everything is still, nothing runs.
+fn drive(win: &mut Win, animating: bool) {
+    if animating {
+        if win.clock.is_some() {
+            return;
+        }
+        let run = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        win.clock = Some(run.clone());
+        let hwnd = win.hwnd as isize;
+        std::thread::spawn(move || {
+            while run.load(Ordering::Relaxed) {
+                unsafe {
+                    if DwmFlush() != 0 {
+                        std::thread::sleep(Duration::from_millis(16));
+                    }
+                    if run.load(Ordering::Relaxed) {
+                        PostMessageW(hwnd as HWND, WM_FRAME, 0, 0);
+                    }
+                }
+            }
+        });
+    } else if let Some(clock) = win.clock.take() {
+        clock.store(false, Ordering::Relaxed);
+    }
 }
 
 struct Shell {
@@ -490,7 +532,21 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
 
 // ----- the tray menu ---------------------------------------------------------------------------
 
+/// Starts closing the menu: it fades and slides out, then goes away by itself.
 fn close_menu() {
+    with_shell(|sh| {
+        if let Some(menu) = sh.menu.as_mut() {
+            if menu.closing.is_none() {
+                menu.closing = Some(Instant::now());
+                menu.input.mouse = (-100.0, -100.0);
+                drive(menu, true);
+            }
+        }
+    });
+}
+
+/// Removes the menu at once.
+fn destroy_menu() {
     let menu = with_shell(|sh| sh.menu.take()).flatten();
     if let Some(menu) = menu {
         unsafe {
@@ -500,7 +556,6 @@ fn close_menu() {
     trim_memory();
 }
 
-/// Opens our own Material menu next to the mouse (the tray icon was just clicked).
 /// The panel Windows opens for the tray's hidden icons, if it is showing now.
 fn overflow_panel() -> Option<RECT> {
     unsafe {
@@ -517,8 +572,9 @@ fn overflow_panel() -> Option<RECT> {
     }
 }
 
+/// Opens our own Material menu next to the mouse (the tray icon was just clicked).
 fn show_menu() {
-    close_menu();
+    destroy_menu();
     let Some((strings, pal)) = with_shell(|sh| {
         sh.snap = sh.app.snapshot();
         sh.dark = crate::accent::apps_use_dark();
@@ -539,20 +595,19 @@ fn show_menu() {
         let scale = dpi_x.max(96) as f32 / 96.0;
         let px = |v: f32| (v * scale).round() as i32;
         let (card_w, card_h, edge) = (px(MENU_W), px(MENU_H), px(MENU_SHADOW));
-        // Opens up and to the left of the click (where the tray is, in the bottom right), or on
-        // whichever side of the click has room when the taskbar is somewhere else.
+        // Like the menus of other tray icons: its bottom right corner sits a few pixels from the
+        // cursor, so it opens up and to the left. When there is no room it flips to the other side.
         let work = info.rcWork;
-        let gap = px(8.0);
-        let (mut x, mut y) = (
-            if at.x < work.left { at.x + gap } else { at.x - card_w + px(12.0) },
-            if at.y > work.bottom {
-                at.y - card_h - gap // taskbar below
-            } else if at.y < work.top {
-                at.y + gap // taskbar above
-            } else {
-                at.y - card_h
-            },
-        );
+        let gap = px(4.0);
+        let (near, away) = (px(4.0), px(6.0));
+        let mut x = at.x - card_w + near;
+        let mut y = at.y - card_h - away;
+        if x < work.left {
+            x = at.x - near;
+        }
+        if y < work.top {
+            y = at.y + away;
+        }
         // The icon can sit in the "hidden icons" panel. Open next to that panel instead of on top
         // of it, so the icon stays visible (and the panel stays open).
         if let Some(panel) = overflow_panel() {
@@ -606,6 +661,8 @@ fn show_menu() {
             animating: false,
             born: Instant::now(),
             origin: (x - edge, y - edge),
+            closing: None,
+            clock: None,
         };
         with_shell(|sh| {
             sh.menu = Some(menu);
@@ -641,6 +698,8 @@ fn menu_dismissed(hwnd: HWND, scale: f32) -> bool {
 
 /// How long the menu takes to fade in.
 const MENU_OPEN_SECS: f32 = 0.16;
+/// And how long it takes to fade out.
+const MENU_CLOSE_SECS: f32 = 0.12;
 
 /// Seconds for the next frame's animations. After a pause the first frame counts as one 60 Hz
 /// step, so changes start smoothly instead of jumping to the end.
@@ -664,16 +723,24 @@ fn paint_menu(sh: &mut Shell) {
     // The menu fades and slides in when it opens.
     let age = win.born.elapsed().as_secs_f32();
     let open = (age / MENU_OPEN_SECS).clamp(0.0, 1.0);
-    let eased = 1.0 - (1.0 - open).powi(3);
-    win.animating = out.animating || open < 1.0;
-    win.hand = out.hand;
-    unsafe {
-        if win.animating {
-            SetTimer(win.hwnd, TIMER_ANIM, 16, None);
-        } else {
-            KillTimer(win.hwnd, TIMER_ANIM);
+    let mut eased = 1.0 - (1.0 - open).powi(3);
+    let mut leaving = false;
+    if let Some(since) = win.closing {
+        let gone = (since.elapsed().as_secs_f32() / MENU_CLOSE_SECS).clamp(0.0, 1.0);
+        if gone >= 1.0 {
+            let hwnd = win.hwnd;
+            sh.menu = None;
+            unsafe { DestroyWindow(hwnd) };
+            trim_memory();
+            return;
         }
+        eased = (1.0 - gone).powi(2) * eased.min(1.0);
+        leaving = true;
     }
+    win.animating = out.animating || open < 1.0 || leaving;
+    win.hand = out.hand;
+    let moving = win.animating;
+    drive(win, moving);
     let (w, h) = (win.canvas.width(), win.canvas.height());
     let pixels = win.canvas.pixels_mut();
     for px in pixels.chunks_exact_mut(4) {
@@ -779,6 +846,10 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             SetCursor(LoadCursorW(null_mut(), (if hand { IDC_HAND } else { IDC_ARROW }) as *const u16));
             1
         }
+        WM_FRAME => {
+            with_shell(paint_menu);
+            0
+        }
         WM_TIMER => {
             match wparam {
                 TIMER_ANIM => {
@@ -786,7 +857,10 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                 }
                 TIMER_MENU_WATCH => {
                     let scale = with_shell(|sh| sh.menu.as_ref().map(|w| w.scale)).flatten().unwrap_or(1.0);
-                    if menu_dismissed(hwnd, scale) {
+                    let closing = with_shell(|sh| sh.menu.as_ref().map(|m| m.closing.is_some())).flatten().unwrap_or(true);
+                    if closing {
+                        // Already on its way out.
+                    } else if menu_dismissed(hwnd, scale) {
                         close_menu();
                     } else {
                         // What the menu shows follows the phone (a mute from the shortcut or from
@@ -902,6 +976,8 @@ fn show_window() {
             animating: false,
             born: Instant::now(),
             origin: (0, 0),
+            closing: None,
+            clock: None,
         };
         with_shell(|sh| sh.win = Some(win));
         SetTimer(hwnd, TIMER_POLL, 100, None);
@@ -941,6 +1017,9 @@ fn close_window(hwnd: HWND) {
 fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     let win = if menu { sh.menu.as_mut() } else { sh.win.as_mut() };
     let Some(win) = win else { return };
+    if menu && win.closing.is_some() {
+        return; // On its way out: no more clicks.
+    }
     // This frame only reads the input; the time for animations is spent when drawing.
     win.input.dt = 0.0;
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
@@ -1016,13 +1095,7 @@ fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     let out = win.ui.frame(&mut win.canvas, &sh.snap, &win.input);
     win.animating = out.animating;
     win.hand = out.hand;
-    unsafe {
-        if out.animating {
-            SetTimer(win.hwnd, TIMER_ANIM, 16, None);
-        } else {
-            KillTimer(win.hwnd, TIMER_ANIM);
-        }
-    }
+    drive(win, out.animating);
     let (w, h) = (win.canvas.width(), win.canvas.height());
     // The canvas holds red, green, blue; Windows wants blue, green, red.
     let pixels = win.canvas.pixels_mut();
@@ -1290,6 +1363,10 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 return 1;
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_FRAME => {
+            InvalidateRect(hwnd, null(), 0);
+            0
         }
         WM_TIMER => {
             match wparam {

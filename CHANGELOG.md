@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.13] - 2026-11-02
+
+### Receiver (Windows)
+- Tray menu opens like other tray menus: its bottom right corner a few pixels from the cursor, up
+  and to the left, flipping to the other side only when there is no room.
+- The menu fades and slides out when it closes.
+- Animations are springs (they start gently and settle without jumping) and are drawn once per
+  screen refresh, so switches and buttons move smoothly instead of in steps.
+
 ## [0.0.12] - 2026-11-02
 
 ### Receiver (Windows)
