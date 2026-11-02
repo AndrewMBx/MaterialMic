@@ -27,4 +27,6 @@ data class MicSettings(
     val stereo: Boolean = false,
     /** Send raw audio instead of Opus: less delay, more Wi-Fi. */
     val lowLatency: Boolean = false,
+    /** Stay ready in the background so the PC can ask the phone to connect. */
+    val ready: Boolean = false,
 )

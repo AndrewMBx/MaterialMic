@@ -3,9 +3,25 @@
 
 const RATE: u32 = 24_000;
 
-/// A mono 16-bit WAV file in memory.
+/// The sound as designed: no variation.
 pub fn wav(muted: bool) -> Vec<u8> {
+    wav_with(muted, 0.0, 1.0, 1.0)
+}
+
+/// The sound with a little random change each time (pitch within about a semitone and a half,
+/// loudness and length by a few percent), so hearing it many times does not get tiresome.
+pub fn varied(muted: bool) -> Vec<u8> {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    wav_with(muted, rng.gen_range(-1.5..1.5), rng.gen_range(0.8..1.0), rng.gen_range(0.9..1.12))
+}
+
+/// A mono 16-bit WAV file in memory. `semitones` shifts the pitch, `gain` the loudness (0 to 1)
+/// and `stretch` the length.
+pub fn wav_with(muted: bool, semitones: f32, gain: f32, stretch: f32) -> Vec<u8> {
+    let shift = 2f32.powf(semitones / 12.0);
     let notes: [(f32, f32); 2] = if muted { [(784.0, 0.075), (523.0, 0.11)] } else { [(523.0, 0.075), (784.0, 0.11)] };
+    let notes = notes.map(|(f, d)| (f * shift, d * stretch));
     let mut samples: Vec<i16> = Vec::new();
     for (freq, secs) in notes {
         let n = (RATE as f32 * secs) as usize;
@@ -15,7 +31,7 @@ pub fn wav(muted: bool) -> Vec<u8> {
             let attack = (t / 0.006).min(1.0);
             let fade = (1.0 - i as f32 / n as f32).powf(1.6);
             let tone = (2.0 * std::f32::consts::PI * freq * t).sin() + 0.25 * (4.0 * std::f32::consts::PI * freq * t).sin();
-            samples.push((tone * attack * fade * 0.3 * i16::MAX as f32) as i16);
+            samples.push((tone * attack * fade * 0.3 * gain * i16::MAX as f32) as i16);
         }
     }
     let data_len = (samples.len() * 2) as u32;
@@ -53,5 +69,10 @@ mod tests {
             assert!(w[44..].chunks(2).any(|c| c != [0, 0]));
         }
         assert_ne!(wav(true), wav(false));
+        // Variations are valid too, and not all the same.
+        let a = super::varied(true);
+        let b = super::varied(true);
+        assert_eq!(&a[..4], b"RIFF");
+        assert_ne!(a, b);
     }
 }

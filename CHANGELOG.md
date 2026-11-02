@@ -3,6 +3,28 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.10] - 2026-11-01
+
+### Receiver (Windows)
+- "Connect your phone" now lists your paired phones, the most used first, each with a Connect
+  button: the PC calls the phone, no need to start it on the phone first (phone needs "Ready for
+  the PC" on, see below).
+- Text is about 10% larger and aligned to the pixel grid, so it looks sharper.
+- The level meter moves smoothly (it has its own fast timer instead of following the connection).
+- The close button turns red only while the mouse is over it.
+- The tray menu opens toward the upper left, has a lighter shadow, takes no focus (so it does not
+  close the tray's hidden-icons panel) and closes when you click elsewhere.
+- The mute sound changes a little every time (pitch and level) so it does not get tiring.
+- Shortcuts accept mouse buttons too (side buttons, middle button).
+- The delay estimate no longer mistakes low-latency's short packets for jitter.
+
+### Phone (Android)
+- Low latency really lowers the delay: audio goes in single 10 ms packets (5 ms in stereo)
+  instead of two back-to-back packets per 20 ms.
+- New "Ready for the PC" switch (Settings): the phone waits quietly, without recording, and starts
+  the microphone when a paired PC asks. Open the app once after rebooting the phone.
+- Paired computers show a computer icon.
+
 ## [0.0.9] - 2026-11-01
 
 ### Receiver (Windows)

@@ -54,6 +54,17 @@ object Crypto {
         return out
     }
 
+    /**
+     * The signature a PC adds to a wake-up call (see docs/PROTOCOL.md): HMAC-SHA256, with a key
+     * made from the pairing key, over the phone's challenge, both ids and the port.
+     */
+    fun wakeMac(pairingKey: ByteArray, challenge: ByteArray, pcId: String, phoneId: String, port: Int): ByteArray {
+        val key = hkdf(pairingKey, ByteArray(0), "mm1 wake".toByteArray(), 32)
+        val data = challenge + pcId.toByteArray() + phoneId.toByteArray() +
+            byteArrayOf((port ushr 8).toByte(), port.toByte())
+        return hmac(key, data)
+    }
+
     class SessionKeys(val phoneToPc: ByteArray, val pcToPhone: ByteArray, val audio: ByteArray)
 
     fun sessionKeys(pairingKey: ByteArray, nPhone: ByteArray, nPc: ByteArray): SessionKeys {

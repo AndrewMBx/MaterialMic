@@ -11,6 +11,7 @@ use crate::theme::{self, Palette};
 use crate::ui::{Input, MenuCmd, Ui, WindowCmd, DEFAULT_SIZE, MENU_H, MENU_SHADOW, MENU_W, MIN_SIZE};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
@@ -29,14 +30,14 @@ use windows_sys::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, RegisterHotKey, ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey, TRACKMOUSEEVENT,
+    GetAsyncKeyState, GetKeyState, RegisterHotKey, ReleaseCapture, SetCapture, TrackMouseEvent, UnregisterHotKey, TRACKMOUSEEVENT,
 };
 use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateIcon, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
-    GetCursorPos, GetMessageW, IsIconic, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
+    CallNextHookEx, CreateIcon, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
+    GetCursorPos, GetMessageW, GetWindowRect, IsIconic, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, TranslateMessage, UpdateLayeredWindow, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, WNDCLASSEXW,
+    SetWindowsHookExW, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, MSLLHOOKSTRUCT, UpdateLayeredWindow, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, WNDCLASSEXW,
 };
 
 // Windows constants, written here so their types are never in doubt.
@@ -59,6 +60,8 @@ const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_RBUTTONUP: u32 = 0x0205;
+const WM_MBUTTONDOWN: u32 = 0x0207;
+const WM_XBUTTONDOWN: u32 = 0x020B;
 const WM_MOUSEWHEEL: u32 = 0x020A;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_DPICHANGED: u32 = 0x02E0;
@@ -70,6 +73,7 @@ const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 const WS_EX_LAYERED: u32 = 0x0008_0000;
 const CW_USEDEFAULT: i32 = i32::MIN;
 const SW_SHOW: i32 = 5;
@@ -106,9 +110,13 @@ const NIF_TIP: u32 = 4;
 const HWND_MESSAGE: isize = -3;
 const TIMER_POLL: usize = 1;
 const TIMER_ANIM: usize = 2;
+const TIMER_METER: usize = 3;
+const TIMER_MENU_WATCH: usize = 4;
 const TIMER_TRIM: usize = 10;
+const SW_SHOWNOACTIVATE: i32 = 4;
 const HOTKEY_ID: i32 = 1;
 const MOD_NOREPEAT: u32 = 0x4000;
+const WH_MOUSE_LL: i32 = 14;
 const SND_ASYNC: u32 = 0x0001;
 const SND_NODEFAULT: u32 = 0x0002;
 const SND_MEMORY: u32 = 0x0004;
@@ -340,13 +348,61 @@ fn trim_memory() {
 
 // ----- the tray window -----------------------------------------------------------------------
 
-/// Plays the small sound of muting (`muted`) or unmuting.
+/// Plays the small sound of muting (`muted`) or unmuting, a little different each time.
 fn play_chime(muted: bool) {
-    static SOUNDS: std::sync::OnceLock<[Vec<u8>; 2]> = std::sync::OnceLock::new();
-    let sounds = SOUNDS.get_or_init(|| [crate::chime::wav(false), crate::chime::wav(true)]);
-    unsafe {
-        PlaySoundW(sounds[muted as usize].as_ptr() as *const u16, null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    // PlaySound reads the sound from memory while it plays, so a few recent ones are kept alive.
+    static RING: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+    let sound = crate::chime::varied(muted);
+    let mut ring = RING.lock().unwrap();
+    ring.push(sound);
+    if ring.len() > 4 {
+        ring.remove(0);
     }
+    let data = ring.last().unwrap();
+    unsafe {
+        PlaySoundW(data.as_ptr() as *const u16, null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
+/// A mouse button as a shortcut key (the same numbers as Windows' virtual keys).
+fn is_mouse_key(vk: u32) -> bool {
+    (0x04..=0x06).contains(&vk)
+}
+
+static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
+static MOUSE_MODS: AtomicU32 = AtomicU32::new(0);
+static MOUSE_KEY: AtomicU32 = AtomicU32::new(0);
+static MOUSE_TARGET: AtomicIsize = AtomicIsize::new(0);
+static MOUSE_SWALLOW_UP: AtomicU32 = AtomicU32::new(0);
+
+/// Watches the mouse for the shortcut's button. Anything else passes through untouched.
+unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    const MBUTTONDOWN: usize = 0x0207;
+    const MBUTTONUP: usize = 0x0208;
+    const XBUTTONDOWN: usize = 0x020B;
+    const XBUTTONUP: usize = 0x020C;
+    if code == 0 {
+        let data = &*(lparam as *const MSLLHOOKSTRUCT);
+        let button = match wparam {
+            MBUTTONDOWN | MBUTTONUP => Some(0x04),
+            XBUTTONDOWN | XBUTTONUP => Some(if (data.mouseData >> 16) & 0xffff == 1 { 0x05 } else { 0x06 }),
+            _ => None,
+        };
+        if let Some(vk) = button {
+            let down = wparam == MBUTTONDOWN || wparam == XBUTTONDOWN;
+            if vk == MOUSE_KEY.load(Ordering::Relaxed) {
+                if down && modifiers_now() == MOUSE_MODS.load(Ordering::Relaxed) {
+                    MOUSE_SWALLOW_UP.store(vk, Ordering::Relaxed);
+                    PostMessageW(MOUSE_TARGET.load(Ordering::Relaxed) as HWND, WM_HOTKEY, HOTKEY_ID as usize, 0);
+                    return 1;
+                }
+                if !down && MOUSE_SWALLOW_UP.swap(0, Ordering::Relaxed) == vk {
+                    return 1;
+                }
+            }
+        }
+    }
+    CallNextHookEx(MOUSE_HOOK.load(Ordering::Relaxed) as _, code, wparam, lparam)
 }
 
 /// Registers the mute shortcut (or removes it while the window is waiting for a new one).
@@ -363,8 +419,22 @@ fn sync_hotkey(sh: &mut Shell) {
     }
     unsafe {
         UnregisterHotKey(sh.tray, HOTKEY_ID);
-        if let Some((mods, key)) = wanted {
-            RegisterHotKey(sh.tray, HOTKEY_ID, mods | MOD_NOREPEAT, key);
+        let hook = MOUSE_HOOK.swap(0, Ordering::Relaxed);
+        if hook != 0 {
+            UnhookWindowsHookEx(hook as _);
+        }
+        match wanted {
+            Some((mods, key)) if is_mouse_key(key) => {
+                MOUSE_MODS.store(mods, Ordering::Relaxed);
+                MOUSE_KEY.store(key, Ordering::Relaxed);
+                MOUSE_TARGET.store(sh.tray as isize, Ordering::Relaxed);
+                let h = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), GetModuleHandleW(null()), 0);
+                MOUSE_HOOK.store(h as isize, Ordering::Relaxed);
+            }
+            Some((mods, key)) => {
+                RegisterHotKey(sh.tray, HOTKEY_ID, mods | MOD_NOREPEAT, key);
+            }
+            None => {}
         }
     }
     sh.hotkey = wanted;
@@ -446,16 +516,27 @@ fn show_menu() {
         let scale = dpi_x.max(96) as f32 / 96.0;
         let px = |v: f32| (v * scale).round() as i32;
         let (card_w, card_h, edge) = (px(MENU_W), px(MENU_H), px(MENU_SHADOW));
+        // Opens up and to the left of the click (where the tray is, in the bottom right), or on
+        // whichever side of the click has room when the taskbar is somewhere else.
         let work = info.rcWork;
-        let x = (at.x - card_w / 2).clamp(work.left + 8, (work.right - card_w - 8).max(work.left + 8));
-        let mut y = at.y - card_h - 10;
-        if y < work.top + 8 {
-            y = at.y + 10;
-        }
-        let y = y.clamp(work.top + 8, (work.bottom - card_h - 8).max(work.top + 8));
+        let gap = px(8.0);
+        let x = if at.x < work.left {
+            at.x + gap // taskbar on the left
+        } else {
+            at.x - card_w + px(12.0)
+        };
+        let y = if at.y > work.bottom {
+            at.y - card_h - gap // taskbar below
+        } else if at.y < work.top {
+            at.y + gap // taskbar above
+        } else {
+            at.y - card_h
+        };
+        let x = x.clamp(work.left + gap, (work.right - card_w - gap).max(work.left + gap));
+        let y = y.clamp(work.top + gap, (work.bottom - card_h - gap).max(work.top + gap));
         let (w, h) = (card_w + 2 * edge, card_h + 2 * edge);
         let hwnd = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             wide("MaterialMic.Menu").as_ptr(),
             wide(strings.app).as_ptr(),
             WS_POPUP,
@@ -492,9 +573,32 @@ fn show_menu() {
             sh.menu = Some(menu);
             paint_menu(sh);
         });
-        ShowWindow(hwnd, SW_SHOW);
-        SetForegroundWindow(hwnd);
+        // Shown without taking focus, so the tray's own pop-up (if the click came from it) stays
+        // open. A timer closes the menu when the mouse is pressed anywhere else, or on Escape.
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetTimer(hwnd, TIMER_MENU_WATCH, 40, None);
     }
+}
+
+/// True while any mouse button or Escape is held (not a click inside the menu).
+fn menu_dismissed(hwnd: HWND, scale: f32) -> bool {
+    let _ = scale;
+    unsafe {
+        let pressed = |vk: i32| GetAsyncKeyState(vk) < 0;
+        if pressed(0x1B) {
+            return true;
+        }
+        if pressed(0x01) || pressed(0x02) || pressed(0x04) || pressed(0x05) || pressed(0x06) {
+            let mut at = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut at);
+            let mut r: RECT = std::mem::zeroed();
+            GetWindowRect(hwnd, &mut r);
+            // Inside the window's rectangle: the shadow's edge counts as outside.
+            let inset = (MENU_SHADOW * scale) as i32;
+            return !(at.x >= r.left + inset && at.x < r.right - inset && at.y >= r.top + inset && at.y < r.bottom - inset);
+        }
+    }
+    false
 }
 
 /// Draws the menu and hands the picture to Windows with per-pixel transparency.
@@ -618,8 +722,17 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             1
         }
         WM_TIMER => {
-            if wparam == TIMER_ANIM {
-                with_shell(paint_menu);
+            match wparam {
+                TIMER_ANIM => {
+                    with_shell(paint_menu);
+                }
+                TIMER_MENU_WATCH => {
+                    let scale = with_shell(|sh| sh.menu.as_ref().map(|w| w.scale)).flatten().unwrap_or(1.0);
+                    if menu_dismissed(hwnd, scale) {
+                        close_menu();
+                    }
+                }
+                _ => {}
             }
             0
         }
@@ -721,6 +834,7 @@ fn show_window() {
         };
         with_shell(|sh| sh.win = Some(win));
         SetTimer(hwnd, TIMER_POLL, 100, None);
+        SetTimer(hwnd, TIMER_METER, 16, None);
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
         InvalidateRect(hwnd, null(), 0);
@@ -1054,6 +1168,17 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             });
             0
         }
+        // While the window waits for a new shortcut, a middle or side mouse button can be it.
+        WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
+            let vk = if msg == WM_MBUTTONDOWN { 0x04 } else if (wparam >> 16) & 0xffff == 1 { 0x05 } else { 0x06 };
+            let capturing = with_shell(|sh| sh.win.as_ref().map(|w| w.ui.capturing())).flatten().unwrap_or(false);
+            if capturing {
+                let mods = modifiers_now();
+                with_shell(|sh| pump(sh, false, |i| i.key = Some((mods, vk))));
+            }
+            // Windows treats an unhandled X button as "back"; here it is ours either way.
+            if msg == WM_XBUTTONDOWN { 1 } else { 0 }
+        }
         WM_MOUSEWHEEL => {
             let delta = hi(wparam as isize) as f32 / 120.0;
             let mut at = POINT { x: lo(lparam), y: hi(lparam) };
@@ -1101,6 +1226,18 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             match wparam {
                 TIMER_POLL => {
                     with_shell(poll);
+                }
+                // The level meter moves faster than the rest of the window is refreshed.
+                TIMER_METER => {
+                    with_shell(|sh| {
+                        let levels = sh.app.levels();
+                        if levels != sh.snap.levels {
+                            sh.snap.levels = levels;
+                            if unsafe { IsIconic(hwnd) } == 0 {
+                                unsafe { InvalidateRect(hwnd, null(), 0) };
+                            }
+                        }
+                    });
                 }
                 TIMER_ANIM => {
                     InvalidateRect(hwnd, null(), 0);

@@ -78,6 +78,11 @@ pub enum Align {
 static REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.otf");
 static SEMI: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.otf");
 /// Height of a capital letter, as a fraction of the font size (Inter).
+/// Text is drawn this much larger than the size asked for: the screen's sizes were chosen for
+/// a font that looks bigger than Inter at the same number.
+const TEXT_SCALE: f32 = 1.1;
+/// Height of Inter's lowercase letters, as a fraction of its size.
+const X_HEIGHT: f32 = 0.546;
 const CAP_HEIGHT: f32 = 0.727;
 
 struct Glyph {
@@ -411,6 +416,7 @@ impl Canvas {
 
     /// Width of `s` in logical pixels.
     pub fn text_width(&self, s: &str, size: f32, w: Weight) -> f32 {
+        let size = size * TEXT_SCALE;
         let font = self.font(w);
         let scaled = font.as_scaled(PxScale::from(size * 4.0));
         let mut pen = 0.0;
@@ -470,6 +476,7 @@ impl Canvas {
             return;
         }
         let width = self.text_width(s, size, w);
+        let size = size * TEXT_SCALE;
         let left = match align {
             Align::Left => x,
             Align::Center => x - width / 2.0,
@@ -557,7 +564,11 @@ impl Canvas {
         let empty = Glyph { w: 0, h: 0, left: 0, top: 0, coverage: Vec::new() };
         // With LCD text the glyph is drawn three times as wide, one column per color stripe.
         let (sx, offset) = if lcd { (3.0, step as f32) } else { (1.0, step as f32 / 3.0) };
-        let glyph = id.with_scale_and_position(PxScale { x: px * sx, y: px }, ab_glyph::point(offset, 0.0));
+        // Light hinting: stretch the letters up or down a little so the lowercase height lands on
+        // whole pixels, which keeps the tops of letters crisp instead of half-gray.
+        let xh = X_HEIGHT * px;
+        let fit_y = if xh >= 3.0 { (xh.round() / xh).clamp(0.93, 1.07) } else { 1.0 };
+        let glyph = id.with_scale_and_position(PxScale { x: px * sx, y: px * fit_y }, ab_glyph::point(offset, 0.0));
         let Some(outline) = font.outline_glyph(glyph) else { return empty };
         let b = outline.px_bounds();
         let (bx, by) = (b.min.x.floor() as i32, b.min.y.floor() as i32);

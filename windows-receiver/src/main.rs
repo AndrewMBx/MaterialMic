@@ -97,7 +97,10 @@ fn main() -> Result<()> {
         let listener = TcpListener::bind("0.0.0.0:0")?;
         let tcp_port = listener.local_addr()?.port();
         // Keep the announcement alive for as long as the program runs.
-        std::mem::forget(advertise(&name, &store.pc_id(), tcp_port)?);
+        let daemon = advertise(&name, &store.pc_id(), tcp_port)?;
+        app.wake.set_control_port(tcp_port);
+        app.wake.watch(&daemon);
+        std::mem::forget(daemon);
         let server = server.clone();
         std::thread::spawn(move || {
             let _ = server.serve(listener);

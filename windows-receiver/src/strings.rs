@@ -58,6 +58,12 @@ pub struct Strings {
     pub shortcut_remove: &'static str,
     pub mute_sound: &'static str,
     pub autostart: &'static str,
+    pub connect_button: &'static str,
+    pub ready: &'static str,
+    pub calling: &'static str,
+    pub no_answer: &'static str,
+    pub all_phones: &'static str,
+    pub failed_hint: &'static str,
 }
 
 pub static PT: Strings = Strings {
@@ -122,6 +128,12 @@ pub static PT: Strings = Strings {
     shortcut_remove: "Remover",
     mute_sound: "Som ao silenciar",
     autostart: "Iniciar com o Windows",
+    connect_button: "Conectar",
+    ready: "Pronto para conectar",
+    calling: "Chamando…",
+    no_answer: "Não respondeu",
+    all_phones: "Todos os celulares",
+    failed_hint: "Abra o Material Mic no celular e ative \"Pronto para o PC\", ou toque em Iniciar.",
 };
 
 pub static EN: Strings = Strings {
@@ -186,6 +198,12 @@ pub static EN: Strings = Strings {
     shortcut_remove: "Remove",
     mute_sound: "Sound when muting",
     autostart: "Start with Windows",
+    connect_button: "Connect",
+    ready: "Ready to connect",
+    calling: "Calling…",
+    no_answer: "No answer",
+    all_phones: "All phones",
+    failed_hint: "Open Material Mic on the phone and turn on \"Ready for the PC\", or tap Start.",
 };
 
 /// The texts for a language tag such as "pt-BR" or "en-US".

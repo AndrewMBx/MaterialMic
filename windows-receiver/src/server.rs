@@ -202,6 +202,7 @@ impl Server {
         write_json(&mut conn, Some(&mut seal), &json!({"t":"ready","udp":port,"sid":sid}))?;
 
         let phone_name = hello["name"].as_str().unwrap_or("phone").to_string();
+        self.store.touch_phone(phone_id);
         self.ui.log(&format!("{phone_name} connected (audio: {codec:?})."));
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -332,6 +333,8 @@ fn receive_audio(input: AudioInput) {
     let mut last_arrival: Option<Instant> = None;
     let mut last_frames = FRAME;
     let mut jitter = 0f32;
+    // Audio carried by the current burst of packets so far.
+    let mut carried_ms = 20f32;
     let mut target = 40f32;
 
     let push = |samples: &[f32]| {
@@ -396,16 +399,26 @@ fn receive_audio(input: AudioInput) {
         };
         let Some(frames) = decoded else { continue };
 
-        if let Some(previous) = last_arrival {
-            let gap_ms = arrived.duration_since(previous).as_secs_f32() * 1000.0;
-            let expected_ms = last_frames as f32 / 48.0;
-            jitter += ((gap_ms - expected_ms).abs() - jitter) / 16.0;
-            let wanted = (frames as f32 / 48.0 + 4.0 * jitter).clamp(20.0, 150.0);
-            target = if wanted > target { wanted } else { target * 0.995 + wanted * 0.005 };
-            for sink in &sinks {
-                sink.set_target_ms(target.round() as usize);
+        // Packets that arrive together (a sender that sends two back to back) are one burst. The
+        // jitter is how far the time between bursts is from the audio the last burst carried.
+        let ms = frames as f32 / 48.0;
+        match last_arrival {
+            Some(previous) => {
+                let gap_ms = arrived.duration_since(previous).as_secs_f32() * 1000.0;
+                if gap_ms >= 3.0 {
+                    jitter += ((gap_ms - carried_ms).abs() - jitter) / 16.0;
+                    let wanted = (carried_ms + 4.0 * jitter).clamp(20.0, 150.0);
+                    target = if wanted > target { wanted } else { target * 0.995 + wanted * 0.005 };
+                    for sink in &sinks {
+                        sink.set_target_ms(target.round() as usize);
+                    }
+                    stats.jitter_ms10.store((jitter * 10.0) as u64, Ordering::Relaxed);
+                    carried_ms = ms;
+                } else {
+                    carried_ms += ms;
+                }
             }
-            stats.jitter_ms10.store((jitter * 10.0) as u64, Ordering::Relaxed);
+            None => carried_ms = ms,
         }
         last_arrival = Some(arrived);
         last_frames = frames;

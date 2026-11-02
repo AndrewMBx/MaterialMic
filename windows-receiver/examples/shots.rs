@@ -37,10 +37,13 @@ fn snapshot(connected: bool) -> Snapshot {
             error: false,
         },
         monitor: Monitor { enabled: false, device: String::new(), volume: 1.0, error: false },
-        phones: vec![("a".into(), "Galaxy S20 FE".into())],
+        phones: vec![("a".into(), "Galaxy S20 FE".into()), ("b".into(), "Redmi Note 12".into())],
+        nearby: vec!["a".into()],
+        trying: None,
+        failed: None,
         stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
         prefs: Prefs { hotkey: (3, 0x4D), mute_sound: true, autostart: false },
-        version: "0.0.9",
+        version: "0.0.10",
         pairing: None,
     }
 }
@@ -90,6 +93,9 @@ fn main() {
     shot(&dir, "phones-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (460.0, 26.0)));
     shot(&dir, "prefs-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (562.0, 26.0)));
     shot(&dir, "connected-gray-light", &snapshot(true), blue, false, 1.0, size, nothing);
+    let mut failing = snapshot(false);
+    failing.failed = Some("b".into());
+    shot(&dir, "waiting-failed-dark", &failing, blue, true, 1.0, size, nothing);
     menu(&dir, "menu-dark", &snapshot(true), blue, true);
     menu(&dir, "menu-light-waiting", &snapshot(false), blue, false);
     shot(&dir, "mic-popup-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (150.0, 326.0)));

@@ -13,6 +13,11 @@ pub struct Phone {
     pub name: String,
     /// Pairing key, hex.
     pub key: String,
+    /// How many times this phone connected, and when last (seconds since 1970).
+    #[serde(default)]
+    pub uses: u32,
+    #[serde(default)]
+    pub last_used: u64,
 }
 
 /// Things the person can change in the receiver's window.
@@ -114,8 +119,24 @@ impl Store {
         unhex(&phone.key).ok()?.try_into().ok()
     }
 
+    /// The paired phones, the one used most often first.
     pub fn phones(&self) -> Vec<Phone> {
-        self.data.lock().unwrap().phones.clone()
+        let mut phones = self.data.lock().unwrap().phones.clone();
+        phones.sort_by(|a, b| b.uses.cmp(&a.uses).then(b.last_used.cmp(&a.last_used)));
+        phones
+    }
+
+    /// Counts a connection of this phone.
+    pub fn touch_phone(&self, id: &str) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        {
+            let mut data = self.data.lock().unwrap();
+            if let Some(phone) = data.phones.iter_mut().find(|p| p.id == id) {
+                phone.uses = phone.uses.saturating_add(1);
+                phone.last_used = now;
+            }
+        }
+        let _ = self.save();
     }
 
     pub fn remove_phone(&self, id: &str) -> Result<()> {
@@ -141,7 +162,7 @@ impl Store {
         {
             let mut data = self.data.lock().unwrap();
             data.phones.retain(|p| p.id != id);
-            data.phones.push(Phone { id: id.into(), name: name.into(), key: hex(key) });
+            data.phones.push(Phone { id: id.into(), name: name.into(), key: hex(key), uses: 0, last_used: 0 });
         }
         self.save()
     }

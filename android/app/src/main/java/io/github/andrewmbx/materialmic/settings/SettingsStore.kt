@@ -19,6 +19,7 @@ class SettingsStore(context: Context) {
         autoGain = prefs.getBoolean(KEY_GAIN, false),
         stereo = prefs.getBoolean(KEY_STEREO, false),
         lowLatency = prefs.getBoolean(KEY_LOW_LATENCY, false),
+        ready = prefs.getBoolean(KEY_READY, false),
     )
 
     fun save(settings: MicSettings) {
@@ -32,6 +33,7 @@ class SettingsStore(context: Context) {
         editor.putBoolean(KEY_GAIN, settings.autoGain)
         editor.putBoolean(KEY_STEREO, settings.stereo)
         editor.putBoolean(KEY_LOW_LATENCY, settings.lowLatency)
+        editor.putBoolean(KEY_READY, settings.ready)
         editor.apply()
     }
 
@@ -55,5 +57,6 @@ class SettingsStore(context: Context) {
         const val KEY_VOLUME = "volume"
         const val KEY_STEREO = "stereo"
         const val KEY_LOW_LATENCY = "low_latency"
+        const val KEY_READY = "ready"
     }
 }

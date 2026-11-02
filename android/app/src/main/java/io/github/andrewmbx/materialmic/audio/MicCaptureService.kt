@@ -23,7 +23,11 @@ import io.github.andrewmbx.materialmic.MainActivity
 import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.net.LinkClient
 import io.github.andrewmbx.materialmic.net.LinkFormat
+import io.github.andrewmbx.materialmic.net.LinkPhase
+import io.github.andrewmbx.materialmic.net.LinkStatus
+import io.github.andrewmbx.materialmic.net.PairedPc
 import io.github.andrewmbx.materialmic.net.PairingStore
+import io.github.andrewmbx.materialmic.net.WakeListener
 import io.github.andrewmbx.materialmic.settings.SettingsHub
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,16 +40,19 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Foreground service that keeps capturing from the microphone while the app is in the
- * background. For now it only measures the level; sending audio to the PC comes later.
+ * Foreground service that captures the microphone and sends it to the paired PC, also while
+ * the app is in the background. Starting it again while it runs restarts the capture with the
+ * latest saved settings.
  *
- * Starting it again while it runs restarts the capture with the latest saved settings.
+ * With "ready" turned on it also waits quietly (no recording) for a paired PC to ask for a
+ * connection, and goes back to waiting when the capture ends.
  */
 class MicCaptureService : Service() {
 
@@ -64,37 +71,144 @@ class MicCaptureService : Service() {
     @Volatile
     private var link: LinkClient? = null
     private var stateJob: Job? = null
+    private var wakeListener: WakeListener? = null
+
+    /** True while the service is up only to wait for the PC (no recording). */
+    @Volatile
+    private var standby = false
+
+    /** The current connection was asked for by the PC, so it ends when the PC says goodbye. */
+    @Volatile
+    private var wakeStarted = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopCapture()
-            stopLink()
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_QUIT -> {
+                SettingsHub.update { it.copy(ready = false) }
+                shutDown()
+                return START_NOT_STICKY
+            }
+            ACTION_STOP -> {
+                stopCapture()
+                stopLink()
+                if (SettingsHub.settings.value.ready) goStandby() else shutDown()
+                return START_NOT_STICKY
+            }
+            ACTION_STANDBY -> {
+                if (!SettingsHub.settings.value.ready) {
+                    // Started as a foreground service, so it must show a notification before it ends.
+                    if (!CaptureStatus.state.value.running) {
+                        try {
+                            startInForeground(capturing = false)
+                        } catch (e: Exception) {
+                            // Nothing to keep.
+                        }
+                        shutDown()
+                    }
+                    return START_NOT_STICKY
+                }
+                if (CaptureStatus.state.value.running) {
+                    updateWakeListener()
+                    return START_NOT_STICKY
+                }
+                goStandby()
+                return START_NOT_STICKY
+            }
         }
+        wakeStarted = false
+        return beginCapture()
+    }
+
+    /** Starts (or restarts) the capture and the link to the selected PC. */
+    private fun beginCapture(hint: InetSocketAddress? = null): Int {
+        standby = false
         try {
-            startInForeground()
+            startInForeground(capturing = true)
         } catch (e: Exception) {
             CaptureStatus.update { it.copy(running = false, errorRes = R.string.error_capture) }
-            stopSelf()
+            shutDown()
             return START_NOT_STICKY
         }
-        ensureLink()
+        ensureLink(hint)
         startCapture()
+        updateWakeListener()
         return START_NOT_STICKY
     }
 
+    /** Waits for the PC without recording. Returns false if it could not start. */
+    private fun goStandby(): Boolean {
+        standby = true
+        wakeStarted = false
+        try {
+            startInForeground(capturing = false)
+        } catch (e: Exception) {
+            shutDown()
+            return false
+        }
+        CaptureStatus.update { it.copy(running = false, levelL = 0f, levelR = 0f) }
+        updateWakeListener()
+        return true
+    }
+
+    private fun shutDown() {
+        stopCapture()
+        stopLink()
+        wakeListener?.stop()
+        wakeListener = null
+        standby = false
+        CaptureStatus.update { it.copy(running = false, levelL = 0f, levelR = 0f) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    /** Keeps the "ready" listener in line with the setting. */
+    private fun updateWakeListener() {
+        if (SettingsHub.settings.value.ready) {
+            if (wakeListener == null) {
+                wakeListener = WakeListener(this, PairingStore(this)) { pc, address ->
+                    mainHandler.post { onWake(pc, address) }
+                }
+            }
+            try {
+                wakeListener?.start()
+            } catch (e: Exception) {
+                // No network right now; the next start tries again.
+            }
+        } else {
+            wakeListener?.stop()
+            wakeListener = null
+        }
+    }
+
+    /** A paired PC asked for a connection. */
+    private fun onWake(pc: PairedPc, address: InetSocketAddress) {
+        if (link?.pcId == pc.id && LinkStatus.state.value.phase == LinkPhase.CONNECTED) return
+        PairingStore(this).select(pc.id)
+        wakeStarted = true
+        try {
+            startInForeground(capturing = true)
+        } catch (e: Exception) {
+            // Android refused to start recording from the background.
+            return
+        }
+        standby = false
+        stopLink()
+        ensureLink(address)
+        startCapture()
+    }
+
     override fun onDestroy() {
+        wakeListener?.stop()
         stopCapture()
         stopLink()
         scope.cancel()
         super.onDestroy()
     }
 
-    private fun startInForeground() {
+    private fun startInForeground(capturing: Boolean) {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
@@ -115,11 +229,21 @@ class MicCaptureService : Service() {
             Intent(this, MicCaptureService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val quit = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, MicCaptureService::class.java).setAction(ACTION_QUIT),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle(getString(R.string.notification_title))
+            .setContentTitle(getString(if (capturing) R.string.notification_title else R.string.notification_ready))
             .setContentIntent(openApp)
-            .addAction(0, getString(R.string.action_stop), stop)
+            .addAction(
+                0,
+                getString(if (capturing) R.string.action_stop else R.string.action_turn_off),
+                if (capturing) stop else quit,
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -138,7 +262,7 @@ class MicCaptureService : Service() {
     }
 
     /** Connects to the paired PC (if any) and keeps its copy of the settings up to date. */
-    private fun ensureLink() {
+    private fun ensureLink(hint: InetSocketAddress? = null) {
         val store = PairingStore(this)
         val pc = store.selected()
         if (pc == null) {
@@ -148,7 +272,16 @@ class MicCaptureService : Service() {
         val format = desiredFormat()
         if (link?.pcId == pc.id && link?.format == format) return
         stopLink()
-        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet)
+        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet, hint) {
+            // The PC closed on purpose. If it had called us, go back to waiting for its next call.
+            if (wakeStarted && SettingsHub.settings.value.ready) {
+                mainHandler.post {
+                    stopCapture()
+                    stopLink()
+                    goStandby()
+                }
+            }
+        }
         link = client
         client.start()
         stateJob = scope.launch {
@@ -171,6 +304,7 @@ class MicCaptureService : Service() {
 
     /** Sets up the link and the capture again, e.g. after stereo or raw audio changed. */
     private fun restartAll() {
+        if (standby) return
         ensureLink()
         startCapture()
     }
@@ -308,7 +442,9 @@ class MicCaptureService : Service() {
                 }
             }
 
-            val buffer = ShortArray(FRAME_SAMPLES * channels)
+            // Low latency sends 480 samples at a time (10 ms mono, 5 ms stereo); otherwise 20 ms.
+            val buffer = ShortArray(if (settings.lowLatency) RAW_FRAME_SAMPLES else FRAME_SAMPLES * channels)
+            val levelEvery = (LEVEL_EVERY_MS * SAMPLE_RATE / 1000 * channels / buffer.size).coerceAtLeast(1)
             val meter = LevelMeter(channels)
             var frames = 0
             while (!stop.get()) {
@@ -317,7 +453,7 @@ class MicCaptureService : Service() {
                 frames++
                 applyLiveControls(buffer, read)
                 link?.sendFrame(buffer, read)
-                if (read > 0 && frames % LEVEL_EVERY_FRAMES == 0 && id == generation) {
+                if (read > 0 && frames % levelEvery == 0 && id == generation) {
                     meter.update(buffer, read)
                     CaptureStatus.update {
                         it.copy(
@@ -356,7 +492,11 @@ class MicCaptureService : Service() {
                 // The loop ended by itself (an error), so shut the service down,
                 // unless it only needs to restart in mono.
                 if (!stop.get() && !(wantStereo && stereoRefused)) {
-                    mainHandler.post { stopSelf() }
+                    mainHandler.post {
+                        if (id != generation) return@post
+                        stopLink()
+                        if (SettingsHub.settings.value.ready) goStandby() else shutDown()
+                    }
                 }
             }
         }
@@ -449,6 +589,8 @@ class MicCaptureService : Service() {
 
     companion object {
         private const val ACTION_START = "io.github.andrewmbx.materialmic.action.START"
+        private const val ACTION_STANDBY = "io.github.andrewmbx.materialmic.action.STANDBY"
+        private const val ACTION_QUIT = "io.github.andrewmbx.materialmic.action.QUIT"
         private const val ACTION_STOP = "io.github.andrewmbx.materialmic.action.STOP"
         private const val CHANNEL_ID = "capture"
         private const val NOTIFICATION_ID = 1
@@ -461,14 +603,23 @@ class MicCaptureService : Service() {
         private const val FRAME_SAMPLES = SAMPLE_RATE / 50
         private const val BUFFER_FRAMES = 4
 
-        /** Update the level meter every 4 frames (80 ms) to keep the UI cheap. */
-        private const val LEVEL_EVERY_FRAMES = 4
+        /** Samples in one low-latency packet, all channels. */
+        private const val RAW_FRAME_SAMPLES = 480
+
+        /** Update the level meter about every 80 ms to keep the UI cheap. */
+        private const val LEVEL_EVERY_MS = 80
         private const val STOP_JOIN_MS = 500L
         private const val STATE_PUSH_GAP_MS = 150L
 
         /** Starts the capture, or restarts it with the latest settings if it is running. */
         fun start(context: Context) {
             val intent = Intent(context, MicCaptureService::class.java).setAction(ACTION_START)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Starts waiting for the PC (when "ready" is on), or stops waiting (when it is off). */
+        fun standby(context: Context) {
+            val intent = Intent(context, MicCaptureService::class.java).setAction(ACTION_STANDBY)
             ContextCompat.startForegroundService(context, intent)
         }
 

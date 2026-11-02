@@ -17,6 +17,7 @@ pub mod strings;
 pub mod theme;
 pub mod ui;
 pub mod util;
+pub mod wake;
 #[cfg(windows)]
 pub mod winshell;
 pub mod wire;

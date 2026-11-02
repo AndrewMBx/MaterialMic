@@ -237,6 +237,7 @@ internal fun PcScreen(
                     selected = pc.id == selectedId,
                     title = pc.name,
                     subtitle = if (pc.id in onlineIds) stringResource(R.string.pc_online) else null,
+                    icon = R.drawable.ic_computer,
                     onClick = { onSelect(pc.id) },
                 )
             }
@@ -481,6 +482,12 @@ internal fun SettingsTab(
             title = stringResource(R.string.low_latency_title),
             subtitle = stringResource(R.string.low_latency_desc),
             onCheckedChange = { value -> onChange { it.copy(lowLatency = value) } },
+        )
+        SwitchRow(
+            checked = settings.ready,
+            title = stringResource(R.string.ready_title),
+            subtitle = stringResource(R.string.ready_desc),
+            onCheckedChange = { value -> onChange { it.copy(ready = value) } },
         )
     }
 

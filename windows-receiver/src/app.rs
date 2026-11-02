@@ -2,6 +2,7 @@
 
 use crate::output::{list_outputs, AudioOut};
 use crate::server::{Server, Ui};
+use crate::wake::{Wake, WakeState};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -118,8 +119,13 @@ pub struct Snapshot {
     pub pairing: Option<(String, String)>,
     pub output: Output,
     pub monitor: Monitor,
-    /// Paired phones: (id, name).
+    /// Paired phones: (id, name), the most used first.
     pub phones: Vec<(String, String)>,
+    /// Ids of the paired phones that are ready to be called from the PC.
+    pub nearby: Vec<String>,
+    /// The phone being asked to connect, and one that did not answer.
+    pub trying: Option<String>,
+    pub failed: Option<String>,
     pub stats: StatsView,
     pub prefs: Prefs,
     pub version: &'static str,
@@ -192,6 +198,8 @@ pub enum Action {
     Forget(String),
     Pair(bool),
     GetVbCable,
+    /// Ask this paired phone (id) to connect, without touching it.
+    Connect(String),
     /// New mute shortcut: (modifiers, key); key 0 removes it.
     Hotkey(u32, u32),
     MuteSound(bool),
@@ -203,6 +211,7 @@ pub struct App {
     pub audio: AudioOut,
     pub ui: Arc<PairingUi>,
     pub demo: Option<Demo>,
+    pub wake: Arc<Wake>,
     devices: Mutex<Option<(Instant, Vec<String>)>>,
 }
 
@@ -210,7 +219,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 impl App {
     pub fn new(server: Arc<Server>, audio: AudioOut, ui: Arc<PairingUi>, demo: Option<Demo>) -> Self {
-        Self { server, audio, ui, demo, devices: Mutex::new(None) }
+        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Mutex::new(None) }
     }
 
     /// Applies the saved output settings (at start).
@@ -260,14 +269,22 @@ impl App {
         }
     }
 
-    pub fn snapshot(&self) -> Snapshot {
-        let (connected, phone_name, phone) = self.phone_json();
-        let received = self.server.playback.levels();
-        let level = match phone.get("level").and_then(Value::as_array) {
-            Some(l) if l.len() == 2 => (l[0].as_f64().unwrap_or(0.0) as f32, l[1].as_f64().unwrap_or(0.0) as f32),
-            _ => received,
+    /// Just the input levels (0 to 64), cheap enough to ask many times a second.
+    pub fn levels(&self) -> [u8; 2] {
+        let level = match &self.demo {
+            Some(d) if d.connected.load(Ordering::Relaxed) => {
+                let l = d.levels();
+                (l[0] as f32, l[1] as f32)
+            }
+            Some(_) => (0.0, 0.0),
+            None => self.server.playback.levels(),
         };
         let q = |v: f32| (v.clamp(0.0, 1.0) * 64.0).round() as u8;
+        [q(level.0), q(level.1)]
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let (connected, phone_name, phone) = self.phone_json();
         let settings = self.server.store.settings();
         let status = self.audio.status();
         let stats = &self.server.stats;
@@ -298,7 +315,7 @@ impl App {
             pc_name: self.server.name.clone(),
             phone_name,
             phone: phone_state,
-            levels: [q(level.0), q(level.1)],
+            levels: self.levels(),
             pairing: self.ui.current(),
             output: Output {
                 devices: self.devices(),
@@ -313,6 +330,15 @@ impl App {
                 error: status.monitor_error.is_some(),
             },
             phones: self.server.store.phones().iter().map(|p| (p.id.clone(), p.name.clone())).collect(),
+            nearby: if self.demo.is_some() { self.server.store.phones().iter().map(|p| p.id.clone()).collect() } else { self.wake.nearby() },
+            trying: match self.wake.state() {
+                WakeState::Trying(id) => Some(id),
+                _ => None,
+            },
+            failed: match self.wake.state() {
+                WakeState::Failed(id) => Some(id),
+                _ => None,
+            },
             stats: StatsView {
                 delay_ms: self.server.playback.target_ms(),
                 lost: stats.lost.load(Ordering::Relaxed),
@@ -348,6 +374,11 @@ impl App {
                 self.ui.answer(same);
             }
             Action::GetVbCable => crate::open_link("https://vb-audio.com/Cable/"),
+            Action::Connect(id) => {
+                if let Some(key) = self.server.store.key_for(&id) {
+                    self.wake.connect(id, key, self.server.store.pc_id());
+                }
+            }
             Action::Hotkey(mods, key) => {
                 let _ = self.server.store.update_settings(|s| s.mute_hotkey = (mods, key));
             }

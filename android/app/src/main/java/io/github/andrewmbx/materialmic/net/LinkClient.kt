@@ -41,12 +41,16 @@ class LinkClient(
     private val buildState: () -> JSONObject,
     /** Called when the PC asks to change settings (`set` message). */
     private val onSet: (JSONObject) -> Unit,
+    /** Where the PC is, if it just told us (a wake-up call); skips the search. */
+    hint: InetSocketAddress? = null,
+    /** The PC said goodbye on purpose. */
+    private val onBye: () -> Unit = {},
 ) {
     val pcId: String get() = pc.id
 
     @Volatile private var stopped = false
     @Volatile private var connection: Connection? = null
-    @Volatile private var lastAddress: InetSocketAddress? = null
+    @Volatile private var lastAddress: InetSocketAddress? = hint
     private var thread: Thread? = null
 
     fun start() {
@@ -66,7 +70,7 @@ class LinkClient(
         connection?.send(buildState().put("t", "state"))
     }
 
-    /** Called from the capture thread with one 20 ms frame. */
+    /** Called from the capture thread with one frame (20 ms, or 10 ms in low latency). */
     fun sendFrame(pcm: ShortArray, count: Int) {
         connection?.sendAudio(pcm, count)
     }
@@ -136,7 +140,7 @@ class LinkClient(
             Wire.write(
                 output,
                 JSONObject().put("t", "stream").put("codec", if (encoder != null) "opus" else "pcm16")
-                    .put("channels", format.channels).put("rate", 48_000).put("frame_ms", 20),
+                    .put("channels", format.channels).put("rate", 48_000).put("frame_ms", if (format.raw) 10 / format.channels else 20),
                 seal,
             )
             val ready = Wire.read(input, open)
@@ -155,6 +159,7 @@ class LinkClient(
             } finally {
                 connection = null
                 conn.close()
+                if (conn.byeReceived && !stopped) onBye()
                 if (wifiLock?.isHeld == true) wifiLock.release()
             }
         }
@@ -173,8 +178,11 @@ class LinkClient(
         private val writeLock = Any()
         private val audioLock = Any()
         private var counter = 0L
-        private val frameSamples = 960 * format.channels
+        // Raw audio is sent as it is captured, one short packet at a time (480 samples: 10 ms mono,
+        // 5 ms stereo); Opus needs 20 ms.
+        private val frameSamples = if (format.raw) RAW_PACKET_SAMPLES else 960 * format.channels
         @Volatile private var closed = false
+        @Volatile var byeReceived = false
         @Volatile private var lastHeard = System.currentTimeMillis()
 
         fun send(message: JSONObject) {
@@ -193,17 +201,15 @@ class LinkClient(
                     val packets = if (encoder != null) {
                         encoder.encode(pcm, count)
                     } else {
-                        // Raw audio goes in short packets (480 samples, under 1 KiB) so each
-                        // one fits in a single network packet.
-                        (0 until count step RAW_PACKET_SAMPLES).map { start ->
-                            val end = minOf(start + RAW_PACKET_SAMPLES, count)
-                            ByteArray((end - start) * 2).also { bytes ->
-                                for (i in start until end) {
-                                    bytes[2 * (i - start)] = pcm[i].toByte()
-                                    bytes[2 * (i - start) + 1] = (pcm[i].toInt() shr 8).toByte()
+                        // Raw audio: one frame is one packet.
+                        listOf(
+                            ByteArray(count * 2).also { bytes ->
+                                for (i in 0 until count) {
+                                    bytes[2 * i] = pcm[i].toByte()
+                                    bytes[2 * i + 1] = (pcm[i].toInt() shr 8).toByte()
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
                     for (payload in packets) {
                         val c = counter++
@@ -225,7 +231,10 @@ class LinkClient(
                         lastHeard = System.currentTimeMillis()
                         when (message.optString("t")) {
                             "set" -> onSet(message)
-                            "bye" -> break
+                            "bye" -> {
+                                byeReceived = true
+                                break
+                            }
                         }
                     }
                 } catch (e: Exception) {
@@ -271,6 +280,7 @@ class LinkClient(
         const val CONNECT_MS = 4_000
         const val PING_MS = 3_000L
         const val DEAD_MS = 10_000L
+        /** Samples (all channels) in one raw packet; under 1 KiB so it fits one network packet. */
         const val RAW_PACKET_SAMPLES = 480
     }
 }

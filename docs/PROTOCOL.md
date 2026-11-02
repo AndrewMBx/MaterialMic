@@ -95,6 +95,25 @@ one network packet: 10 ms mono, 5 ms stereo. Each datagram has its own counter v
 samples are interleaved left, right. The PC drops packets that fail authentication, are older than the
 frame it is playing, or repeat a counter. A missing counter makes the PC conceal one frame.
 
+## Waking the phone from the PC (optional)
+
+A phone that has "Ready for the PC" turned on announces `_materialmic-phone._tcp.local.` with
+mDNS: instance name = the phone id, port = a TCP port that only answers wake-up calls, TXT
+`v=1`, `id`, `name`. A paired PC can ask it to connect, without anyone touching the phone:
+
+1. PC connects to that port. The phone sends (plaintext JSON, same framing as the control
+   channel) `{"t":"challenge","n":<16 random bytes, base64>}`.
+2. PC answers `{"t":"wake","pc":<pc id>,"port":<its control port>,"mac":<base64>}` where
+   `mac = HMAC-SHA256(wake key, challenge || pc id || phone id || port as 2 bytes big-endian)` and
+   `wake key = HKDF-SHA256(pairing key, salt = empty, info = "mm1 wake", 32 bytes)`.
+3. If the PC is paired and the mac is right, the phone answers `{"t":"ok"}`, starts capturing and
+   opens the normal control connection to the address the call came from, at `port`. Otherwise it
+   answers `{"t":"error","code":"denied"}`.
+
+The challenge makes every call single-use, so a recorded call cannot be replayed. The call
+carries no audio and no secret. When the PC later says `bye`, a phone that was woken this way goes
+back to waiting.
+
 ## Open points
 
 - QR code pairing as a shortcut: the PC's public key fingerprint in the QR would replace the

@@ -26,7 +26,7 @@ const CARD_RADIUS: f32 = 28.0;
 /// The tray menu: size of the card and of the soft shadow around it (logical pixels).
 pub const MENU_W: f32 = 284.0;
 pub const MENU_H: f32 = 372.0;
-pub const MENU_SHADOW: f32 = 14.0;
+pub const MENU_SHADOW: f32 = 12.0;
 /// A changed setting keeps its new value this long, until the phone has confirmed it.
 const HOLD_MS: u64 = 1500;
 
@@ -137,6 +137,9 @@ pub fn hotkey_label(mods: u32, vk: u32) -> String {
     parts.push(match vk {
         0x30..=0x39 | 0x41..=0x5A => char::from_u32(vk).unwrap_or('?').to_string(),
         0x70..=0x87 => format!("F{}", vk - 0x6F),
+        0x04 => "Mouse middle".into(),
+        0x05 => "Mouse 4".into(),
+        0x06 => "Mouse 5".into(),
         0x20 => "Space".into(),
         0x13 => "Pause".into(),
         0xAD => "Mute".into(),
@@ -511,13 +514,27 @@ impl Frame<'_> {
         result
     }
 
-    fn meter(&mut self, r: Rect, level: u8, enabled: bool) {
+    /// Moves `key`'s value toward `target`: quickly up, slowly down, like a real level meter.
+    fn smooth_level(&mut self, key: &str, target: f32) -> f32 {
+        let wid = id(key);
+        let v = self.ui.anim.get(&wid).copied().unwrap_or(target);
+        let rate = if target > v { 60.0 } else { 9.0 };
+        let next = if (target - v).abs() < 0.2 { target } else { v + (target - v) * (self.input.dt * rate).clamp(0.0, 1.0) };
+        if next != target {
+            self.out.animating = true;
+        }
+        self.ui.anim.insert(wid, next);
+        next
+    }
+
+    fn meter(&mut self, key: &str, r: Rect, level: u8, enabled: bool) {
+        let level = self.smooth_level(key, level as f32);
         let a = self.dim(enabled);
         let p = self.pal;
         self.cv.fill_rrect(r, r.h / 2.0, with_alpha(p.secondary_container, a));
         // A square root makes quiet voices visible.
-        let frac = (level as f32 / 64.0).sqrt();
-        let w = (r.w * frac).max(if level > 0 { r.h } else { 0.0 });
+        let frac = (level / 64.0).sqrt();
+        let w = (r.w * frac).max(if level > 0.5 { r.h } else { 0.0 });
         if w > 0.5 {
             self.cv.fill_rrect(Rect::new(r.x, r.y, w.min(r.w), r.h), r.h / 2.0, with_alpha(p.primary, a));
         }
@@ -649,7 +666,7 @@ impl Frame<'_> {
             let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
             let size = WIN_BTN / 2.0 * (1.0 + 0.12 * t - 0.14 * press);
             let (bg, fg) = if cmd == WindowCmd::Close {
-                (lerp(p.error_container, p.error, t), lerp(p.on_error_container, on_error, t))
+                (lerp(p.card_high, p.error, t), lerp(p.on_surface_variant, on_error, t))
             } else {
                 (lerp(p.card_high, p.primary_container, t), lerp(p.on_surface_variant, p.on_primary_container, t))
             };
@@ -683,25 +700,72 @@ impl Frame<'_> {
 
     fn empty_card(&mut self, r: Rect) {
         let p = self.pal;
+        if !self.snap.phones.is_empty() {
+            self.paired_card(r);
+            return;
+        }
         self.cv.icon_phone(r.cx(), r.y + 52.0, 64.0, p.primary);
         self.text(self.s.connect_title, r.cx(), r.y + 104.0, 17.0, Weight::Semi, p.on_surface, Align::Center);
         let width = r.w - 56.0;
         let mut y = r.y + 134.0;
-        if self.snap.phones.is_empty() {
-            for (i, step) in self.s.steps_first.iter().enumerate() {
-                let lines = self.cv.wrap(step, width - 34.0, 13.0, Weight::Regular);
-                let badge = Rect::new(r.x + 28.0, y - 9.0, 22.0, 22.0);
-                self.cv.fill_circle(badge.cx(), badge.cy(), 11.0, p.primary_container);
-                self.text(&(i + 1).to_string(), badge.cx(), badge.cy(), 12.0, Weight::Semi, p.on_primary_container, Align::Center);
-                for (k, line) in lines.iter().enumerate() {
-                    self.text(line, r.x + 62.0, y + k as f32 * 17.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);
-                }
-                y += lines.len() as f32 * 17.0 + 9.0;
+        for (i, step) in self.s.steps_first.iter().enumerate() {
+            let lines = self.cv.wrap(step, width - 34.0, 13.0, Weight::Regular);
+            let badge = Rect::new(r.x + 28.0, y - 9.0, 22.0, 22.0);
+            self.cv.fill_circle(badge.cx(), badge.cy(), 11.0, p.primary_container);
+            self.text(&(i + 1).to_string(), badge.cx(), badge.cy(), 12.0, Weight::Semi, p.on_primary_container, Align::Center);
+            for (k, line) in lines.iter().enumerate() {
+                self.text(line, r.x + 62.0, y + k as f32 * 17.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);
             }
-        } else {
-            for (k, line) in self.cv.wrap(self.s.steps_again, width, 13.5, Weight::Regular).iter().enumerate() {
-                self.text(line, r.cx(), y + k as f32 * 18.0, 13.5, Weight::Regular, p.on_surface_variant, Align::Center);
+            y += lines.len() as f32 * 17.0 + 9.0;
+        }
+    }
+
+    /// Nobody is connected, but phones are paired: they are listed (most used first) and can be
+    /// called from here when they are ready.
+    fn paired_card(&mut self, r: Rect) {
+        let p = self.pal;
+        self.text(self.s.connect_title, r.x + 28.0, r.y + 34.0, 17.0, Weight::Semi, p.on_surface, Align::Left);
+        let phones = self.snap.phones.clone();
+        let mut y = r.y + 62.0;
+        for (i, (pid, name)) in phones.iter().take(3).enumerate() {
+            let row = Rect::new(r.x + 12.0, y, r.w - 24.0, 56.0);
+            let trying = self.snap.trying.as_deref() == Some(pid.as_str());
+            let failed = self.snap.failed.as_deref() == Some(pid.as_str());
+            let nearby = self.snap.nearby.contains(pid);
+            self.cv.fill_rrect(row, 20.0, p.card_high);
+            let avatar = Rect::new(row.x + 8.0, row.y + 8.0, 40.0, 40.0);
+            self.cv.fill_rrect(avatar, 20.0, if nearby { p.primary } else { p.secondary_container });
+            self.cv.icon_phone_small(avatar.cx(), avatar.cy(), 26.0, if nearby { p.on_primary } else { p.on_secondary_container });
+            let shown = self.cv.fit(name, row.w - 8.0 - 40.0 - 12.0 - 100.0 - 12.0, 14.0, Weight::Semi);
+            self.text(&shown, row.x + 60.0, row.cy() - 9.0, 14.0, Weight::Semi, p.on_surface, Align::Left);
+            let (sub, color) = if trying {
+                (self.s.calling, p.primary)
+            } else if failed {
+                (self.s.no_answer, p.error)
+            } else if nearby {
+                (self.s.ready, p.primary)
+            } else {
+                (self.s.paired, p.on_surface_variant)
+            };
+            self.text(sub, row.x + 60.0, row.cy() + 10.0, 12.0, Weight::Regular, color, Align::Left);
+            let button = Rect::new(row.right() - 8.0 - 92.0, row.cy() - 18.0, 92.0, 36.0);
+            if self.button(&format!("connect{i}"), button, self.s.connect_button, nearby && !trying) && !trying {
+                self.out.actions.push(Action::Connect(pid.clone()));
             }
+            y += 62.0;
+        }
+        if phones.len() > 3 {
+            let all = Rect::new(r.x + 28.0, y - 2.0, 150.0, 32.0);
+            if self.text_button("all-phones", all, self.s.all_phones) {
+                self.ui.phones_open = true;
+            }
+            y += 34.0;
+        }
+        let failed = self.snap.failed.is_some();
+        let text = if failed { self.s.failed_hint } else { self.s.steps_again };
+        let color = if failed { p.error } else { p.on_surface_variant };
+        for (k, line) in self.cv.wrap(text, r.w - 56.0, 12.5, Weight::Regular).iter().enumerate() {
+            self.text(line, r.x + 28.0, y + 12.0 + k as f32 * 16.0, 12.5, Weight::Regular, color, Align::Left);
         }
     }
 
@@ -747,11 +811,12 @@ impl Frame<'_> {
             for (i, label) in ["L", "R"].iter().enumerate() {
                 let y = my + i as f32 * 14.0;
                 self.text(label, x, y + 4.0, 10.5, Weight::Semi, p.on_surface_variant, Align::Left);
-                self.meter(Rect::new(x + 16.0, y, inner - 16.0, 8.0), self.snap.levels[i], true);
+                let key = if i == 0 { "meter-l" } else { "meter-r" };
+                self.meter(key, Rect::new(x + 16.0, y, inner - 16.0, 8.0), self.snap.levels[i], true);
             }
         } else {
             let level = self.snap.levels[0].max(self.snap.levels[1]);
-            self.meter(Rect::new(x, my, inner, 8.0), level, true);
+            self.meter("meter", Rect::new(x, my, inner, 8.0), level, true);
         }
 
         // Microphone choice.
@@ -973,10 +1038,10 @@ impl Frame<'_> {
 
     /// A soft shadow under `r`, made of a few faint outlines.
     fn shadow(&mut self, r: Rect, radius: f32) {
-        for k in 1..=8 {
+        for k in 1..=7 {
             let k = k as f32;
-            let grow = Rect::new(r.x - k, r.y - k + 3.0, r.w + 2.0 * k, r.h + 2.0 * k);
-            self.cv.fill_rrect(grow, radius + k, [0, 0, 0, if self.pal.dark { 9 } else { 5 }]);
+            let grow = Rect::new(r.x - k, r.y - k + 2.0, r.w + 2.0 * k, r.h + 2.0 * k);
+            self.cv.fill_rrect(grow, radius + k, [0, 0, 0, if self.pal.dark { 5 } else { 3 }]);
         }
     }
 
@@ -996,7 +1061,7 @@ impl Frame<'_> {
         }
         let p = self.pal;
         let rows = self.snap.phones.len().max(1).min(6);
-        let r = self.dialog_frame(400.0, 140.0 + rows as f32 * 60.0);
+        let r = self.dialog_frame(440.0, 140.0 + rows as f32 * 60.0);
         self.text(self.s.phones_title, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
         let phones = self.snap.phones.clone();
         if phones.is_empty() {
@@ -1009,10 +1074,16 @@ impl Frame<'_> {
             let avatar = Rect::new(row.x + 4.0, row.y + 6.0, 40.0, 40.0);
             self.cv.fill_rrect(avatar, 20.0, if here { p.primary } else { p.secondary_container });
             self.cv.icon_phone_small(avatar.cx(), avatar.cy(), 26.0, if here { p.on_primary } else { p.on_secondary_container });
-            let shown = self.cv.fit(name, row.w - 160.0, 14.5, Weight::Semi);
+            let shown = self.cv.fit(name, row.w - 250.0, 14.5, Weight::Semi);
             self.text(&shown, row.x + 56.0, row.cy() - 9.0, 14.5, Weight::Semi, p.on_surface, Align::Left);
             let (sub, color) = if here { (self.s.connected, p.primary) } else { (self.s.paired, p.on_surface_variant) };
             self.text(sub, row.x + 56.0, row.cy() + 10.0, 12.0, Weight::Regular, color, Align::Left);
+            if !here && self.snap.nearby.contains(pid) {
+                let call = Rect::new(row.right() - 88.0 - 92.0, row.y + 8.0, 88.0, 36.0);
+                if self.text_button(&format!("call{i}"), call, self.s.connect_button) {
+                    self.out.actions.push(Action::Connect(pid.clone()));
+                }
+            }
             let forget = Rect::new(row.right() - 88.0, row.y + 8.0, 88.0, 36.0);
             if self.text_button(&format!("forget{i}"), forget, self.s.forget) {
                 self.out.actions.push(Action::Forget(pid.clone()));
@@ -1061,7 +1132,7 @@ impl Frame<'_> {
                 if clear {
                     self.out.actions.push(Action::Hotkey(0, 0));
                     self.ui.capturing = false;
-                } else if mods & (1 | 2 | 8) != 0 || fkey {
+                } else if mods & (1 | 2 | 8) != 0 || fkey || matches!(vk, 0x05 | 0x06) || (vk == 0x04 && mods != 0) {
                     self.out.actions.push(Action::Hotkey(mods, vk));
                     self.ui.capturing = false;
                 }
@@ -1113,7 +1184,7 @@ impl Frame<'_> {
         for k in 1..=MENU_SHADOW as i32 {
             let k = k as f32;
             let g = Rect::new(card.x - k, card.y - k + 4.0, card.w + 2.0 * k, card.h + 2.0 * k);
-            self.cv.fill_rrect(g, 26.0 + k, [0, 0, 0, if p.dark { 10 } else { 6 }]);
+            self.cv.fill_rrect(g, 26.0 + k, [0, 0, 0, if p.dark { 3 } else { 2 }]);
         }
         self.cv.fill_rrect(card, 26.0, p.card_high);
         self.cv.stroke_rrect(card, 26.0, 1.0, with_alpha(p.outline, 80));

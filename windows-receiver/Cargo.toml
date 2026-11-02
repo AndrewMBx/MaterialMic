@@ -1,6 +1,6 @@
 [package]
 name = "materialmic-receiver"
-version = "0.0.9"
+version = "0.0.10"
 edition = "2021"
 license = "Apache-2.0"
 description = "Material Mic receiver: plays the phone's microphone on a Windows output (for example VB-CABLE)."
@@ -28,6 +28,7 @@ nnnoiseless = { version = "0.5", default-features = false }
 ab_glyph = { version = "0.2", default-features = false, features = ["std"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 sha2 = "0.10"
+hmac = "0.12"
 
 [target.'cfg(windows)'.dependencies]
 cpal = "0.15"

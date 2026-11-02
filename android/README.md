@@ -2,7 +2,7 @@
 
 The Material Mic phone app: Kotlin, Jetpack Compose and Material 3 Expressive.
 
-## Status (0.0.6)
+## Status (0.0.10)
 
 What exists:
 
@@ -13,6 +13,7 @@ What exists:
   can help on phones with several built-in microphones.
 - Toggles for echo cancellation, noise suppression and automatic gain; the ones the
   phone does not offer are hidden, with a note.
+- *Ready for the PC*: waits without recording and starts when a paired PC asks to connect.
 - A level meter, a floating dock to move between pages, and a Background page that
   asks Android to let only Material Mic run unrestricted and shows whether it did.
 

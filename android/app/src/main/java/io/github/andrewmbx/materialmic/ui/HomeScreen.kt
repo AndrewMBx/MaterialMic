@@ -109,6 +109,19 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
         onPauseOrDispose { }
     }
 
+    // "Ready" mode: wait quietly for the PC to ask for a connection. Runs when the app opens
+    // (the microphone service may only start while the app is visible) and when the switch changes.
+    var readyChecked by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(settings.ready) {
+        val first = !readyChecked
+        readyChecked = true
+        if (settings.ready) {
+            if (hasPermission(context, Manifest.permission.RECORD_AUDIO)) MicCaptureService.standby(context)
+        } else if (!first && !capture.running) {
+            MicCaptureService.stop(context)
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {

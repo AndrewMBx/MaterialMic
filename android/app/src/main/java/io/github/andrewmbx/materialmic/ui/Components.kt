@@ -74,6 +74,7 @@ internal fun ChoiceRow(
     selected: Boolean,
     title: String,
     subtitle: String? = null,
+    icon: Int? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -85,6 +86,14 @@ internal fun ChoiceRow(
     ) {
         RadioButton(selected = selected, onClick = null)
         Spacer(Modifier.width(16.dp))
+        if (icon != null) {
+            androidx.compose.material3.Icon(
+                painter = androidx.compose.ui.res.painterResource(icon),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+        }
         Column {
             Text(text = title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) {
