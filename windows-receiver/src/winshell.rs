@@ -160,6 +160,11 @@ struct Win {
     hand: bool,
     tracking: bool,
     last_frame: Instant,
+    /// The last frame drawn was still moving (so the time since it is real animation time).
+    animating: bool,
+    /// Menu only: when it opened and where it ends up (for the opening animation).
+    born: Instant,
+    origin: (i32, i32),
 }
 
 struct Shell {
@@ -598,6 +603,9 @@ fn show_menu() {
             hand: false,
             tracking: false,
             last_frame: Instant::now(),
+            animating: false,
+            born: Instant::now(),
+            origin: (x - edge, y - edge),
         };
         with_shell(|sh| {
             sh.menu = Some(menu);
@@ -631,17 +639,36 @@ fn menu_dismissed(hwnd: HWND, scale: f32) -> bool {
     false
 }
 
+/// How long the menu takes to fade in.
+const MENU_OPEN_SECS: f32 = 0.16;
+
+/// Seconds for the next frame's animations. After a pause the first frame counts as one 60 Hz
+/// step, so changes start smoothly instead of jumping to the end.
+fn frame_time(win: &mut Win) -> f32 {
+    let now = Instant::now();
+    let since = now.duration_since(win.last_frame).as_secs_f32();
+    win.last_frame = now;
+    if win.animating {
+        since.clamp(0.001, 0.05)
+    } else {
+        1.0 / 60.0
+    }
+}
+
 /// Draws the menu and hands the picture to Windows with per-pixel transparency.
 fn paint_menu(sh: &mut Shell) {
     let Some(win) = sh.menu.as_mut() else { return };
-    let now = Instant::now();
-    win.input.dt = now.duration_since(win.last_frame).as_secs_f32().min(0.1);
-    win.last_frame = now;
+    win.input.dt = frame_time(win);
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
     let out = win.ui.menu_frame(&mut win.canvas, &sh.snap, &win.input);
+    // The menu fades and slides in when it opens.
+    let age = win.born.elapsed().as_secs_f32();
+    let open = (age / MENU_OPEN_SECS).clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - open).powi(3);
+    win.animating = out.animating || open < 1.0;
     win.hand = out.hand;
     unsafe {
-        if out.animating {
+        if win.animating {
             SetTimer(win.hwnd, TIMER_ANIM, 16, None);
         } else {
             KillTimer(win.hwnd, TIMER_ANIM);
@@ -676,8 +703,9 @@ fn paint_menu(sh: &mut Shell) {
             let old = SelectObject(memory, bitmap);
             let size = SIZE { cx: w as i32, cy: h as i32 };
             let source = POINT { x: 0, y: 0 };
-            let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
-            UpdateLayeredWindow(win.hwnd, screen, null(), &size, memory, &source, 0, &blend, 2);
+            let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (eased * 255.0) as u8, AlphaFormat: 1 };
+            let at = POINT { x: win.origin.0, y: win.origin.1 + ((1.0 - eased) * 10.0 * win.scale) as i32 };
+            UpdateLayeredWindow(win.hwnd, screen, &at, &size, memory, &source, 0, &blend, 2);
             SelectObject(memory, old);
         }
         if !bitmap.is_null() {
@@ -760,6 +788,16 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                     let scale = with_shell(|sh| sh.menu.as_ref().map(|w| w.scale)).flatten().unwrap_or(1.0);
                     if menu_dismissed(hwnd, scale) {
                         close_menu();
+                    } else {
+                        // What the menu shows follows the phone (a mute from the shortcut or from
+                        // the phone itself) without waiting for a click.
+                        with_shell(|sh| {
+                            let snap = sh.app.snapshot();
+                            if snap != sh.snap {
+                                sh.snap = snap;
+                                paint_menu(sh);
+                            }
+                        });
                     }
                 }
                 _ => {}
@@ -861,6 +899,9 @@ fn show_window() {
             hand: false,
             tracking: false,
             last_frame: Instant::now(),
+            animating: false,
+            born: Instant::now(),
+            origin: (0, 0),
         };
         with_shell(|sh| sh.win = Some(win));
         SetTimer(hwnd, TIMER_POLL, 100, None);
@@ -900,9 +941,8 @@ fn close_window(hwnd: HWND) {
 fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     let win = if menu { sh.menu.as_mut() } else { sh.win.as_mut() };
     let Some(win) = win else { return };
-    let now = Instant::now();
-    win.input.dt = now.duration_since(win.last_frame).as_secs_f32().min(0.1);
-    win.last_frame = now;
+    // This frame only reads the input; the time for animations is spent when drawing.
+    win.input.dt = 0.0;
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
     edit(&mut win.input);
     win.canvas.set_dry(true);
@@ -971,11 +1011,10 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
 
 fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     let Some(win) = sh.win.as_mut() else { return };
-    let now = Instant::now();
-    win.input.dt = now.duration_since(win.last_frame).as_secs_f32().min(0.1);
-    win.last_frame = now;
+    win.input.dt = frame_time(win);
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
     let out = win.ui.frame(&mut win.canvas, &sh.snap, &win.input);
+    win.animating = out.animating;
     win.hand = out.hand;
     unsafe {
         if out.animating {

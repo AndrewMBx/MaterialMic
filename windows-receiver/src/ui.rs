@@ -1200,7 +1200,9 @@ impl Frame<'_> {
 
         let phone = self.snap.phone.clone();
         let connected = phone.is_some();
-        let muted = phone.as_ref().map(|ph| ph.muted).unwrap_or(false);
+        // The mute button answers at once; the phone's own report catches up a moment later.
+        let mute_hold = id("tray-mute-hold");
+        let muted = self.held(mute_hold, phone.as_ref().map(|ph| ph.muted).unwrap_or(false) as u8 as f32) > 0.5;
         let x = card.x + 8.0;
         let w = card.w - 16.0;
         let mut y = card.y + 8.0;
@@ -1242,6 +1244,7 @@ impl Frame<'_> {
             self.text(&text, mute.right() - 16.0, mute.cy(), 11.5, Weight::Regular, with_alpha(fg, (a as f32 * 0.8) as u8), Align::Right);
         }
         if clicked {
+            self.hold(mute_hold, (!muted) as u8 as f32);
             self.out.actions.push(Action::Mute(!muted));
         }
         y += 52.0 + 8.0;

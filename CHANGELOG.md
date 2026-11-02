@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.12] - 2026-11-02
+
+### Receiver (Windows)
+- Tray menu: the Mute button answers right away, and the menu follows the phone while it is open
+  (a mute from the shortcut or from the phone shows up without reopening it).
+- Animations in the window and in the menu actually play: the first step after a pause used to
+  jump straight to the end. The menu also fades and slides in when it opens.
+
 ## [0.0.11] - 2026-11-02
 
 ### Receiver (Windows)
