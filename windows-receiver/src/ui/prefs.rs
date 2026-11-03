@@ -1,0 +1,412 @@
+//! The preferences dialog: a side list of categories and, beside it, the page of the chosen one.
+
+use super::*;
+use crate::store::SHORTCUT_ACTIONS;
+
+/// Text being typed in a field.
+pub(super) struct Edit {
+    pub id: u32,
+    pub text: String,
+    pub caret: usize,
+}
+
+const DIALOG: (f32, f32) = (600.0, 480.0);
+const SIDEBAR_W: f32 = 148.0;
+const ROW: f32 = 56.0;
+
+fn action_label(s: &Strings, action: &str) -> &'static str {
+    match action {
+        "toggle_mute" => s.act_toggle_mute,
+        "mute" => s.act_mute,
+        "unmute" => s.act_unmute,
+        "volume_up" => s.act_volume_up,
+        "volume_down" => s.act_volume_down,
+        "toggle_listen" => s.act_toggle_listen,
+        "toggle_noise" => s.act_toggle_noise,
+        "toggle_echo" => s.act_toggle_echo,
+        "open" => s.act_open,
+        "disconnect" => s.act_disconnect,
+        _ => "?",
+    }
+}
+
+impl Frame<'_> {
+    pub(super) fn prefs_dialog(&mut self) {
+        if !self.ui.prefs_open || self.snap.pairing.is_some() {
+            return;
+        }
+        let p = self.pal;
+        let s = self.s;
+        let r = self.dialog_frame(DIALOG.0, DIALOG.1);
+        self.text(s.prefs, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
+
+        // The categories.
+        let names = [s.cat_system, s.cat_appearance, s.cat_shortcuts, s.cat_audio, s.cat_connection, s.cat_about];
+        for (i, name) in names.iter().enumerate() {
+            let item = Rect::new(r.x + 16.0, r.y + 68.0 + i as f32 * 48.0, SIDEBAR_W, 44.0);
+            let wid = id(&format!("prefs-page{i}"));
+            let (hover, clicked) = self.click_area(wid, item, true);
+            let selected = self.ui.prefs_page == i;
+            let t = self.anim(wid, selected as u8 as f32);
+            self.cv.fill_rrect(item, 22.0, lerp(p.card_high, p.secondary_container, t));
+            if hover && !selected {
+                self.overlay(item, 22.0, 16);
+            }
+            let fg = lerp(p.on_surface_variant, p.on_secondary_container, t);
+            self.text(name, item.x + 20.0, item.cy(), 14.0, if selected { Weight::Semi } else { Weight::Regular }, fg, Align::Left);
+            if clicked && !selected {
+                self.ui.prefs_page = i;
+                self.ui.capturing = None;
+                self.ui.editing = None;
+                self.ui.popup = None;
+            }
+        }
+
+        let c = Rect::new(r.x + 16.0 + SIDEBAR_W + 24.0, r.y + 68.0, r.w - SIDEBAR_W - 16.0 - 24.0 - 28.0, DIALOG.1 - 68.0 - 84.0);
+        match self.ui.prefs_page {
+            0 => self.page_system(c),
+            1 => self.page_appearance(c),
+            2 => self.page_shortcuts(c),
+            3 => self.page_sounds(c),
+            4 => self.page_connection(c),
+            _ => self.page_about(c),
+        }
+
+        let close = Rect::new(r.right() - 24.0 - 96.0, r.bottom() - 20.0 - 40.0, 96.0, 40.0);
+        if self.button("close-prefs", close, s.close, false) {
+            self.ui.prefs_open = false;
+            self.ui.capturing = None;
+            self.ui.editing = None;
+        }
+    }
+
+    fn note(&mut self, c: Rect, y: f32, text: &str) -> f32 {
+        let color = self.pal.on_surface_variant;
+        let lines = self.cv.wrap(text, c.w, 12.5, Weight::Regular);
+        for (k, line) in lines.iter().enumerate() {
+            self.text(line, c.x, y + k as f32 * 17.0, 12.5, Weight::Regular, color, Align::Left);
+        }
+        y + lines.len() as f32 * 17.0
+    }
+
+    fn page_system(&mut self, c: Rect) {
+        let prefs = self.snap.prefs.clone();
+        let s = self.s;
+        let mut y = c.y;
+        let row = Rect::new(c.x, y, c.w, 48.0);
+        if let Some(v) = self.switch_row("autostart", row, s.autostart, prefs.autostart, true) {
+            self.out.actions.push(Action::Autostart(v));
+        }
+        y += ROW;
+        let row = Rect::new(c.x, y, c.w, 48.0);
+        if let Some(v) = self.switch_row("min-tray", row, s.minimize_tray, prefs.minimize_to_tray, true) {
+            self.out.actions.push(Action::MinimizeToTray(v));
+        }
+        y += ROW;
+        self.note(c, y + 8.0, s.close_note);
+    }
+
+    fn page_appearance(&mut self, c: Rect) {
+        let prefs = self.snap.prefs.clone();
+        let s = self.s;
+        let p = self.pal;
+        self.text(s.theme, c.x, c.y + 10.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
+        let labels = [s.theme_auto, s.theme_light, s.theme_dark];
+        if let Some(i) = self.segmented_n("theme", Rect::new(c.x, c.y + 28.0, c.w, 44.0), &labels, prefs.theme as usize) {
+            self.out.actions.push(Action::Theme(i as u8));
+        }
+        let row = Rect::new(c.x, c.y + 96.0, c.w, 48.0);
+        if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
+            self.out.actions.push(Action::Animations(v));
+        }
+    }
+
+    fn page_sounds(&mut self, c: Rect) {
+        let prefs = self.snap.prefs.clone();
+        let s = self.s;
+        let row = Rect::new(c.x, c.y, c.w, 48.0);
+        if let Some(v) = self.switch_row("mute-sound", row, s.mute_sound, prefs.mute_sound, true) {
+            self.out.actions.push(Action::MuteSound(v));
+        }
+        let row = Rect::new(c.x, c.y + ROW, c.w, 48.0);
+        if let Some(v) = self.switch_row("link-sound", row, s.link_sound, prefs.link_sound, true) {
+            self.out.actions.push(Action::LinkSound(v));
+        }
+        let row = Rect::new(c.x, c.y + 2.0 * ROW, c.w, 48.0);
+        let any = prefs.mute_sound || prefs.link_sound;
+        if let Some(v) = self.switch_row("mute-vary", row, s.mute_vary, prefs.mute_vary, any) {
+            self.out.actions.push(Action::MuteVary(v));
+        }
+    }
+
+    fn page_connection(&mut self, c: Rect) {
+        let s = self.s;
+        let shown = if self.snap.prefs.pc_name.is_empty() { self.snap.pc_name.clone() } else { self.snap.prefs.pc_name.clone() };
+        if let Some(name) = self.text_field("pc-name", Rect::new(c.x, c.y, c.w, 56.0), s.pc_name_label, &shown) {
+            self.out.actions.push(Action::PcName(name));
+        }
+        self.note(c, c.y + 78.0, s.pc_name_note);
+    }
+
+    fn page_about(&mut self, c: Rect) {
+        let p = self.pal;
+        let s = self.s;
+        let logo = Rect::new(c.x, c.y + 4.0, 64.0, 64.0);
+        self.cv.fill_rrect(logo, 22.0, p.primary);
+        self.cv.icon_mic(logo.cx(), logo.cy(), 40.0, p.on_primary, None);
+        self.text(s.app, logo.right() + 18.0, c.y + 26.0, 20.0, Weight::Semi, p.on_surface, Align::Left);
+        let version = format!("v{}", self.snap.version);
+        self.text(&version, logo.right() + 18.0, c.y + 52.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);
+
+        // "Made by AndrewMB with ♥": the name opens the author's page.
+        let y = c.y + 108.0;
+        let size = 14.5;
+        let by = format!("{} ", s.made_by);
+        let name = "AndrewMB";
+        let with = format!(" {} ", s.made_with);
+        let w_by = self.cv.text_width(&by, size, Weight::Regular);
+        let w_name = self.cv.text_width(name, size, Weight::Semi);
+        self.text(&by, c.x, y, size, Weight::Regular, p.on_surface, Align::Left);
+        let link = Rect::new(c.x + w_by - 4.0, y - 14.0, w_name + 8.0, 28.0);
+        let wid = id("author-link");
+        let (hover, clicked) = self.click_area(wid, link, true);
+        let t = self.anim(wid, hover as u8 as f32);
+        self.text(name, c.x + w_by, y, size, Weight::Semi, lerp(p.primary, p.on_surface, t * 0.35), Align::Left);
+        self.cv.fill_rrect(Rect::new(c.x + w_by, y + 10.0, w_name * (0.35 + 0.65 * t), 1.5), 0.75, with_alpha(p.primary, 200));
+        if clicked {
+            self.out.actions.push(Action::OpenUrl("https://yoursit.ee/andrewmb".to_string()));
+        }
+        let after = c.x + w_by + w_name;
+        self.text(&with, after, y, size, Weight::Regular, p.on_surface, Align::Left);
+        let w_with = self.cv.text_width(&with, size, Weight::Regular);
+        self.cv.icon_heart(after + w_with + 9.0, y, 17.0, p.error);
+
+        self.text(s.license_line, c.x, y + 40.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
+    }
+
+    fn page_shortcuts(&mut self, c: Rect) {
+        let p = self.pal;
+        let s = self.s;
+        let shortcuts = self.snap.prefs.shortcuts.clone();
+        let list = Rect::new(c.x, c.y, c.w, c.h - 52.0);
+        let total = shortcuts.len() as f32 * ROW;
+        let max_scroll = (total - list.h).max(0.0);
+        let (mx, my) = self.input.mouse;
+        if list.contains(mx, my) && self.input.wheel != 0.0 {
+            self.ui.list_scroll = (self.ui.list_scroll - self.input.wheel * 40.0).clamp(0.0, max_scroll);
+        }
+        self.ui.list_scroll = self.ui.list_scroll.clamp(0.0, max_scroll);
+        let scroll = self.ui.list_scroll;
+
+        if shortcuts.is_empty() {
+            let note = s.shortcuts_empty;
+            self.text(note, c.x, c.y + 20.0, 14.0, Weight::Regular, p.on_surface_variant, Align::Left);
+        }
+
+        // Capturing the keys of one row.
+        if let Some(i) = self.ui.capturing {
+            if let Some((mods, vk)) = self.input.key {
+                let clear = matches!(vk, 0x08 | 0x2E) && mods == 0;
+                let fkey = (0x70..=0x87).contains(&vk);
+                if clear {
+                    self.out.actions.push(Action::ShortcutKeys(i, 0, 0));
+                    self.ui.capturing = None;
+                } else if mods & (1 | 2 | 8) != 0 || fkey || matches!(vk, 0x05 | 0x06) || (vk == 0x04 && mods != 0) {
+                    self.out.actions.push(Action::ShortcutKeys(i, mods, vk));
+                    self.ui.capturing = None;
+                }
+            }
+        }
+
+        self.cv.set_clip(Some(list));
+        let saved_modal = self.modal;
+        for (i, item) in shortcuts.iter().enumerate() {
+            let top = c.y + i as f32 * ROW - scroll;
+            if top + ROW < list.y || top > list.bottom() {
+                continue;
+            }
+            // Only the part of a row that is inside the list reacts to the mouse.
+            self.modal = saved_modal || !list.contains(mx, my);
+
+            // What it does.
+            let act = Rect::new(c.x, top + 6.0, 168.0, 44.0);
+            let aid = id(&format!("sc-act{i}"));
+            let (hover, clicked) = self.click_area(aid, act, item.enabled || true);
+            let a = self.dim(item.enabled);
+            self.cv.fill_rrect(act, 22.0, with_alpha(p.secondary_container, a));
+            if hover {
+                self.cv.fill_rrect(act, 22.0, with_alpha(p.on_secondary_container, 20));
+            }
+            let label = self.cv.fit(action_label(s, &item.action), act.w - 50.0, 13.0, Weight::Regular);
+            self.text(&label, act.x + 16.0, act.cy(), 13.0, Weight::Regular, with_alpha(p.on_secondary_container, a), Align::Left);
+            self.cv.icon_chevron_down(act.right() - 20.0, act.cy(), 14.0, with_alpha(p.on_secondary_container, a));
+            if clicked {
+                let items: Vec<(String, String)> =
+                    SHORTCUT_ACTIONS.iter().map(|k| (action_label(s, k).to_string(), k.to_string())).collect();
+                let selected = SHORTCUT_ACTIONS.iter().position(|k| *k == item.action);
+                self.ui.popup = Some(Popup {
+                    kind: PopKind::ShortcutAction(i),
+                    anchor: Rect::new(act.x, act.y, 230.0, act.h),
+                    items,
+                    selected,
+                    scroll: 0,
+                    fresh: true,
+                });
+            }
+
+            // Its keys.
+            let key = Rect::new(act.right() + 8.0, top + 6.0, 118.0, 44.0);
+            let capturing = self.ui.capturing == Some(i);
+            let text = if capturing {
+                s.shortcut_press.to_string()
+            } else if item.key == 0 {
+                s.shortcut_none.to_string()
+            } else {
+                hotkey_label(item.mods, item.key)
+            };
+            let kid = id(&format!("sc-key{i}"));
+            let (khover, kclicked) = self.click_area(kid, key, true);
+            let (bg, fg) = if capturing { (p.primary, p.on_primary) } else { (p.card, p.on_surface) };
+            self.cv.fill_rrect(key, 22.0, with_alpha(bg, a));
+            if khover && !capturing {
+                self.overlay(key, 22.0, 16);
+            }
+            let shown = self.cv.fit(&text, key.w - 20.0, 12.5, Weight::Semi);
+            self.text(&shown, key.cx(), key.cy(), 12.5, Weight::Semi, with_alpha(fg, a), Align::Center);
+            if kclicked {
+                self.ui.capturing = if capturing { None } else { Some(i) };
+            }
+
+            // On or off, and remove.
+            let on = Rect::new(key.right() + 6.0, top + 4.0, 52.0, 48.0);
+            if let Some(v) = self.switch_row(&format!("sc-on{i}"), on, "", item.enabled, true) {
+                self.out.actions.push(Action::ShortcutEnabled(i, v));
+            }
+            let rm = Rect::new(c.right() - 28.0, top + 14.0, 28.0, 28.0);
+            let rid = id(&format!("sc-rm{i}"));
+            let (rhover, rclicked) = self.click_area(rid, rm, true);
+            let rt = self.anim(rid, rhover as u8 as f32);
+            self.cv.fill_circle(rm.cx(), rm.cy(), 14.0, with_alpha(p.error_container, (rt * 255.0) as u8));
+            self.cv.icon_window_close(rm.cx(), rm.cy(), 16.0, lerp(p.on_surface_variant, p.on_error_container, rt), 0.0);
+            if rclicked {
+                self.out.actions.push(Action::ShortcutRemove(i));
+                self.ui.capturing = None;
+            }
+        }
+        self.modal = saved_modal;
+        self.cv.set_clip(None);
+
+        let add = Rect::new(c.x, c.bottom() - 44.0, 190.0, 40.0);
+        if self.button("sc-add", add, s.shortcut_add, false) {
+            self.out.actions.push(Action::ShortcutAdd);
+        }
+    }
+
+    /// A row of `labels.len()` joined buttons; the chosen one is a full pill.
+    fn segmented_n(&mut self, name: &str, r: Rect, labels: &[&str], selected: usize) -> Option<usize> {
+        let wid = id(name);
+        let selected = self.held(wid, selected as f32) as usize;
+        let p = self.pal;
+        let n = labels.len();
+        let cell_w = (r.w - 4.0 * (n as f32 - 1.0)) / n as f32;
+        let full = r.h / 2.0;
+        let mut result = None;
+        for (i, label) in labels.iter().enumerate() {
+            let cell = Rect::new(r.x + i as f32 * (cell_w + 4.0), r.y, cell_w, r.h);
+            let cid = id(&format!("{name}{i}"));
+            let (hover, clicked) = self.click_area(cid, cell, true);
+            let t = self.anim(cid, (selected == i) as u8 as f32);
+            let press = self.anim(cid ^ 1, (hover && self.pressed(cid)) as u8 as f32);
+            let inner = (8.0 + (full - 8.0) * t) * (1.0 - 0.5 * press);
+            let radii = if i == 0 {
+                [full, inner, inner, full]
+            } else if i == n - 1 {
+                [inner, full, full, inner]
+            } else {
+                [inner, inner, inner, inner]
+            };
+            let bg = lerp(p.secondary_container, p.primary, t);
+            let fg = lerp(p.on_secondary_container, p.on_primary, t);
+            self.cv.fill_rrect4(cell, radii, bg);
+            if hover {
+                self.cv.fill_rrect4(cell, radii, with_alpha(fg, 20));
+            }
+            self.text(label, cell.cx(), cell.cy(), 13.5, Weight::Semi, fg, Align::Center);
+            if clicked && i != selected {
+                self.hold(wid, i as f32);
+                result = Some(i);
+            }
+        }
+        result
+    }
+
+    /// A filled field with its label inside, where the person can type. Returns the text when
+    /// Enter is pressed or the person clicks elsewhere (and the text changed).
+    fn text_field(&mut self, name: &str, r: Rect, label: &str, value: &str) -> Option<String> {
+        let p = self.pal;
+        let wid = id(name);
+        let (hover, clicked) = self.click_area(wid, r, true);
+        let mut done: Option<String> = None;
+        let focused = matches!(&self.ui.editing, Some(e) if e.id == wid);
+        if !focused && clicked {
+            self.ui.editing = Some(Edit { id: wid, text: value.to_string(), caret: value.chars().count() });
+        } else if focused {
+            let (mx, my) = self.input.mouse;
+            if self.input.pressed && !r.contains(mx, my) {
+                done = self.ui.editing.take().map(|e| e.text);
+            }
+        }
+        if let Some(edit) = self.ui.editing.as_mut().filter(|e| e.id == wid) {
+            let mut chars: Vec<char> = edit.text.chars().collect();
+            for ch in self.input.typed.chars() {
+                if !ch.is_control() && chars.len() < 40 {
+                    chars.insert(edit.caret.min(chars.len()), ch);
+                    edit.caret += 1;
+                }
+            }
+            if let Some((_, vk)) = self.input.key {
+                match vk {
+                    0x08 if edit.caret > 0 => {
+                        chars.remove(edit.caret - 1);
+                        edit.caret -= 1;
+                    }
+                    0x2E if edit.caret < chars.len() => {
+                        chars.remove(edit.caret);
+                    }
+                    0x25 => edit.caret = edit.caret.saturating_sub(1),
+                    0x27 => edit.caret = (edit.caret + 1).min(chars.len()),
+                    0x24 => edit.caret = 0,
+                    0x23 => edit.caret = chars.len(),
+                    0x0D => done = Some(chars.iter().collect()),
+                    _ => {}
+                }
+            }
+            edit.text = chars.into_iter().collect();
+            if done.is_some() {
+                self.ui.editing = None;
+            }
+        }
+
+        let editing = self.ui.editing.as_ref().filter(|e| e.id == wid);
+        let (shown, caret) = match editing {
+            Some(e) => (e.text.clone(), Some(e.caret)),
+            None => (value.to_string(), None),
+        };
+        self.cv.fill_rrect(r, 16.0, p.card);
+        if hover && caret.is_none() {
+            self.overlay(r, 16.0, 14);
+        }
+        if caret.is_some() {
+            self.cv.stroke_rrect(r, 16.0, 2.0, p.primary);
+        }
+        let label_color = if caret.is_some() { p.primary } else { p.on_surface_variant };
+        self.text(label, r.x + 16.0, r.y + 15.0, 11.5, Weight::Regular, label_color, Align::Left);
+        self.text(&shown, r.x + 16.0, r.y + 36.0, 14.5, Weight::Regular, p.on_surface, Align::Left);
+        if let Some(c) = caret {
+            let before: String = shown.chars().take(c).collect();
+            let x = r.x + 16.0 + self.cv.text_width(&before, 14.5, Weight::Regular);
+            self.cv.fill_rrect(Rect::new(x, r.y + 25.0, 1.5, 22.0), 0.75, p.primary);
+        }
+        done.filter(|text| text.trim() != value.trim())
+    }
+}

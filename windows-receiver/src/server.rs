@@ -15,7 +15,7 @@ use p256::{EncodedPoint, PublicKey};
 use rand::{rngs::OsRng, Rng, RngCore};
 use serde_json::{json, Value};
 use std::net::{TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -35,6 +35,8 @@ pub struct Controller {
     phone_name: Mutex<String>,
     mute_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
     link_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
+    /// How much louder than the phone sent it the sound is made here (f32 bits, 1.0 or more).
+    boost_bits: AtomicU32,
 }
 
 impl Controller {
@@ -80,7 +82,15 @@ impl Controller {
         }
     }
 
+    /// The extra volume the PC adds when the phone's volume is above 100%.
+    pub fn boost(&self) -> f32 {
+        let value = f32::from_bits(self.boost_bits.load(Ordering::Relaxed));
+        if value.is_finite() && value >= 1.0 { value.min(3.0) } else { 1.0 }
+    }
+
     fn new_state(&self, msg: Value) {
+        let volume = msg["volume"].as_f64().unwrap_or(1.0) as f32;
+        self.boost_bits.store(volume.max(1.0).to_bits(), Ordering::Relaxed);
         let muted = msg["muted"].as_bool().unwrap_or(false);
         let before = {
             let mut state = self.state.lock().unwrap();
@@ -158,7 +168,7 @@ impl Server {
         write_json(
             &mut conn,
             None,
-            &json!({"t":"pair2","id":self.store.pc_id(),"name":self.name,"pk":b64(&pk_b),"n":b64(&n_b)}),
+            &json!({"t":"pair2","id":self.store.pc_id(),"name":self.display_name(),"pk":b64(&pk_b),"n":b64(&n_b)}),
         )?;
 
         let pair3 = read_json(&mut conn, None)?;
@@ -185,6 +195,12 @@ impl Server {
         }
     }
 
+    /// The name phones see: the one the person chose, or the computer's own.
+    pub fn display_name(&self) -> String {
+        let chosen = self.store.settings().pc_name;
+        if chosen.trim().is_empty() { self.name.clone() } else { chosen.trim().to_string() }
+    }
+
     fn session(&self, mut conn: TcpStream, hello: Value) -> Result<()> {
         let phone_id = hello["id"].as_str().context("missing id")?;
         let n_a = unb64(hello["n"].as_str().context("missing n")?)?;
@@ -194,7 +210,7 @@ impl Server {
         };
         let mut n_b = [0u8; 16];
         OsRng.fill_bytes(&mut n_b);
-        write_json(&mut conn, None, &json!({"t":"welcome","id":self.store.pc_id(),"n":b64(&n_b)}))?;
+        write_json(&mut conn, None, &json!({"t":"welcome","id":self.store.pc_id(),"n":b64(&n_b),"name":self.display_name()}))?;
 
         let keys = crypto::session_keys(&pairing_key, &n_a, &n_b);
         let mut open = Sealer::new(&keys.phone_to_pc);
@@ -234,6 +250,7 @@ impl Server {
                 stats: self.stats.clone(),
                 stop: stop.clone(),
                 noise_on: self.noise_on.clone(),
+                controller: self.controller.clone(),
             };
             thread::spawn(move || receive_audio(input))
         };
@@ -241,6 +258,7 @@ impl Server {
         let (set_tx, set_rx) = mpsc::channel::<Value>();
         *self.controller.sender.lock().unwrap() = Some(set_tx);
         *self.controller.phone_name.lock().unwrap() = phone_name.clone();
+        self.store.rename_phone(phone_id, &phone_name);
         self.controller.link_changed(true);
 
         // A reader thread keeps reading frames so the loop below can also send.
@@ -335,10 +353,22 @@ struct AudioInput {
     stats: Arc<Stats>,
     stop: Arc<AtomicBool>,
     noise_on: Arc<AtomicBool>,
+    controller: Arc<Controller>,
+}
+
+/// Leaves quiet sound alone and bends anything above 0.6 smoothly toward 1.0.
+fn soft_limit(x: f32) -> f32 {
+    let a = x.abs();
+    if a <= 0.6 {
+        x
+    } else {
+        x.signum() * (0.6 + 0.4 * ((a - 0.6) / 0.4).tanh())
+    }
 }
 
 fn receive_audio(input: AudioInput) {
-    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on } = input;
+    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on, controller } = input;
+    let mut boosted: Vec<f32> = Vec::new();
     let mut decoder = match codec {
         Codec::Opus => Decoder::new(
             SampleRate::Hz48000,
@@ -451,16 +481,41 @@ fn receive_audio(input: AudioInput) {
         last_frames = frames;
 
         let samples = &pcm[..frames * channels];
+        let mut cleaned: Option<Vec<f32>> = None;
         if noise_on.load(Ordering::Relaxed) {
             denoising = true;
-            push(&denoiser.process(samples, channels));
-        } else {
-            if denoising {
-                denoiser.reset();
-                denoising = false;
-            }
-            push(samples);
+            cleaned = Some(denoiser.process(samples, channels));
+        } else if denoising {
+            denoiser.reset();
+            denoising = false;
         }
+        let mut out: &[f32] = cleaned.as_deref().unwrap_or(samples);
+        // Above 100% the phone only sends the sound as it is, and the volume is added here, with a
+        // limiter so loud parts bend instead of breaking up.
+        let boost = controller.boost();
+        if boost > 1.001 {
+            boosted.clear();
+            boosted.extend(out.iter().map(|&x| soft_limit(x * boost)));
+            out = &boosted;
+        }
+        push(out);
         stats.packets.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod boost_tests {
+    use super::soft_limit;
+
+    #[test]
+    fn the_limiter_leaves_quiet_sound_and_never_exceeds_full_scale() {
+        assert_eq!(soft_limit(0.3), 0.3);
+        assert_eq!(soft_limit(-0.5), -0.5);
+        for k in 0..=100 {
+            let x = k as f32 * 0.1;
+            assert!(soft_limit(x) <= 1.0 && soft_limit(-x) >= -1.0);
+            assert!(soft_limit(x) >= soft_limit((x - 0.1).max(0.0)), "it only rises");
+        }
+        assert!(soft_limit(3.0) > 0.99);
     }
 }

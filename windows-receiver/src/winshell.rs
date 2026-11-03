@@ -52,6 +52,7 @@ const WM_SETCURSOR: u32 = 0x0020;
 const WM_NCCALCSIZE: u32 = 0x0083;
 const WM_NCHITTEST: u32 = 0x0084;
 const WM_KEYDOWN: u32 = 0x0100;
+const WM_CHAR: u32 = 0x0102;
 const WM_SYSKEYDOWN: u32 = 0x0104;
 const WM_SYSCOMMAND: u32 = 0x0112;
 const WM_TIMER: u32 = 0x0113;
@@ -118,7 +119,6 @@ const TIMER_METER: usize = 3;
 const TIMER_MENU_WATCH: usize = 4;
 const TIMER_TRIM: usize = 10;
 const SW_SHOWNOACTIVATE: i32 = 4;
-const HOTKEY_ID: i32 = 1;
 const MOD_NOREPEAT: u32 = 0x4000;
 const WH_MOUSE_LL: i32 = 14;
 const SND_ASYNC: u32 = 0x0001;
@@ -220,10 +220,13 @@ struct Shell {
     menu: Option<Win>,
     /// Open the preferences as soon as the window is there.
     want_prefs: bool,
-    /// The shortcut we last tried to register.
-    hotkey: Option<(u32, u32)>,
+    /// The shortcuts we last tried to register: (action, modifiers, key). Id = position + 1.
+    hotkeys: Vec<(String, u32, u32)>,
     snap: Snapshot,
     dark: bool,
+    /// The darkness the open window was last painted with.
+    shown_dark: bool,
+    shown_accent: Option<[u8; 3]>,
     accent: Option<[u8; 3]>,
     start: Instant,
     last_theme_check: Instant,
@@ -239,8 +242,17 @@ fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> Option<R> {
     SHELL.with(|cell| cell.try_borrow_mut().ok().and_then(|mut guard| guard.as_mut().map(f)))
 }
 
+/// Dark or light: what the person chose in the preferences, or else what Windows uses.
+fn effective_dark(sh: &Shell) -> bool {
+    match sh.snap.prefs.theme {
+        1 => false,
+        2 => true,
+        _ => sh.dark,
+    }
+}
+
 fn palette_now(sh: &Shell) -> Palette {
-    theme::palette(sh.accent, sh.dark)
+    theme::palette(sh.accent, effective_dark(sh))
 }
 
 // ----- starting ----------------------------------------------------------------------------
@@ -342,9 +354,11 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 win: None,
                 menu: None,
                 want_prefs: false,
-                hotkey: None,
+                hotkeys: Vec::new(),
                 snap,
                 dark: crate::accent::apps_use_dark(),
+                shown_dark: false,
+                shown_accent: None,
                 accent: crate::accent::system_accent_rgb(),
                 start: Instant::now(),
                 last_theme_check: Instant::now(),
@@ -426,12 +440,12 @@ fn is_mouse_key(vk: u32) -> bool {
 }
 
 static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
-static MOUSE_MODS: AtomicU32 = AtomicU32::new(0);
-static MOUSE_KEY: AtomicU32 = AtomicU32::new(0);
 static MOUSE_TARGET: AtomicIsize = AtomicIsize::new(0);
 static MOUSE_SWALLOW_UP: AtomicU32 = AtomicU32::new(0);
+/// The shortcuts that use a mouse button: (id, modifiers, button).
+static MOUSE_KEYS: std::sync::Mutex<Vec<(usize, u32, u32)>> = std::sync::Mutex::new(Vec::new());
 
-/// Watches the mouse for the shortcut's button. Anything else passes through untouched.
+/// Watches the mouse for the shortcuts' buttons. Anything else passes through untouched.
 unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     const MBUTTONDOWN: usize = 0x0207;
     const MBUTTONUP: usize = 0x0208;
@@ -446,13 +460,17 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
         };
         if let Some(vk) = button {
             let down = wparam == MBUTTONDOWN || wparam == XBUTTONDOWN;
-            if vk == MOUSE_KEY.load(Ordering::Relaxed) {
-                if down && modifiers_now() == MOUSE_MODS.load(Ordering::Relaxed) {
+            let mods = modifiers_now();
+            let hit = MOUSE_KEYS.try_lock().ok().and_then(|keys| {
+                keys.iter().find(|(_, m, k)| *k == vk && (!down || *m == mods)).copied()
+            });
+            if let Some((id, _, _)) = hit {
+                if down {
                     MOUSE_SWALLOW_UP.store(vk, Ordering::Relaxed);
-                    PostMessageW(MOUSE_TARGET.load(Ordering::Relaxed) as HWND, WM_HOTKEY, HOTKEY_ID as usize, 0);
+                    PostMessageW(MOUSE_TARGET.load(Ordering::Relaxed) as HWND, WM_HOTKEY, id, 0);
                     return 1;
                 }
-                if !down && MOUSE_SWALLOW_UP.swap(0, Ordering::Relaxed) == vk {
+                if MOUSE_SWALLOW_UP.swap(0, Ordering::Relaxed) == vk {
                     return 1;
                 }
             }
@@ -461,39 +479,49 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
     CallNextHookEx(MOUSE_HOOK.load(Ordering::Relaxed) as _, code, wparam, lparam)
 }
 
-/// Registers the mute shortcut (or removes it while the window is waiting for a new one).
+/// Registers the shortcuts (and removes them all while the window is waiting for new keys).
 fn sync_hotkey(sh: &mut Shell) {
     let capturing = sh.win.as_ref().map(|w| w.ui.capturing()).unwrap_or(false);
-    let wanted = if capturing {
-        None
+    let wanted: Vec<(String, u32, u32)> = if capturing {
+        Vec::new()
     } else {
-        let key = sh.snap.prefs.hotkey;
-        (key.1 != 0).then_some(key)
+        sh.snap
+            .prefs
+            .shortcuts
+            .iter()
+            .filter(|s| s.enabled && s.key != 0)
+            .map(|s| (s.action.clone(), s.mods, s.key))
+            .collect()
     };
-    if wanted == sh.hotkey {
+    if wanted == sh.hotkeys {
         return;
     }
     unsafe {
-        UnregisterHotKey(sh.tray, HOTKEY_ID);
+        for i in 0..sh.hotkeys.len() {
+            UnregisterHotKey(sh.tray, i as i32 + 1);
+        }
         let hook = MOUSE_HOOK.swap(0, Ordering::Relaxed);
         if hook != 0 {
             UnhookWindowsHookEx(hook as _);
         }
-        match wanted {
-            Some((mods, key)) if is_mouse_key(key) => {
-                MOUSE_MODS.store(mods, Ordering::Relaxed);
-                MOUSE_KEY.store(key, Ordering::Relaxed);
-                MOUSE_TARGET.store(sh.tray as isize, Ordering::Relaxed);
-                let h = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), GetModuleHandleW(null()), 0);
-                MOUSE_HOOK.store(h as isize, Ordering::Relaxed);
+        let mut mouse = Vec::new();
+        for (i, (_, mods, key)) in wanted.iter().enumerate() {
+            if is_mouse_key(*key) {
+                mouse.push((i + 1, *mods, *key));
+            } else {
+                RegisterHotKey(sh.tray, i as i32 + 1, mods | MOD_NOREPEAT, *key);
             }
-            Some((mods, key)) => {
-                RegisterHotKey(sh.tray, HOTKEY_ID, mods | MOD_NOREPEAT, key);
-            }
-            None => {}
+        }
+        if !mouse.is_empty() {
+            MOUSE_TARGET.store(sh.tray as isize, Ordering::Relaxed);
+            let h = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), GetModuleHandleW(null()), 0);
+            MOUSE_HOOK.store(h as isize, Ordering::Relaxed);
+        }
+        if let Ok(mut keys) = MOUSE_KEYS.lock() {
+            *keys = mouse;
         }
     }
-    sh.hotkey = wanted;
+    sh.hotkeys = wanted;
 }
 
 unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -513,7 +541,14 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             0
         }
         WM_HOTKEY => {
-            with_shell(|sh| sh.app.toggle_mute());
+            let action = with_shell(|sh| sh.hotkeys.get((wparam as usize).wrapping_sub(1)).map(|h| h.0.clone())).flatten();
+            match action.as_deref() {
+                Some("open") => show_window(),
+                Some(other) => {
+                    with_shell(|sh| sh.app.run_shortcut(other));
+                }
+                None => {}
+            }
             0
         }
         WM_MUTE_CHANGED => {
@@ -682,6 +717,8 @@ fn show_menu() {
             clock: None,
         };
         with_shell(|sh| {
+            let mut menu = menu;
+            menu.input.reduce_motion = !sh.snap.prefs.animations;
             sh.menu = Some(menu);
             paint_menu(sh);
         });
@@ -996,7 +1033,13 @@ fn show_window() {
             closing: None,
             clock: None,
         };
-        with_shell(|sh| sh.win = Some(win));
+        with_shell(|sh| {
+            sh.shown_dark = effective_dark(sh);
+            sh.shown_accent = sh.accent;
+            let mut win = win;
+            win.input.reduce_motion = !sh.snap.prefs.animations;
+            sh.win = Some(win);
+        });
         SetTimer(hwnd, TIMER_POLL, 100, None);
         SetTimer(hwnd, TIMER_METER, 16, None);
         ShowWindow(hwnd, SW_SHOW);
@@ -1053,15 +1096,19 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     win.input.wheel = 0.0;
     win.input.escape = false;
     win.input.key = None;
+    win.input.typed.clear();
     let redraw = out.hot != win.hot || out.busy || out.animating || !out.actions.is_empty();
     win.hot = out.hot;
     win.hand = out.hand;
     let hwnd = win.hwnd;
     let maximized = win.input.maximized;
     let tray = sh.tray;
+    let to_tray = sh.snap.prefs.minimize_to_tray;
     if let Some(cmd) = out.window {
         unsafe {
             match cmd {
+                // Minimizing to the tray closes the window (the receiver goes on; it uses less memory).
+                WindowCmd::Minimize if to_tray => PostMessageW(hwnd, WM_CLOSE, 0, 0),
                 WindowCmd::Minimize => PostMessageW(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0),
                 WindowCmd::ToggleMaximize => {
                     PostMessageW(hwnd, WM_SYSCOMMAND, if maximized { SC_RESTORE } else { SC_MAXIMIZE }, 0)
@@ -1147,16 +1194,22 @@ fn poll(sh: &mut Shell) {
     sync_hotkey(sh);
     if sh.last_theme_check.elapsed() > Duration::from_secs(1) {
         sh.last_theme_check = Instant::now();
-        let (dark, accent) = (crate::accent::apps_use_dark(), crate::accent::system_accent_rgb());
-        if dark != sh.dark || accent != sh.accent {
-            sh.dark = dark;
-            sh.accent = accent;
-            let pal = palette_now(sh);
-            if let Some(win) = sh.win.as_mut() {
-                win.ui.set_theme(pal);
-            }
-            changed = true;
+        sh.dark = crate::accent::apps_use_dark();
+        sh.accent = crate::accent::system_accent_rgb();
+    }
+    let (dark, accent_changed) = (effective_dark(sh), sh.accent != sh.shown_accent);
+    if dark != sh.shown_dark || accent_changed {
+        sh.shown_dark = dark;
+        sh.shown_accent = sh.accent;
+        let pal = palette_now(sh);
+        if let Some(win) = sh.win.as_mut() {
+            win.ui.set_theme(pal);
         }
+        changed = true;
+    }
+    let reduce = !sh.snap.prefs.animations;
+    if let Some(win) = sh.win.as_mut() {
+        win.input.reduce_motion = reduce;
     }
     if changed && unsafe { IsIconic(hwnd) } == 0 {
         unsafe { InvalidateRect(hwnd, null(), 0) };
@@ -1351,8 +1404,22 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             });
             0
         }
+        WM_CHAR => {
+            let editing = with_shell(|sh| sh.win.as_ref().map(|w| w.ui.editing())).flatten().unwrap_or(false);
+            if editing {
+                if let Some(ch) = char::from_u32(wparam as u32).filter(|c| !c.is_control()) {
+                    with_shell(|sh| pump(sh, false, |i| i.typed.push(ch)));
+                }
+            }
+            0
+        }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let vk = wparam as u32;
+            let editing = with_shell(|sh| sh.win.as_ref().map(|w| w.ui.editing())).flatten().unwrap_or(false);
+            if editing && matches!(vk, 0x08 | 0x2E | 0x25 | 0x27 | 0x24 | 0x23 | 0x0D) {
+                with_shell(|sh| pump(sh, false, |i| i.key = Some((0, vk))));
+                return 0;
+            }
             if vk == VK_ESCAPE {
                 with_shell(|sh| pump(sh, false, |i| i.escape = true));
                 return 0;

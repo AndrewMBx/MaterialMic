@@ -5,7 +5,7 @@ plays it on an output device. Pick the **CABLE Input** device from
 [VB-CABLE](https://vb-audio.com/Cable/) (installed separately) and apps will see
 **CABLE Output** as a microphone.
 
-## Status (0.0.14)
+## Status (0.0.15)
 
 A tray app. Run `materialmic-receiver.exe`: a window opens and an icon stays in the tray.
 Left-click the icon to reopen the window; right-click opens a Material menu (who is connected,

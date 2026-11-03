@@ -2,6 +2,7 @@
 
 use crate::output::{list_outputs, AudioOut};
 use crate::server::{Server, Ui};
+use crate::store::Shortcut;
 use crate::wake::{Wake, WakeState};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -134,11 +135,27 @@ pub struct Snapshot {
 /// Settings of the program itself (not of the phone or the sound).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Prefs {
-    pub hotkey: (u32, u32),
+    pub shortcuts: Vec<Shortcut>,
+    pub minimize_to_tray: bool,
+    /// What the person typed (empty: the computer's own name is used).
+    pub pc_name: String,
+    pub theme: u8,
+    pub animations: bool,
     pub mute_sound: bool,
     pub mute_vary: bool,
     pub link_sound: bool,
     pub autostart: bool,
+}
+
+impl Prefs {
+    /// The keys of the first shortcut that toggles mute, to show next to Mute in the tray menu.
+    pub fn mute_keys(&self) -> (u32, u32) {
+        self.shortcuts
+            .iter()
+            .find(|s| s.action == "toggle_mute" && s.enabled && s.key != 0)
+            .map(|s| (s.mods, s.key))
+            .unwrap_or((0, 0))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -187,6 +204,16 @@ pub struct StatsView {
 pub enum Action {
     Mute(bool),
     Disconnect,
+    ShortcutAdd,
+    ShortcutKeys(usize, u32, u32),
+    ShortcutAction(usize, String),
+    ShortcutEnabled(usize, bool),
+    ShortcutRemove(usize),
+    MinimizeToTray(bool),
+    Theme(u8),
+    Animations(bool),
+    PcName(String),
+    OpenUrl(String),
     Volume(f32),
     Echo(bool),
     Noise(bool),
@@ -203,8 +230,6 @@ pub enum Action {
     GetVbCable,
     /// Ask this paired phone (id) to connect, without touching it.
     Connect(String),
-    /// New mute shortcut: (modifiers, key); key 0 removes it.
-    Hotkey(u32, u32),
     MuteSound(bool),
     MuteVary(bool),
     LinkSound(bool),
@@ -219,6 +244,28 @@ pub struct App {
     pub wake: Arc<Wake>,
     devices: Arc<Mutex<Option<(Instant, Vec<String>)>>>,
     devices_busy: Arc<AtomicBool>,
+    advertiser: Mutex<Option<Advertiser>>,
+}
+
+/// The announcement on the network that lets phones find this computer.
+pub struct Advertiser {
+    pub daemon: mdns_sd::ServiceDaemon,
+    pub id: String,
+    pub port: u16,
+}
+
+impl Advertiser {
+    /// Announces the computer again under a new name.
+    pub fn rename(&self, name: &str) {
+        use mdns_sd::ServiceInfo;
+        let host = format!("{}.local.", name.to_lowercase().replace(' ', "-"));
+        let props = [("v", "1"), ("id", self.id.as_str()), ("name", name)];
+        if let Ok(info) = ServiceInfo::new("_materialmic._tcp.local.", &self.id, &host, "", self.port, &props[..]) {
+            let info = info.enable_addr_auto();
+            let _ = self.daemon.unregister(info.get_fullname());
+            let _ = self.daemon.register(info);
+        }
+    }
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -227,7 +274,7 @@ const DEVICES_REFRESH: Duration = Duration::from_secs(20);
 
 impl App {
     pub fn new(server: Arc<Server>, audio: AudioOut, ui: Arc<PairingUi>, demo: Option<Demo>) -> Self {
-        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Arc::new(Mutex::new(None)), devices_busy: Arc::new(AtomicBool::new(false)) }
+        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Arc::new(Mutex::new(None)), devices_busy: Arc::new(AtomicBool::new(false)), advertiser: Mutex::new(None) }
     }
 
     /// Applies the saved output settings (at start).
@@ -325,7 +372,7 @@ impl App {
                 .unwrap_or_default(),
         });
         Snapshot {
-            pc_name: self.server.name.clone(),
+            pc_name: self.server.display_name(),
             phone_name,
             phone: phone_state,
             levels: self.levels(),
@@ -357,7 +404,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { hotkey: settings.mute_hotkey, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -366,7 +413,7 @@ impl App {
     pub fn act(&self, action: Action) {
         match action {
             Action::Mute(v) => self.set_phone(json!({"muted": v})),
-            Action::Volume(v) => self.set_phone(json!({"volume": v.clamp(0.0, 2.0)})),
+            Action::Volume(v) => self.set_phone(json!({"volume": v.clamp(0.0, 3.0)})),
             Action::Echo(v) => self.set_phone(json!({"echo": v})),
             Action::Noise(v) => self.set_phone(json!({"noise": v})),
             Action::Gain(v) => self.set_phone(json!({"gain": v})),
@@ -397,9 +444,56 @@ impl App {
                     self.server.controller.disconnect();
                 }
             }
-            Action::Hotkey(mods, key) => {
-                let _ = self.server.store.update_settings(|s| s.mute_hotkey = (mods, key));
+            Action::ShortcutAdd => {
+                let _ = self.server.store.update_settings(|s| {
+                    s.shortcuts.push(Shortcut { action: "toggle_mute".into(), mods: 0, key: 0, enabled: true });
+                });
             }
+            Action::ShortcutKeys(i, mods, key) => {
+                let _ = self.server.store.update_settings(|s| {
+                    if let Some(item) = s.shortcuts.get_mut(i) {
+                        item.mods = mods;
+                        item.key = key;
+                    }
+                });
+            }
+            Action::ShortcutAction(i, name) => {
+                let _ = self.server.store.update_settings(|s| {
+                    if let Some(item) = s.shortcuts.get_mut(i) {
+                        item.action = name;
+                    }
+                });
+            }
+            Action::ShortcutEnabled(i, on) => {
+                let _ = self.server.store.update_settings(|s| {
+                    if let Some(item) = s.shortcuts.get_mut(i) {
+                        item.enabled = on;
+                    }
+                });
+            }
+            Action::ShortcutRemove(i) => {
+                let _ = self.server.store.update_settings(|s| {
+                    if i < s.shortcuts.len() {
+                        s.shortcuts.remove(i);
+                    }
+                });
+            }
+            Action::MinimizeToTray(v) => {
+                let _ = self.server.store.update_settings(|s| s.minimize_to_tray = v);
+            }
+            Action::Theme(v) => {
+                let _ = self.server.store.update_settings(|s| s.theme = v.min(2));
+            }
+            Action::Animations(v) => {
+                let _ = self.server.store.update_settings(|s| s.animations = v);
+            }
+            Action::PcName(name) => {
+                let _ = self.server.store.update_settings(|s| s.pc_name = name.trim().chars().take(40).collect());
+                if let Some(ad) = self.advertiser.lock().unwrap().as_ref() {
+                    ad.rename(&self.server.display_name());
+                }
+            }
+            Action::OpenUrl(url) => crate::util::open_url(&url),
             Action::MuteSound(v) => {
                 let _ = self.server.store.update_settings(|s| s.mute_sound = v);
             }
@@ -413,6 +507,39 @@ impl App {
                 let _ = self.server.store.update_settings(|s| s.autostart = v);
                 crate::autostart::set(v);
             }
+        }
+    }
+
+    /// Keeps the network announcement, so a new computer name can be announced.
+    pub fn set_advertiser(&self, advertiser: Advertiser) {
+        *self.advertiser.lock().unwrap() = Some(advertiser);
+    }
+
+    /// Does what a shortcut says. `Open` is for the window code to handle.
+    pub fn run_shortcut(&self, action: &str) {
+        let (connected, _, phone) = self.phone_json();
+        let phone_on = connected && phone.is_object();
+        let flag = |k: &str| phone[k].as_bool().unwrap_or(false);
+        match action {
+            "toggle_mute" => {
+                self.toggle_mute();
+            }
+            "mute" if phone_on => self.set_phone(json!({"muted": true})),
+            "unmute" if phone_on => self.set_phone(json!({"muted": false})),
+            "volume_up" | "volume_down" if phone_on => {
+                let now = phone["volume"].as_f64().unwrap_or(1.0) as f32;
+                let step = if action == "volume_up" { 0.1 } else { -0.1 };
+                let next = ((now + step) * 10.0).round() / 10.0;
+                self.set_phone(json!({"volume": next.clamp(0.0, 3.0)}));
+            }
+            "toggle_listen" => {
+                let on = self.server.store.settings().monitor_enabled;
+                self.act(Action::Monitor(!on));
+            }
+            "toggle_noise" if phone_on => self.act(Action::Noise(!flag("noise"))),
+            "toggle_echo" if phone_on => self.act(Action::Echo(!flag("echo"))),
+            "disconnect" => self.act(Action::Disconnect),
+            _ => {}
         }
     }
 

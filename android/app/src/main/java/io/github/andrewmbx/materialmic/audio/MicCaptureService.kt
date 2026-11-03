@@ -636,7 +636,7 @@ class MicCaptureService : Service() {
         val live = LiveControls.state.value
         if (live.muted) {
             buffer.fill(0, 0, count)
-        } else if (live.volume != 1f) {
+        } else if (live.volume < 1f) {
             val factor = live.volume
             for (i in 0 until count) {
                 buffer[i] = (buffer[i] * factor).toInt()

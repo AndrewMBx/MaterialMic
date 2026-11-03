@@ -22,3 +22,18 @@ pub fn b64(bytes: &[u8]) -> String {
 pub fn unb64(text: &str) -> Result<Vec<u8>> {
     Ok(STANDARD.decode(text)?)
 }
+
+/// Opens a web address in the default browser (only http and https addresses).
+pub fn open_url(url: &str) {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        unsafe {
+            ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), std::ptr::null(), std::ptr::null(), 1);
+        }
+    }
+}

@@ -10,6 +10,8 @@ use crate::strings::Strings;
 use crate::theme::Palette;
 use std::collections::HashMap;
 
+mod prefs;
+
 /// The smallest size (logical pixels) at which everything still fits, and the usual size.
 pub const MIN_SIZE: (f32, f32) = (640.0, 548.0);
 pub const DEFAULT_SIZE: (f32, f32) = (720.0, 568.0);
@@ -50,6 +52,10 @@ pub struct Input {
     pub unfocused: bool,
     /// A key was pressed: (modifiers, key code), modifiers as for `RegisterHotKey`.
     pub key: Option<(u32, u32)>,
+    /// Characters typed (for text fields).
+    pub typed: String,
+    /// The person turned animations off: things jump to their final state.
+    pub reduce_motion: bool,
 }
 
 /// What the title bar's round buttons ask the window to do.
@@ -90,6 +96,8 @@ enum PopKind {
     Mic,
     Output,
     MonitorDevice,
+    /// The action of one row of the shortcuts list.
+    ShortcutAction(usize),
 }
 
 struct Popup {
@@ -110,7 +118,12 @@ pub struct Ui {
     phones_open: bool,
     prefs_open: bool,
     /// Waiting for the person to press the new shortcut.
-    capturing: bool,
+    capturing: Option<usize>,
+    /// The page of the preferences that is showing, and how far the shortcut list is scrolled.
+    prefs_page: usize,
+    list_scroll: f32,
+    /// Text being typed in a field.
+    editing: Option<prefs::Edit>,
     /// Parts of the title bar that are buttons (the rest drags the window).
     nodrag: Vec<Rect>,
     anim: HashMap<u32, f32>,
@@ -166,7 +179,10 @@ impl Ui {
             popup: None,
             phones_open: false,
             prefs_open: false,
-            capturing: false,
+            capturing: None,
+            prefs_page: 0,
+            list_scroll: 0.0,
+            editing: None,
             nodrag: Vec::new(),
             anim: HashMap::new(),
             anim_speed: HashMap::new(),
@@ -190,7 +206,12 @@ impl Ui {
 
     /// The window wants the next key press for the new shortcut.
     pub fn capturing(&self) -> bool {
-        self.capturing
+        self.capturing.is_some()
+    }
+
+    /// A text field is being edited.
+    pub fn editing(&self) -> bool {
+        self.editing.is_some()
     }
 
     pub fn open_preferences(&mut self) {
@@ -275,6 +296,11 @@ impl Frame<'_> {
         // instead of jumping most of the way in the first frame.
         const STIFFNESS: f32 = 800.0;
         let damping = 2.0 * STIFFNESS.sqrt();
+        if self.input.reduce_motion {
+            self.ui.anim.insert(wid, target);
+            self.ui.anim_speed.insert(wid, 0.0);
+            return target;
+        }
         let mut x = *self.ui.anim.entry(wid).or_insert(target);
         let mut speed = self.ui.anim_speed.get(&wid).copied().unwrap_or(0.0);
         if (target - x).abs() < 0.002 && speed.abs() < 0.02 {
@@ -595,8 +621,10 @@ impl Frame<'_> {
                 self.out.actions.push(Action::Pair(false));
             } else if self.ui.popup.is_some() {
                 self.ui.popup = None;
-            } else if self.ui.capturing {
-                self.ui.capturing = false;
+            } else if self.ui.capturing.is_some() {
+                self.ui.capturing = None;
+            } else if self.ui.editing.is_some() {
+                self.ui.editing = None;
             } else if self.ui.prefs_open {
                 self.ui.prefs_open = false;
             } else {
@@ -827,7 +855,7 @@ impl Frame<'_> {
         let shown = self.held(vol_id, phone.volume);
         self.text(self.s.volume, x, vy + 8.0, 13.0, Weight::Regular, p.on_surface, Align::Left);
         self.text(&format!("{}%", (shown * 100.0).round()), x + inner, vy + 8.0, 13.0, Weight::Semi, p.primary, Align::Right);
-        if let Some(v) = self.slider("volume", Rect::new(x, vy + 22.0, inner, 28.0), phone.volume, 2.0, true) {
+        if let Some(v) = self.slider("volume", Rect::new(x, vy + 22.0, inner, 28.0), phone.volume, 3.0, true) {
             self.out.actions.push(Action::Volume(v));
         }
 
@@ -1025,6 +1053,7 @@ impl Frame<'_> {
                         }
                         PopKind::Output => Action::Output(value),
                         PopKind::MonitorDevice => Action::MonitorDevice(value),
+                        PopKind::ShortcutAction(row) => Action::ShortcutAction(row, value),
                     };
                     self.out.actions.push(action);
                     closed = true;
@@ -1121,73 +1150,6 @@ impl Frame<'_> {
         }
     }
 
-    fn prefs_dialog(&mut self) {
-        if !self.ui.prefs_open || self.snap.pairing.is_some() {
-            return;
-        }
-        let p = self.pal;
-        let prefs = self.snap.prefs.clone();
-        let r = self.dialog_frame(400.0, 448.0);
-        self.text(self.s.prefs, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
-
-        // Shortcut: a button that listens for the next keys.
-        self.text(self.s.shortcut, r.x + 28.0, r.y + 80.0, 14.0, Weight::Regular, p.on_surface, Align::Left);
-        let capturing = self.ui.capturing;
-        let label = if capturing {
-            self.s.shortcut_press.to_string()
-        } else if prefs.hotkey.1 == 0 {
-            self.s.shortcut_none.to_string()
-        } else {
-            hotkey_label(prefs.hotkey.0, prefs.hotkey.1)
-        };
-        let bw = (self.cv.text_width(&label, 13.5, Weight::Semi) + 40.0).max(120.0);
-        let key = Rect::new(r.x + 28.0, r.y + 96.0, bw, 40.0);
-        if self.button("shortcut", key, &label, capturing) {
-            self.ui.capturing = !capturing;
-        }
-        if !capturing && prefs.hotkey.1 != 0 {
-            let remove = Rect::new(key.right() + 8.0, key.y, 96.0, 40.0);
-            if self.text_button("shortcut-remove", remove, self.s.shortcut_remove) {
-                self.out.actions.push(Action::Hotkey(0, 0));
-            }
-        }
-        if capturing {
-            if let Some((mods, vk)) = self.input.key {
-                let clear = matches!(vk, 0x08 | 0x2E) && mods == 0;
-                let fkey = (0x70..=0x87).contains(&vk);
-                if clear {
-                    self.out.actions.push(Action::Hotkey(0, 0));
-                    self.ui.capturing = false;
-                } else if mods & (1 | 2 | 8) != 0 || fkey || matches!(vk, 0x05 | 0x06) || (vk == 0x04 && mods != 0) {
-                    self.out.actions.push(Action::Hotkey(mods, vk));
-                    self.ui.capturing = false;
-                }
-            }
-        }
-
-        let sound = Rect::new(r.x + 28.0, r.y + 164.0, r.w - 56.0, 48.0);
-        if let Some(v) = self.switch_row("mute-sound", sound, self.s.mute_sound, prefs.mute_sound, true) {
-            self.out.actions.push(Action::MuteSound(v));
-        }
-        let vary = Rect::new(r.x + 28.0, r.y + 220.0, r.w - 56.0, 48.0);
-        if let Some(v) = self.switch_row("mute-vary", vary, self.s.mute_vary, prefs.mute_vary, prefs.mute_sound) {
-            self.out.actions.push(Action::MuteVary(v));
-        }
-        let link = Rect::new(r.x + 28.0, r.y + 276.0, r.w - 56.0, 48.0);
-        if let Some(v) = self.switch_row("link-sound", link, self.s.link_sound, prefs.link_sound, true) {
-            self.out.actions.push(Action::LinkSound(v));
-        }
-        let auto = Rect::new(r.x + 28.0, r.y + 332.0, r.w - 56.0, 48.0);
-        if let Some(v) = self.switch_row("autostart", auto, self.s.autostart, prefs.autostart, true) {
-            self.out.actions.push(Action::Autostart(v));
-        }
-        let close = Rect::new(r.right() - 24.0 - 96.0, r.bottom() - 20.0 - 40.0, 96.0, 40.0);
-        if self.button("close-prefs", close, self.s.close, false) {
-            self.ui.prefs_open = false;
-            self.ui.capturing = false;
-        }
-    }
-
     fn pairing_dialog(&mut self) {
         let Some((name, code)) = self.snap.pairing.clone() else { return };
         let p = self.pal;
@@ -1263,7 +1225,7 @@ impl Frame<'_> {
         self.cv.icon_mic(mute.x + 30.0, mute.cy(), 24.0, with_alpha(fg, a), if muted { Some(bg) } else { None });
         let label = if muted { s.tray_unmute } else { s.tray_mute };
         self.text(label, mute.x + 54.0, mute.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
-        let hk = self.snap.prefs.hotkey;
+        let hk = self.snap.prefs.mute_keys();
         if hk.1 != 0 {
             let text = hotkey_label(hk.0, hk.1);
             self.text(&text, mute.right() - 16.0, mute.cy(), 11.5, Weight::Regular, with_alpha(fg, (a as f32 * 0.8) as u8), Align::Right);

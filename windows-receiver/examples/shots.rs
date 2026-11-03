@@ -3,6 +3,7 @@
 
 use materialmic::app::*;
 use materialmic::gfx::Canvas;
+use materialmic::store::Shortcut;
 use materialmic::strings::{EN, PT};
 use materialmic::theme::palette;
 use materialmic::ui::{Input, Ui, DEFAULT_SIZE, MENU_H, MENU_SHADOW, MENU_W};
@@ -42,7 +43,7 @@ fn snapshot(connected: bool) -> Snapshot {
         trying: None,
         failed: None,
         stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
-        prefs: Prefs { hotkey: (3, 0x4D), mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
+        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
         version: "0.0.10",
         pairing: None,
     }
@@ -92,6 +93,17 @@ fn main() {
     shot(&dir, "pairing-dark", &pairing, blue, true, 1.0, size, nothing);
     shot(&dir, "phones-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (460.0, 26.0)));
     shot(&dir, "prefs-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (562.0, 26.0)));
+    for (i, name) in ["system", "look", "keys", "sounds", "link", "about"].iter().enumerate() {
+        let y = 230.0 - 96.0 + i as f32 * 48.0;
+        shot(&dir, &format!("prefs-{name}-dark"), &snapshot(true), blue, true, 1.0, size, move |ui, cv, snap| {
+            click(ui, cv, snap, (562.0, 26.0));
+            click(ui, cv, snap, (96.0, y));
+        });
+    }
+    shot(&dir, "prefs-keys-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| {
+        click(ui, cv, snap, (562.0, 26.0));
+        click(ui, cv, snap, (96.0, 230.0));
+    });
     shot(&dir, "connected-gray-light", &snapshot(true), blue, false, 1.0, size, nothing);
     let mut failing = snapshot(false);
     failing.failed = Some("b".into());

@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.15] - 2026-11-03
+
+### Receiver (Windows)
+- Preferences redesigned with categories (System, Appearance, Shortcuts, Sounds, Connection, About).
+- Shortcuts for every function (mute, volume, listen, noise, echo, open, disconnect): as many as
+  you want, each with its own keys (keyboard or mouse buttons), an on/off switch and a remove button.
+- "Minimize to the tray" option, light/dark/automatic theme, and an option to turn animations off.
+- You can rename this computer; phones show the new name.
+- Volume can go up to 300% (the PC amplifies, with a limiter against clipping).
+- About page with the author credit.
+
+### Phone (Android)
+- The volume slider goes up to 300%.
+
 ## [0.0.14] - 2026-11-02
 
 ### Receiver (Windows)

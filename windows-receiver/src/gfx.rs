@@ -292,6 +292,18 @@ impl Canvas {
         }
     }
 
+    /// A heart, filled.
+    pub fn icon_heart(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let mut pb = PathBuilder::new();
+        pb.move_to(cx, cy + 0.42 * s);
+        pb.cubic_to(cx - 0.70 * s, cy - 0.02 * s, cx - 0.46 * s, cy - 0.52 * s, cx, cy - 0.20 * s);
+        pb.cubic_to(cx + 0.46 * s, cy - 0.52 * s, cx + 0.70 * s, cy - 0.02 * s, cx, cy + 0.42 * s);
+        pb.close();
+        if let Some(p) = pb.finish() {
+            self.fill(&p, c);
+        }
+    }
+
     /// The power symbol: a ring with a gap at the top and a bar going into it.
     pub fn icon_power(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let mut pb = PathBuilder::new();

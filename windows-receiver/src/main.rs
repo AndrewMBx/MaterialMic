@@ -97,10 +97,10 @@ fn main() -> Result<()> {
         let listener = TcpListener::bind("0.0.0.0:0")?;
         let tcp_port = listener.local_addr()?.port();
         // Keep the announcement alive for as long as the program runs.
-        let daemon = advertise(&name, &store.pc_id(), tcp_port)?;
+        let daemon = advertise(&server.display_name(), &store.pc_id(), tcp_port)?;
         app.wake.set_control_port(tcp_port);
         app.wake.watch(&daemon);
-        std::mem::forget(daemon);
+        app.set_advertiser(materialmic::app::Advertiser { daemon, id: store.pc_id(), port: tcp_port });
         let server = server.clone();
         std::thread::spawn(move || {
             let _ = server.serve(listener);
@@ -111,7 +111,7 @@ fn main() -> Result<()> {
     }
 
     if args.console {
-        println!("Commands: mute, unmute, vol <0-2>, echo|noise|gain on|off, state, stats, quit");
+        println!("Commands: mute, unmute, vol <0-3>, echo|noise|gain on|off, state, stats, quit");
         console_loop(&app)?;
         return Ok(());
     }
@@ -120,7 +120,7 @@ fn main() -> Result<()> {
     #[cfg(not(windows))]
     {
         // The window is Windows-only; elsewhere the receiver is driven from the console.
-        println!("No window on this system. Commands: mute, unmute, vol <0-2>, echo|noise|gain on|off, state, stats, quit");
+        println!("No window on this system. Commands: mute, unmute, vol <0-3>, echo|noise|gain on|off, state, stats, quit");
         console_loop(&app)?;
         Ok(())
     }
@@ -138,7 +138,7 @@ fn console_loop(app: &Arc<App>) -> Result<()> {
         let ok = match words.as_slice() {
             ["mute"] => controller.set(json!({"muted": true})),
             ["unmute"] => controller.set(json!({"muted": false})),
-            ["vol", v] => v.parse::<f64>().is_ok_and(|v| controller.set(json!({"volume": v.clamp(0.0, 2.0)}))),
+            ["vol", v] => v.parse::<f64>().is_ok_and(|v| controller.set(json!({"volume": v.clamp(0.0, 3.0)}))),
             [fx @ ("echo" | "noise" | "gain"), onoff @ ("on" | "off")] => {
                 controller.set(json!({ *fx: *onoff == "on" }))
             }

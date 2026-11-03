@@ -20,6 +20,32 @@ pub struct Phone {
     pub last_used: u64,
 }
 
+/// One keyboard or mouse shortcut: what it does and which keys trigger it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Shortcut {
+    /// One of [`SHORTCUT_ACTIONS`].
+    pub action: String,
+    /// Modifiers as Windows names them for `RegisterHotKey` (Alt 1, Ctrl 2, Shift 4, Win 8).
+    pub mods: u32,
+    /// Key code (virtual key); 0 means not set yet.
+    pub key: u32,
+    pub enabled: bool,
+}
+
+/// Everything a shortcut can do.
+pub const SHORTCUT_ACTIONS: [&str; 10] = [
+    "toggle_mute",
+    "mute",
+    "unmute",
+    "volume_up",
+    "volume_down",
+    "toggle_listen",
+    "toggle_noise",
+    "toggle_echo",
+    "open",
+    "disconnect",
+];
+
 /// Things the person can change in the receiver's window.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -34,10 +60,26 @@ pub struct Settings {
     pub monitor_device: String,
     #[serde(default = "default_volume")]
     pub monitor_volume: f32,
-    /// Global shortcut that mutes the phone: (modifiers, key code) as Windows defines them.
-    /// Key code 0 means no shortcut.
+    /// The old single mute shortcut, only read once to fill `shortcuts`.
     #[serde(default = "default_hotkey")]
     pub mute_hotkey: (u32, u32),
+    /// Global shortcuts (keyboard or mouse buttons) for the program's functions.
+    #[serde(default)]
+    pub shortcuts: Vec<Shortcut>,
+    #[serde(default)]
+    pub shortcuts_ready: bool,
+    /// The minimize button hides the window in the tray instead of the taskbar.
+    #[serde(default)]
+    pub minimize_to_tray: bool,
+    /// The name phones see for this computer; empty means the computer's own name.
+    #[serde(default)]
+    pub pc_name: String,
+    /// 0 follows Windows, 1 is light, 2 is dark.
+    #[serde(default)]
+    pub theme: u8,
+    /// Animate the interface (turn off for none).
+    #[serde(default = "default_true")]
+    pub animations: bool,
     /// Play a small sound when the microphone is muted or unmuted.
     #[serde(default = "default_true")]
     pub mute_sound: bool,
@@ -79,6 +121,12 @@ impl Default for Settings {
             monitor_device: String::new(),
             monitor_volume: 1.0,
             mute_hotkey: DEFAULT_HOTKEY,
+            shortcuts: Vec::new(),
+            shortcuts_ready: false,
+            minimize_to_tray: false,
+            pc_name: String::new(),
+            theme: 0,
+            animations: true,
             mute_sound: true,
             mute_vary: true,
             link_sound: true,
@@ -107,6 +155,14 @@ impl Store {
             Some(p) if p.exists() => serde_json::from_slice(&std::fs::read(p)?)?,
             _ => Data::default(),
         };
+        // First run with shortcuts: the old mute shortcut becomes the first one.
+        if !data.settings.shortcuts_ready {
+            let (mods, key) = data.settings.mute_hotkey;
+            if key != 0 {
+                data.settings.shortcuts.push(Shortcut { action: "toggle_mute".into(), mods, key, enabled: true });
+            }
+            data.settings.shortcuts_ready = true;
+        }
         if data.pc_id.is_empty() {
             let mut id = [0u8; 16];
             rand::rngs::OsRng.fill_bytes(&mut id);
@@ -145,6 +201,23 @@ impl Store {
             }
         }
         let _ = self.save();
+    }
+
+    /// A phone told us it has a new name.
+    pub fn rename_phone(&self, id: &str, name: &str) {
+        let changed = {
+            let mut data = self.data.lock().unwrap();
+            match data.phones.iter_mut().find(|p| p.id == id) {
+                Some(phone) if phone.name != name && !name.is_empty() => {
+                    phone.name = name.to_string();
+                    true
+                }
+                _ => false,
+            }
+        };
+        if changed {
+            let _ = self.save();
+        }
     }
 
     pub fn remove_phone(&self, id: &str) -> Result<()> {
