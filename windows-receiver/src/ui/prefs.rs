@@ -115,15 +115,20 @@ impl Frame<'_> {
         if let Some(i) = self.segmented_n("theme", Rect::new(c.x, c.y + 28.0, c.w, 44.0), &labels, prefs.theme as usize) {
             self.out.actions.push(Action::Theme(i as u8));
         }
-        let row = Rect::new(c.x, c.y + 96.0, c.w, 48.0);
+        let row = Rect::new(c.x, c.y + 88.0, c.w, 48.0);
         if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
             self.out.actions.push(Action::Animations(v));
         }
-        let row = Rect::new(c.x, c.y + 152.0, c.w, 48.0);
+        let row = Rect::new(c.x, c.y + 140.0, c.w, 48.0);
         if let Some(v) = self.switch_row("native-text", row, s.native_text, prefs.native_text, true) {
             self.out.actions.push(Action::NativeText(v));
         }
-        self.note(c, c.y + 152.0 + ROW + 4.0 - 8.0 + 8.0, s.native_text_note);
+        self.note(c, c.y + 140.0 + 48.0 + 12.0, s.native_text_note);
+        let row = Rect::new(c.x, c.y + 232.0, c.w, 48.0);
+        if let Some(v) = self.switch_row("exp-window", row, s.exp_window, prefs.experimental_window, true) {
+            self.out.actions.push(Action::ExperimentalWindow(v));
+        }
+        self.note(c, c.y + 232.0 + 48.0 + 12.0, s.exp_window_note);
     }
 
     fn page_sounds(&mut self, c: Rect) {

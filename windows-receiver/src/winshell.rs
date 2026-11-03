@@ -74,6 +74,12 @@ const WM_MUTE_CHANGED: u32 = WM_APP + 3;
 const WM_FRAME: u32 = WM_APP + 4;
 /// A phone connected (1) or went away (0).
 const WM_LINK_CHANGED: u32 = WM_APP + 5;
+/// Draw the experimental (layered) window now.
+const WM_PAINT_NOW: u32 = WM_APP + 6;
+/// The experimental window did not work: go back to the classic one.
+const WM_LAYERED_FAILED: u32 = WM_APP + 7;
+/// Open the main window again (its style was changed in the preferences).
+const WM_REOPEN_WINDOW: u32 = WM_APP + 8;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
@@ -147,6 +153,28 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// The main window is the experimental kind (it is never invalidated; it is drawn on request).
+static LAYERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PAINT_QUEUED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Asks for the main window to be drawn again.
+fn invalidate(hwnd: HWND) {
+    unsafe {
+        if LAYERED.load(Ordering::Relaxed) {
+            if !PAINT_QUEUED.swap(true, Ordering::Relaxed) {
+                PostMessageW(hwnd, WM_PAINT_NOW, 0, 0);
+            }
+        } else {
+            InvalidateRect(hwnd, null(), 0);
+        }
+    }
+}
+
+/// Started with `--classic`: the plain Windows window, whatever the preferences say.
+fn classic_forced() -> bool {
+    std::env::args().any(|a| a == "--classic")
+}
+
 fn lo(v: isize) -> i32 {
     (v & 0xffff) as u16 as i16 as i32
 }
@@ -173,6 +201,10 @@ struct Win {
     closing: Option<Instant>,
     /// The frame clock, while something is animating (see `drive`).
     clock: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// The main window only: the experimental kind, drawn by us with per-pixel transparency.
+    layered: bool,
+    /// The experimental window has shown a picture at least once.
+    painted: bool,
 }
 
 impl Drop for Win {
@@ -559,6 +591,19 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             }
             0
         }
+        WM_LAYERED_FAILED => {
+            // The experimental window did not work: back to the classic one, for good.
+            with_shell(|sh| {
+                let _ = sh.app.server.store.update_settings(|s| s.experimental_window = false);
+                sh.snap = sh.app.snapshot();
+            });
+            reopen_window();
+            0
+        }
+        WM_REOPEN_WINDOW => {
+            reopen_window();
+            0
+        }
         WM_LINK_CHANGED => {
             if let Some(s) = with_shell(|sh| sh.app.server.store.settings()) {
                 if s.link_sound {
@@ -715,6 +760,8 @@ fn show_menu() {
             origin: (x - edge, y - edge),
             closing: None,
             clock: None,
+            layered: false,
+            painted: false,
         };
         with_shell(|sh| {
             let mut menu = menu;
@@ -968,16 +1015,16 @@ fn show_window() {
         sh.snap = sh.app.snapshot();
         sh.dark = crate::accent::apps_use_dark();
         sh.accent = crate::accent::system_accent_rgb();
-        (sh.strings, palette_now(sh))
+        (sh.strings, palette_now(sh), sh.snap.prefs.experimental_window && !classic_forced())
     }) else {
         return;
     };
-    let (strings, pal) = started;
+    let (strings, pal, layered) = started;
     unsafe {
         let dpi = GetDpiForSystem();
         let scale = dpi as f32 / 96.0;
         let hwnd = CreateWindowExW(
-            0,
+            if layered { WS_EX_LAYERED } else { 0 },
             wide("MaterialMic.Window").as_ptr(),
             wide(strings.app).as_ptr(),
             WS_OVERLAPPEDWINDOW,
@@ -997,10 +1044,12 @@ fn show_window() {
         let scale = dpi as f32 / 96.0;
         // No standard frame: the window draws its own title bar. Windows still gives it a shadow
         // and rounded corners (from the thin extended frame) and handles resizing and snapping.
-        let margins = Margins { left: 1, right: 1, top: 1, bottom: 1 };
-        DwmExtendFrameIntoClientArea(hwnd, &margins as *const Margins as *const _);
-        let round = DWMWCP_ROUND;
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as *const _, 4);
+        if !layered {
+            let margins = Margins { left: 1, right: 1, top: 1, bottom: 1 };
+            DwmExtendFrameIntoClientArea(hwnd, &margins as *const Margins as *const _);
+            let round = DWMWCP_ROUND;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as *const _, 4);
+        }
         SetWindowPos(
             hwnd,
             null_mut(),
@@ -1033,7 +1082,11 @@ fn show_window() {
             origin: (0, 0),
             closing: None,
             clock: None,
+            layered,
+            painted: false,
         };
+        LAYERED.store(layered, Ordering::Relaxed);
+        PAINT_QUEUED.store(false, Ordering::Relaxed);
         with_shell(|sh| {
             sh.shown_dark = effective_dark(sh);
             sh.shown_accent = sh.accent;
@@ -1044,9 +1097,19 @@ fn show_window() {
         });
         SetTimer(hwnd, TIMER_POLL, 100, None);
         SetTimer(hwnd, TIMER_METER, 16, None);
+        if layered {
+            let mut rect: RECT = std::mem::zeroed();
+            GetWindowRect(hwnd, &mut rect);
+            with_shell(|sh| {
+                if let Some(win) = sh.win.as_mut() {
+                    win.origin = (rect.left, rect.top);
+                    win.born = Instant::now();
+                }
+            });
+        }
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
-        InvalidateRect(hwnd, null(), 0);
+        invalidate(hwnd);
     }
     open_wanted_preferences();
 }
@@ -1057,7 +1120,7 @@ fn open_wanted_preferences() {
             sh.want_prefs = false;
             if let Some(win) = sh.win.as_mut() {
                 win.ui.open_preferences();
-                unsafe { InvalidateRect(win.hwnd, null(), 0) };
+                unsafe { invalidate(win.hwnd) };
             }
         }
     });
@@ -1066,6 +1129,7 @@ fn open_wanted_preferences() {
 fn close_window(hwnd: HWND) {
     // Take the window out first: destroying it sends messages that come back to us.
     let win = with_shell(|sh| sh.win.take()).flatten();
+    LAYERED.store(false, Ordering::Relaxed);
     unsafe {
         DestroyWindow(hwnd);
     }
@@ -1149,7 +1213,7 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
         if menu {
             paint_menu(sh);
         } else {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { invalidate(hwnd) };
         }
     }
 }
@@ -1187,6 +1251,151 @@ fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     }
 }
 
+const WINDOW_RADIUS: f32 = 24.0;
+const WINDOW_OPEN_SECS: f32 = 0.2;
+const WINDOW_CLOSE_SECS: f32 = 0.14;
+
+/// Rounds the corners of a premultiplied picture by fading the pixels outside the curve.
+fn round_corners(pixels: &mut [u8], w: usize, h: usize, radius: usize) {
+    if radius == 0 || w < 2 * radius || h < 2 * radius {
+        return;
+    }
+    let r = radius as f32;
+    for cy in 0..radius {
+        for cx in 0..radius {
+            // Distance from the center of the curve, to the middle of this pixel.
+            let dx = r - (cx as f32 + 0.5);
+            let dy = r - (cy as f32 + 0.5);
+            let cover = (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+            if cover >= 1.0 {
+                continue;
+            }
+            for (x, y) in [(cx, cy), (w - 1 - cx, cy), (cx, h - 1 - cy), (w - 1 - cx, h - 1 - cy)] {
+                let i = (y * w + x) * 4;
+                for k in 0..4 {
+                    pixels[i + k] = (pixels[i + k] as f32 * cover).round() as u8;
+                }
+            }
+        }
+    }
+}
+
+/// Draws the experimental main window and hands the picture to Windows with per-pixel
+/// transparency: rounded corners, and a fade and slide of its own when it opens and closes.
+fn paint_layered(sh: &mut Shell) {
+    let pal = palette_now(sh);
+    let Some(win) = sh.win.as_mut() else { return };
+    if !win.layered || unsafe { IsIconic(win.hwnd) } != 0 {
+        return;
+    }
+    win.input.dt = frame_time(win);
+    win.input.now_ms = sh.start.elapsed().as_millis() as u64;
+    let out = win.ui.frame(&mut win.canvas, &sh.snap, &win.input);
+    let motion = !win.input.reduce_motion;
+    let open = if motion { (win.born.elapsed().as_secs_f32() / WINDOW_OPEN_SECS).clamp(0.0, 1.0) } else { 1.0 };
+    let mut eased = 1.0 - (1.0 - open).powi(3);
+    let mut leaving = false;
+    if let Some(since) = win.closing {
+        let gone = if motion { (since.elapsed().as_secs_f32() / WINDOW_CLOSE_SECS).clamp(0.0, 1.0) } else { 1.0 };
+        if gone >= 1.0 {
+            // Done fading: the window goes away.
+            let hwnd = win.hwnd;
+            sh.win = None;
+            LAYERED.store(false, Ordering::Relaxed);
+            unsafe { DestroyWindow(hwnd) };
+            sync_hotkey(sh);
+            trim_memory();
+            return;
+        }
+        eased *= (1.0 - gone).powi(2);
+        leaving = true;
+    }
+    win.animating = out.animating || open < 1.0 || leaving;
+    win.hand = out.hand;
+    let moving = win.animating;
+    drive(win, moving);
+
+    let (w, h) = (win.canvas.width(), win.canvas.height());
+    let scale = win.scale;
+    let maximized = win.input.maximized;
+    if !maximized {
+        win.canvas.stroke_rrect(
+            crate::gfx::Rect::new(0.5, 0.5, w as f32 / scale - 1.0, h as f32 / scale - 1.0),
+            WINDOW_RADIUS,
+            1.0,
+            crate::gfx::with_alpha(pal.outline, 90),
+        );
+    }
+    let radius = if maximized { 0 } else { (WINDOW_RADIUS * scale).round() as usize };
+    let pixels = win.canvas.pixels_mut();
+    round_corners(pixels, w as usize, h as usize, radius);
+    for px in pixels.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    let hwnd = win.hwnd;
+    let at = if eased < 0.999 {
+        Some(POINT { x: win.origin.0, y: win.origin.1 + ((1.0 - eased) * 12.0 * scale) as i32 })
+    } else {
+        None
+    };
+    let ok = unsafe {
+        let screen = GetDC(null_mut());
+        let memory = CreateCompatibleDC(screen);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w as i32,
+            biHeight: -(h as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: 0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        };
+        let mut bits: *mut core::ffi::c_void = null_mut();
+        let bitmap = CreateDIBSection(screen, &info, 0, &mut bits, null_mut(), 0);
+        let mut ok = false;
+        if !bitmap.is_null() && !bits.is_null() {
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
+            let old = SelectObject(memory, bitmap);
+            let size = SIZE { cx: w as i32, cy: h as i32 };
+            let source = POINT { x: 0, y: 0 };
+            let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (eased.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: 1 };
+            let dest = at.as_ref().map(|p| p as *const POINT).unwrap_or(null());
+            ok = UpdateLayeredWindow(hwnd, screen, dest, &size, memory, &source, 0, &blend, 2) != 0;
+            SelectObject(memory, old);
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        DeleteDC(memory);
+        ReleaseDC(null_mut(), screen);
+        ok
+    };
+    if ok {
+        win.painted = true;
+    } else {
+        unsafe { PostMessageW(sh.tray, WM_LAYERED_FAILED, 0, 0) };
+    }
+}
+
+/// Closes the main window and opens it again (its style changed, or the experimental one failed).
+fn reopen_window() {
+    let hwnd = with_shell(|sh| {
+        let open = sh.win.as_ref().map(|w| w.ui.preferences_open()).unwrap_or(false);
+        sh.want_prefs = open;
+        sh.win.as_ref().map(|w| w.hwnd)
+    })
+    .flatten();
+    if let Some(hwnd) = hwnd {
+        close_window(hwnd);
+    }
+    show_window();
+}
+
 /// Every 100 ms: look for changes in the receiver, the theme and the accent color.
 fn poll(sh: &mut Shell) {
     let Some(hwnd) = sh.win.as_ref().map(|w| w.hwnd) else { return };
@@ -1209,6 +1418,14 @@ fn poll(sh: &mut Shell) {
         }
         changed = true;
     }
+    // The window style was changed in the preferences (or the experimental one never showed up).
+    let want_layered = sh.snap.prefs.experimental_window && !classic_forced();
+    let stuck = sh.win.as_ref().map(|w| w.layered && !w.painted && w.born.elapsed() > Duration::from_secs(2)).unwrap_or(false);
+    if stuck {
+        unsafe { PostMessageW(sh.tray, WM_LAYERED_FAILED, 0, 0) };
+    } else if sh.win.as_ref().map(|w| w.layered != want_layered).unwrap_or(false) {
+        unsafe { PostMessageW(sh.tray, WM_REOPEN_WINDOW, 0, 0) };
+    }
     let reduce = !sh.snap.prefs.animations;
     let native = sh.snap.prefs.native_text;
     if let Some(win) = sh.win.as_mut() {
@@ -1216,7 +1433,7 @@ fn poll(sh: &mut Shell) {
         win.canvas.set_native_text(native);
     }
     if changed && unsafe { IsIconic(hwnd) } == 0 {
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { invalidate(hwnd) };
     }
 }
 
@@ -1248,8 +1465,17 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
-            with_shell(|sh| paint(sh, hdc));
+            if LAYERED.load(Ordering::Relaxed) {
+                with_shell(paint_layered);
+            } else {
+                with_shell(|sh| paint(sh, hdc));
+            }
             EndPaint(hwnd, &ps);
+            0
+        }
+        WM_PAINT_NOW => {
+            PAINT_QUEUED.store(false, Ordering::Relaxed);
+            with_shell(paint_layered);
             0
         }
         WM_ERASEBKGND => 1,
@@ -1300,7 +1526,7 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         win.input.maximized = wparam == SIZE_MAXIMIZED;
                     }
                 });
-                InvalidateRect(hwnd, null(), 0);
+                invalidate(hwnd);
             }
             0
         }
@@ -1311,7 +1537,7 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     win.input.unfocused = inactive;
                 }
             });
-            InvalidateRect(hwnd, null(), 0);
+            invalidate(hwnd);
             0
         }
         WM_GETMINMAXINFO => {
@@ -1453,7 +1679,7 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_FRAME => {
-            InvalidateRect(hwnd, null(), 0);
+            invalidate(hwnd);
             0
         }
         WM_TIMER => {
@@ -1468,20 +1694,37 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         if levels != sh.snap.levels {
                             sh.snap.levels = levels;
                             if unsafe { IsIconic(hwnd) } == 0 {
-                                unsafe { InvalidateRect(hwnd, null(), 0) };
+                                unsafe { invalidate(hwnd) };
                             }
                         }
                     });
                 }
                 TIMER_ANIM => {
-                    InvalidateRect(hwnd, null(), 0);
+                    invalidate(hwnd);
                 }
                 _ => {}
             }
             0
         }
         WM_CLOSE => {
-            close_window(hwnd);
+            // The experimental window fades out first; the classic one just goes.
+            let fading = with_shell(|sh| {
+                let Some(win) = sh.win.as_mut() else { return false };
+                if !win.layered || win.input.reduce_motion || win.closing.is_some() {
+                    return false;
+                }
+                let mut rect: RECT = unsafe { std::mem::zeroed() };
+                unsafe { GetWindowRect(win.hwnd, &mut rect) };
+                win.origin = (rect.left, rect.top);
+                win.closing = Some(Instant::now());
+                true
+            })
+            .unwrap_or(false);
+            if fading {
+                invalidate(hwnd);
+            } else {
+                close_window(hwnd);
+            }
             0
         }
         WM_DESTROY => 0,

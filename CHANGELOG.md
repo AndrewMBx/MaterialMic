@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.16] - 2026-11-03
+
+### Receiver (Windows)
+- Tooltips on the icon-only buttons: they fade in below the button, centered (above it when there
+  is no room).
+- Menus unfold and fold back up, and the arrows of dropdowns turn when they open.
+- Fixed: the action menu of a shortcut was hidden behind the Preferences window.
+- Experimental, off by default (Preferences > Appearance): "Windows text" draws text with
+  Windows' own ClearType, to compare sharpness with Inter.
+- Experimental, off by default: a rounded window (corners like the app's) with its own fade and
+  slide when it opens and closes. It falls back to the normal window by itself if it does not show
+  up, and `--classic` forces the normal window.
+
 ## [0.0.15] - 2026-11-03
 
 ### Receiver (Windows)

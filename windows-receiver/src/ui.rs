@@ -220,6 +220,11 @@ impl Ui {
         self.capturing.is_some()
     }
 
+    /// The preferences dialog is open.
+    pub fn preferences_open(&self) -> bool {
+        self.prefs_open
+    }
+
     /// A text field is being edited.
     pub fn editing(&self) -> bool {
         self.editing.is_some()

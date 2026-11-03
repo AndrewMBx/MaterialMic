@@ -83,6 +83,9 @@ pub struct Settings {
     /// Text drawn by Windows itself (experimental).
     #[serde(default)]
     pub native_text: bool,
+    /// A window with rounded corners and its own animation, drawn by us (experimental).
+    #[serde(default)]
+    pub experimental_window: bool,
     /// Play a small sound when the microphone is muted or unmuted.
     #[serde(default = "default_true")]
     pub mute_sound: bool,
@@ -131,6 +134,7 @@ impl Default for Settings {
             theme: 0,
             animations: true,
             native_text: false,
+            experimental_window: false,
             mute_sound: true,
             mute_vary: true,
             link_sound: true,
