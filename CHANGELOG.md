@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.18] - 2026-11-03
+
+### Phone
+- Turning the phone screen off or on no longer drops the connection: the app keeps the processor and
+  the Wi-Fi awake while it is linked to the PC, and does not take its own sleep for a dead link.
+
+### Receiver (Windows)
+- Waits 25 seconds (was 10) for a sign of life from the phone before giving up on it.
+
 ## [0.0.17] - 2026-11-03
 
 ### Receiver (Windows)

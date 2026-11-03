@@ -2,6 +2,7 @@ package io.github.andrewmbx.materialmic.net
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.PowerManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,11 +63,30 @@ class LinkClient(
     private var failures = 0
     private var thread: Thread? = null
 
+    /**
+     * Keeps the processor awake while the link is up. Without it, turning the screen off lets the
+     * phone sleep, the connection goes quiet for seconds and it looks dead when the screen comes on.
+     */
+    private val cpuLock: PowerManager.WakeLock? = context.applicationContext
+        .getSystemService(PowerManager::class.java)
+        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MaterialMic:link")
+        ?.also { it.setReferenceCounted(false) }
+
     fun start() {
+        try {
+            cpuLock?.acquire()
+        } catch (e: Exception) {
+            // Not allowed here: carry on without it.
+        }
         thread = Thread({ run() }, "MaterialMic-link").also { it.start() }
     }
 
     fun stop() {
+        try {
+            if (cpuLock?.isHeld == true) cpuLock.release()
+        } catch (e: Exception) {
+            // Already released.
+        }
         stopped = true
         connection?.close()
         thread?.interrupt()
@@ -128,9 +148,14 @@ class LinkClient(
     }
 
     private fun connect(address: InetSocketAddress) {
-        val wifiLock = context.applicationContext.getSystemService(WifiManager::class.java)
-            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "MaterialMic:link")
-            ?.also { it.setReferenceCounted(false) }
+        // Low latency only works with the screen on; high performance keeps the Wi-Fi awake
+        // (no power saving) when the screen is off. Hold both.
+        val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
+        val wifiLocks = listOfNotNull(
+            wifi?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "MaterialMic:link"),
+            @Suppress("DEPRECATION")
+            wifi?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MaterialMic:link-awake"),
+        ).onEach { it.setReferenceCounted(false) }
         Socket().use { socket ->
             socket.tcpNoDelay = true
             socket.connect(address, CONNECT_MS)
@@ -165,7 +190,7 @@ class LinkClient(
             udp.connect(InetAddress.getByName(address.hostString), ready.getInt("udp"))
             val conn = Connection(socket, output, seal, udp, ready.getInt("sid"), Crypto.AudioCipher(keys.audio), encoder)
             connection = conn
-            wifiLock?.acquire()
+            wifiLocks.forEach { it.acquire() }
             LinkStatus.set(LinkState(LinkPhase.CONNECTED, pc.name, pc.id))
             lastAddress = address
             failures = 0
@@ -176,7 +201,7 @@ class LinkClient(
                 connection = null
                 conn.close()
                 if (conn.byeReceived && !stopped) onBye(conn.byeByUser)
-                if (wifiLock?.isHeld == true) wifiLock.release()
+                wifiLocks.forEach { if (it.isHeld) it.release() }
             }
         }
     }
@@ -263,8 +288,16 @@ class LinkClient(
             reader.start()
             try {
                 var lastPing = 0L
+                var lastTick = System.currentTimeMillis()
                 while (!closed && !stopped) {
                     val now = System.currentTimeMillis()
+                    // If this loop itself was frozen (the phone slept), the PC's silence says nothing:
+                    // ping now and give it a fresh chance to answer before calling the link dead.
+                    if (now - lastTick > STALL_MS) {
+                        lastHeard = now
+                        lastPing = 0L
+                    }
+                    lastTick = now
                     if (now - lastPing >= PING_MS) {
                         send(JSONObject().put("t", "ping"))
                         lastPing = now
@@ -298,6 +331,7 @@ class LinkClient(
         const val CONNECT_MS = 4_000
         const val PING_MS = 3_000L
         const val DEAD_MS = 10_000L
+        const val STALL_MS = 2_000L
         /** Samples (all channels) in one raw packet; under 1 KiB so it fits one network packet. */
         const val RAW_PACKET_SAMPLES = 480
     }

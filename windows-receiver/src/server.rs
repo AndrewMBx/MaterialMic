@@ -327,8 +327,8 @@ impl Server {
                 }
                 Ok(None) => return Ok(()),
                 Err(RecvTimeoutError::Timeout) => {
-                    if last_heard.elapsed() > Duration::from_secs(10) {
-                        bail!("no message from the phone for 10 seconds");
+                    if last_heard.elapsed() > Duration::from_secs(25) {
+                        bail!("no message from the phone for 25 seconds");
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => return Ok(()),
