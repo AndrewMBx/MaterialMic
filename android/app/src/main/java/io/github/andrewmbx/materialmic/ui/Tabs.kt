@@ -57,7 +57,8 @@ internal fun HomeTab(
     settings: MicSettings,
     activeDeviceLabel: String?,
     link: LinkState,
-    hasPairedPc: Boolean,
+    pcs: List<PairedPc>,
+    selectedPcId: String?,
     muted: Boolean,
     volume: Float,
     onMutedChange: (Boolean) -> Unit,
@@ -66,6 +67,7 @@ internal fun HomeTab(
     onOpenPc: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onSelectPc: (String) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -123,31 +125,14 @@ internal fun HomeTab(
             )
         }
         Spacer(Modifier.height(8.dp))
-        if (capture.running) {
-            FilledTonalButton(
-                onClick = onStop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) {
-                Text(stringResource(R.string.action_stop))
-            }
-        } else {
-            Button(
-                onClick = onStart,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_mic),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_start))
-            }
-        }
+        ConnectSplitButton(
+            running = capture.running,
+            pcs = pcs,
+            selectedId = selectedPcId,
+            onConnect = onStart,
+            onDisconnect = onStop,
+            onSelect = onSelectPc,
+        )
     }
 
     SectionCard {
@@ -191,7 +176,7 @@ internal fun HomeTab(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = linkText(link, hasPairedPc),
+            text = linkText(link, pcs.isNotEmpty()),
             style = MaterialTheme.typography.bodyMedium,
             color = if (link.phase == LinkPhase.CONNECTED) {
                 MaterialTheme.colorScheme.primary
@@ -208,69 +193,6 @@ private fun linkText(link: LinkState, hasPairedPc: Boolean): String = when {
     link.phase == LinkPhase.CONNECTED -> stringResource(R.string.link_connected, link.pcName.orEmpty())
     link.phase == LinkPhase.OFF -> stringResource(R.string.link_off)
     else -> stringResource(R.string.link_searching, link.pcName.orEmpty())
-}
-
-/** The PC screen, opened from the button on Home: paired PCs, PCs on the network, pairing. */
-@Composable
-internal fun PcScreen(
-    link: LinkState,
-    paired: List<PairedPc>,
-    selectedId: String?,
-    nearby: List<FoundPc>,
-    onlineIds: Set<String>,
-    onBack: () -> Unit,
-    onSelect: (String) -> Unit,
-    onForget: (String) -> Unit,
-    onPair: (FoundPc) -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) {
-            Icon(painterResource(R.drawable.ic_back), stringResource(R.string.action_back))
-        }
-        PageTitle(stringResource(R.string.tab_pc))
-    }
-
-    if (paired.isNotEmpty()) {
-        SectionCard(title = stringResource(R.string.pc_paired)) {
-            paired.forEach { pc ->
-                ChoiceRow(
-                    selected = pc.id == selectedId,
-                    title = pc.name,
-                    subtitle = if (pc.id in onlineIds) stringResource(R.string.pc_online) else null,
-                    icon = R.drawable.ic_computer,
-                    onClick = { onSelect(pc.id) },
-                )
-            }
-            selectedId?.let { id ->
-                TextButton(onClick = { onForget(id) }) { Text(stringResource(R.string.pc_forget)) }
-            }
-            Text(
-                text = linkText(link, true),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-
-    SectionCard(title = stringResource(R.string.pc_nearby)) {
-        if (nearby.isEmpty()) {
-            Text(
-                text = stringResource(R.string.pc_none_nearby),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        nearby.forEach { pc ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = pc.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                FilledTonalButton(onClick = { onPair(pc) }) { Text(stringResource(R.string.pc_pair)) }
-            }
-        }
-    }
 }
 
 /** Microphone: which one, stereo, effects, and (folded away) the advanced options. */
@@ -497,6 +419,7 @@ internal fun SettingsTab(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 8.dp),
     )
+    CreditLine(modifier = Modifier.padding(horizontal = 8.dp))
 }
 
 private fun sourceTitle(option: SourceOption): Int = when (option) {

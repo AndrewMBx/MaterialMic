@@ -90,7 +90,10 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val nearby by viewModel.nearby.collectAsStateWithLifecycle()
     // Look for PCs on the network only while the PC screen is open.
     DisposableEffect(showPc) {
-        if (showPc) viewModel.startDiscovery()
+        if (showPc) {
+            viewModel.refreshPcs()
+            viewModel.startDiscovery()
+        }
         onDispose { viewModel.stopDiscovery() }
     }
     BackHandler(enabled = showPc) { showPc = false }
@@ -182,7 +185,8 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             settings = settings,
                             activeDeviceLabel = activeDevice?.label,
                             link = link,
-                            hasPairedPc = viewModel.pcs.isNotEmpty(),
+                            pcs = viewModel.pcs,
+                            selectedPcId = viewModel.selectedPcId,
                             muted = live.muted,
                             volume = live.volume,
                             onMutedChange = { LiveControls.setMuted(it) },
@@ -191,6 +195,10 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             onOpenPc = { showPc = true },
                             onStart = { startOrRequest() },
                             onStop = { MicCaptureService.stop(context) },
+                            onSelectPc = {
+                                viewModel.selectPc(it)
+                                if (capture.running) MicCaptureService.start(context)
+                            },
                         )
 
                         Tab.MICROPHONE -> MicrophoneTab(
@@ -233,6 +241,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                     ) {
                         PcScreen(
                             link = link,
+                            phoneName = viewModel.phoneName,
                             paired = viewModel.pcs,
                             selectedId = viewModel.selectedPcId,
                             nearby = nearby.values.filter { found -> viewModel.pcs.none { it.id == found.id } },
@@ -244,6 +253,14 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             },
                             onForget = {
                                 viewModel.forgetPc(it)
+                                if (capture.running) MicCaptureService.start(context)
+                            },
+                            onRenamePc = { id, name ->
+                                viewModel.renamePc(id, name)
+                                if (capture.running) MicCaptureService.start(context)
+                            },
+                            onRenamePhone = {
+                                viewModel.renamePhone(it)
                                 if (capture.running) MicCaptureService.start(context)
                             },
                             onPair = { viewModel.pairWith(it) },

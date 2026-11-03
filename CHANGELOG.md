@@ -14,8 +14,14 @@ The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 - Volume can go up to 300% (the PC amplifies, with a limiter against clipping).
 - About page with the author credit.
 
-### Phone (Android)
+### Phone (Android) 0.0.13
 - The volume slider goes up to 300%.
+- The main button is now Connect / Disconnect; with more than one paired PC an arrow next to it
+  picks which PC to use.
+- New devices screen: a card for each PC (name, whether it is connected or on the network), tap
+  to choose it, buttons to rename or forget it. The phone's own name can be changed there too.
+- The PC's name follows when it is renamed on the PC.
+- "Made by AndrewMB with ♥" in Settings.
 
 ## [0.0.14] - 2026-11-02
 

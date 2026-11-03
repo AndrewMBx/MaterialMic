@@ -14,7 +14,12 @@ import java.net.Socket
 
 enum class LinkPhase { OFF, SEARCHING, CONNECTING, CONNECTED }
 
-data class LinkState(val phase: LinkPhase = LinkPhase.OFF, val pcName: String? = null)
+data class LinkState(
+    val phase: LinkPhase = LinkPhase.OFF,
+    val pcName: String? = null,
+    /** Which paired PC this is about (the name can be changed, the id cannot). */
+    val pcId: String? = null,
+)
 
 /** What the screens show about the connection to the PC. */
 object LinkStatus {
@@ -78,13 +83,13 @@ class LinkClient(
     private fun run() {
         while (!stopped) {
             try {
-                LinkStatus.set(LinkState(LinkPhase.SEARCHING, pc.name))
+                LinkStatus.set(LinkState(LinkPhase.SEARCHING, pc.name, pc.id))
                 val address = lastAddress ?: findPc()
                 if (address == null) {
                     Thread.sleep(RETRY_MS)
                     continue
                 }
-                LinkStatus.set(LinkState(LinkPhase.CONNECTING, pc.name))
+                LinkStatus.set(LinkState(LinkPhase.CONNECTING, pc.name, pc.id))
                 try {
                     connect(address)
                 } catch (e: InterruptedException) {
@@ -132,6 +137,8 @@ class LinkClient(
             )
             val welcome = Wire.read(input)
             check(welcome.optString("t") == "welcome") { welcome.optString("code", "error") }
+            // The PC may have been renamed: keep what we show up to date.
+            welcome.optString("name").takeIf { it.isNotBlank() }?.let { store.updateName(pc.id, it) }
             val keys = Crypto.sessionKeys(pc.key, nPhone, welcome.getString("n").fromB64())
             val seal = Crypto.Sealer(keys.phoneToPc)
             val open = Crypto.Sealer(keys.pcToPhone)
@@ -151,7 +158,7 @@ class LinkClient(
             val conn = Connection(socket, output, seal, udp, ready.getInt("sid"), Crypto.AudioCipher(keys.audio), encoder)
             connection = conn
             wifiLock?.acquire()
-            LinkStatus.set(LinkState(LinkPhase.CONNECTED, pc.name))
+            LinkStatus.set(LinkState(LinkPhase.CONNECTED, pc.name, pc.id))
             lastAddress = address
             try {
                 conn.send(buildState().put("t", "state"))

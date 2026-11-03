@@ -14,8 +14,8 @@
 
     <string name="summary_effects_none">Sem efeitos ligados</string>
     <string name="summary_effects_on">Ligados: %1$s</string>
-    <string name="action_start">Iniciar</string>
-    <string name="action_stop">Parar</string>
+    <string name="action_start">Conectar</string>
+    <string name="action_stop">Desconectar</string>
     <string name="error_capture">Não foi possível capturar o áudio. Confira a permissão do microfone e se nenhum outro app está usando o microfone.</string>
 
     <string name="section_microphone">Microfone</string>
@@ -111,4 +111,20 @@
     <string name="action_turn_off">Desligar</string>
     <string name="low_latency_desc">Sem compressão: menos atraso, mais Wi-Fi.</string>
     <string name="about_version">Material Mic %1$s</string>
+    <string name="devices_title">Computadores</string>
+    <string name="this_phone">Este celular</string>
+    <string name="pc_status_connected">Enviando áudio</string>
+    <string name="pc_status_searching">Procurando…</string>
+    <string name="pc_status_offline">Não encontrado</string>
+    <string name="pc_choose">Escolher outro PC</string>
+    <string name="action_rename">Renomear</string>
+    <string name="action_save">Salvar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="rename_phone">Nome deste celular</string>
+    <string name="rename_pc">Nome deste PC</string>
+    <string name="rename_hint">Deixe vazio para usar o nome original.</string>
+    <string name="pc_forget_title">Esquecer %1$s?</string>
+    <string name="pc_forget_text">Será preciso parear de novo.</string>
+    <string name="credit_by">Feito por</string>
+    <string name="credit_with">com</string>
 </resources>

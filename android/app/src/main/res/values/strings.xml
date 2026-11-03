@@ -14,8 +14,8 @@
 
     <string name="summary_effects_none">No effects on</string>
     <string name="summary_effects_on">On: %1$s</string>
-    <string name="action_start">Start</string>
-    <string name="action_stop">Stop</string>
+    <string name="action_start">Connect</string>
+    <string name="action_stop">Disconnect</string>
     <string name="error_capture">Could not capture audio. Check the microphone permission and that no other app is using the microphone.</string>
 
     <string name="section_microphone">Microphone</string>
@@ -111,4 +111,20 @@
     <string name="action_turn_off">Turn off</string>
     <string name="low_latency_desc">No compression: less delay, more Wi-Fi.</string>
     <string name="about_version">Material Mic %1$s</string>
+    <string name="devices_title">Computers</string>
+    <string name="this_phone">This phone</string>
+    <string name="pc_status_connected">Sending audio</string>
+    <string name="pc_status_searching">Looking for it…</string>
+    <string name="pc_status_offline">Not found</string>
+    <string name="pc_choose">Choose another PC</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="rename_phone">Name of this phone</string>
+    <string name="rename_pc">Name of this PC</string>
+    <string name="rename_hint">Leave empty to use the original name.</string>
+    <string name="pc_forget_title">Forget %1$s?</string>
+    <string name="pc_forget_text">You will need to pair it again.</string>
+    <string name="credit_by">Made by</string>
+    <string name="credit_with">with</string>
 </resources>

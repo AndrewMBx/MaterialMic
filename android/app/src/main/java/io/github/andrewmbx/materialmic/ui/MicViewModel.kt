@@ -55,6 +55,9 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
     var selectedPcId by mutableStateOf(pairingStore.selected()?.id)
         private set
 
+    var phoneName by mutableStateOf(pairingStore.phoneName)
+        private set
+
     var pairing by mutableStateOf<PairingUi>(PairingUi.Idle)
         private set
 
@@ -115,9 +118,21 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
         refreshPcs()
     }
 
-    private fun refreshPcs() {
+    fun renamePc(id: String, name: String) {
+        pairingStore.rename(id, name)
+        refreshPcs()
+    }
+
+    fun renamePhone(name: String) {
+        pairingStore.setPhoneName(name)
+        phoneName = pairingStore.phoneName
+    }
+
+    /** Reads the paired PCs again (a PC may have told us its new name while connecting). */
+    fun refreshPcs() {
         pcs = pairingStore.pcs()
         selectedPcId = pairingStore.selected()?.id
+        phoneName = pairingStore.phoneName
     }
 
     private fun refreshDevices() {

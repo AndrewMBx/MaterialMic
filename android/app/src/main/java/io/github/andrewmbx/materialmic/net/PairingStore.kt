@@ -19,27 +19,58 @@ class PairingStore(context: Context) {
             return id
         }
 
-    val phoneName: String get() = Build.MODEL ?: "Android"
+    /** The name this phone shows to PCs: what the person typed, or else the phone model. */
+    val phoneName: String
+        @Synchronized get() = prefs.getString(KEY_PHONE_NAME, null)?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android"
+
+    /** An empty name goes back to the phone model. */
+    @Synchronized
+    fun setPhoneName(name: String) {
+        prefs.edit().putString(KEY_PHONE_NAME, name.trim().take(40)).apply()
+    }
 
     @Synchronized
     fun pcs(): List<PairedPc> {
         val array = JSONArray(prefs.getString(KEY_PCS, "[]"))
         return (0 until array.length()).map {
             val o = array.getJSONObject(it)
-            PairedPc(o.getString("id"), o.getString("name"), o.getString("key").fromHex())
+            val alias = o.optString("alias", "")
+            PairedPc(o.getString("id"), alias.ifBlank { o.getString("name") }, o.getString("key").fromHex())
         }
+    }
+
+    /** A name the person gave to this PC (empty: back to the name the PC itself reports). */
+    @Synchronized
+    fun rename(id: String, alias: String) = edit(id) { it.put("alias", alias.trim().take(40)) }
+
+    /** The PC reported its own name (it was renamed there). A name the person chose stays. */
+    @Synchronized
+    fun updateName(id: String, name: String) {
+        if (name.isNotBlank()) edit(id) { it.put("name", name.trim().take(40)) }
+    }
+
+    private fun edit(id: String, change: (JSONObject) -> Unit) {
+        val array = JSONArray(prefs.getString(KEY_PCS, "[]"))
+        for (i in 0 until array.length()) {
+            val o = array.getJSONObject(i)
+            if (o.getString("id") == id) change(o)
+        }
+        prefs.edit().putString(KEY_PCS, array.toString()).apply()
     }
 
     @Synchronized
     fun add(pc: PairedPc) {
-        val list = pcs().filter { it.id != pc.id } + pc
-        save(list)
+        val kept = rawPcs().filter { it.getString("id") != pc.id }
+        // Pairing again keeps the name the person gave to this PC.
+        val alias = rawPcs().firstOrNull { it.getString("id") == pc.id }?.optString("alias", "").orEmpty()
+        val entry = JSONObject().put("id", pc.id).put("name", pc.name).put("key", pc.key.toHex()).put("alias", alias)
+        saveRaw(kept + entry)
         prefs.edit().putString(KEY_SELECTED, pc.id).apply()
     }
 
     @Synchronized
     fun remove(id: String) {
-        save(pcs().filter { it.id != id })
+        saveRaw(rawPcs().filter { it.getString("id") != id })
         if (prefs.getString(KEY_SELECTED, null) == id) prefs.edit().remove(KEY_SELECTED).apply()
     }
 
@@ -56,16 +87,20 @@ class PairingStore(context: Context) {
         return all.firstOrNull { it.id == id } ?: all.firstOrNull()
     }
 
-    private fun save(list: List<PairedPc>) {
+    private fun rawPcs(): List<JSONObject> {
+        val array = JSONArray(prefs.getString(KEY_PCS, "[]"))
+        return (0 until array.length()).map { array.getJSONObject(it) }
+    }
+
+    private fun saveRaw(list: List<JSONObject>) {
         val array = JSONArray()
-        list.forEach {
-            array.put(JSONObject().put("id", it.id).put("name", it.name).put("key", it.key.toHex()))
-        }
+        list.forEach { array.put(it) }
         prefs.edit().putString(KEY_PCS, array.toString()).apply()
     }
 
     private companion object {
         const val KEY_PHONE_ID = "phone_id"
+        const val KEY_PHONE_NAME = "phone_name"
         const val KEY_PCS = "pcs"
         const val KEY_SELECTED = "selected"
     }
