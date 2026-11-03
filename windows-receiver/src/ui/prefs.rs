@@ -119,6 +119,11 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
             self.out.actions.push(Action::Animations(v));
         }
+        let row = Rect::new(c.x, c.y + 152.0, c.w, 48.0);
+        if let Some(v) = self.switch_row("native-text", row, s.native_text, prefs.native_text, true) {
+            self.out.actions.push(Action::NativeText(v));
+        }
+        self.note(c, c.y + 152.0 + ROW + 4.0 - 8.0 + 8.0, s.native_text_note);
     }
 
     fn page_sounds(&mut self, c: Rect) {
@@ -239,7 +244,9 @@ impl Frame<'_> {
             }
             let label = self.cv.fit(action_label(s, &item.action), act.w - 50.0, 13.0, Weight::Regular);
             self.text(&label, act.x + 16.0, act.cy(), 13.0, Weight::Regular, with_alpha(p.on_secondary_container, a), Align::Left);
-            self.cv.icon_chevron_down(act.right() - 20.0, act.cy(), 14.0, with_alpha(p.on_secondary_container, a));
+            let is_open = matches!(&self.ui.popup, Some(pop) if pop.kind == PopKind::ShortcutAction(i));
+            let turn = self.anim(id(&format!("sc-arrow{i}")), is_open as u8 as f32);
+            self.cv.icon_chevron_turn(act.right() - 20.0, act.cy(), 14.0, with_alpha(p.on_secondary_container, a), turn);
             if clicked {
                 let items: Vec<(String, String)> =
                     SHORTCUT_ACTIONS.iter().map(|k| (action_label(s, k).to_string(), k.to_string())).collect();
@@ -288,6 +295,7 @@ impl Frame<'_> {
             let rt = self.anim(rid, rhover as u8 as f32);
             self.cv.fill_circle(rm.cx(), rm.cy(), 14.0, with_alpha(p.error_container, (rt * 255.0) as u8));
             self.cv.icon_window_close(rm.cx(), rm.cy(), 16.0, lerp(p.on_surface_variant, p.on_error_container, rt), 0.0);
+            self.tip(rid, rm, s.tip_remove);
             if rclicked {
                 self.out.actions.push(Action::ShortcutRemove(i));
                 self.ui.capturing = None;

@@ -141,6 +141,7 @@ pub struct Prefs {
     pub pc_name: String,
     pub theme: u8,
     pub animations: bool,
+    pub native_text: bool,
     pub mute_sound: bool,
     pub mute_vary: bool,
     pub link_sound: bool,
@@ -212,6 +213,7 @@ pub enum Action {
     MinimizeToTray(bool),
     Theme(u8),
     Animations(bool),
+    NativeText(bool),
     PcName(String),
     OpenUrl(String),
     Volume(f32),
@@ -404,7 +406,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, native_text: settings.native_text, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -483,6 +485,9 @@ impl App {
             }
             Action::Theme(v) => {
                 let _ = self.server.store.update_settings(|s| s.theme = v.min(2));
+            }
+            Action::NativeText(v) => {
+                let _ = self.server.store.update_settings(|s| s.native_text = v);
             }
             Action::Animations(v) => {
                 let _ = self.server.store.update_settings(|s| s.animations = v);

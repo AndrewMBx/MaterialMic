@@ -80,6 +80,9 @@ pub struct Settings {
     /// Animate the interface (turn off for none).
     #[serde(default = "default_true")]
     pub animations: bool,
+    /// Text drawn by Windows itself (experimental).
+    #[serde(default)]
+    pub native_text: bool,
     /// Play a small sound when the microphone is muted or unmuted.
     #[serde(default = "default_true")]
     pub mute_sound: bool,
@@ -127,6 +130,7 @@ impl Default for Settings {
             pc_name: String::new(),
             theme: 0,
             animations: true,
+            native_text: false,
             mute_sound: true,
             mute_vary: true,
             link_sound: true,

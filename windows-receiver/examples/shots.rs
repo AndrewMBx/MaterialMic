@@ -43,7 +43,7 @@ fn snapshot(connected: bool) -> Snapshot {
         trying: None,
         failed: None,
         stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
-        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
+        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, native_text: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
         version: "0.0.10",
         pairing: None,
     }
@@ -100,6 +100,11 @@ fn main() {
             click(ui, cv, snap, (96.0, y));
         });
     }
+    shot(&dir, "prefs-keys-popup-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| {
+        click(ui, cv, snap, (562.0, 26.0));
+        click(ui, cv, snap, (96.0, 230.0));
+        click(ui, cv, snap, (330.0, 140.0));
+    });
     shot(&dir, "prefs-keys-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| {
         click(ui, cv, snap, (562.0, 26.0));
         click(ui, cv, snap, (96.0, 230.0));

@@ -101,6 +101,9 @@ pub struct Canvas {
     clip: Option<Rect>,
     dry: bool,
     lcd: bool,
+    /// Text drawn by Windows itself instead of by us (see `native_text`).
+    #[cfg(windows)]
+    native: Option<std::cell::RefCell<crate::native_text::NativeText>>,
 }
 
 impl Canvas {
@@ -114,6 +117,8 @@ impl Canvas {
             clip: None,
             dry: false,
             lcd: false,
+            #[cfg(windows)]
+            native: None,
         })
     }
 
@@ -156,6 +161,18 @@ impl Canvas {
     }
 
     /// LCD text uses the three color stripes of each pixel for sharper small text (like ClearType).
+    /// Use Windows' own text drawing (experimental; does nothing on other systems).
+    pub fn set_native_text(&mut self, on: bool) {
+        #[cfg(windows)]
+        {
+            if on != self.native.is_some() {
+                self.native = if on { crate::native_text::NativeText::new().map(std::cell::RefCell::new) } else { None };
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = on;
+    }
+
     pub fn set_lcd(&mut self, on: bool) {
         if on != self.lcd {
             self.lcd = on;
@@ -326,6 +343,22 @@ impl Canvas {
         }
     }
 
+    /// The chevron turned `t` (0 to 1) of a half turn, pointing down at 0 and up at 1.
+    pub fn icon_chevron_turn(&mut self, cx: f32, cy: f32, s: f32, c: Color, t: f32) {
+        let (sin, cos) = (t.clamp(0.0, 1.0) * std::f32::consts::PI).sin_cos();
+        let turn = |x: f32, y: f32| (cx + x * cos - y * sin, cy + x * sin + y * cos);
+        let mut pb = PathBuilder::new();
+        let a = turn(-0.3 * s, -0.12 * s + 0.03 * s);
+        let b = turn(0.0, 0.18 * s + 0.03 * s - 0.06 * s);
+        let d = turn(0.3 * s, -0.12 * s + 0.03 * s);
+        pb.move_to(a.0, a.1);
+        pb.line_to(b.0, b.1);
+        pb.line_to(d.0, d.1);
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, 0.12 * s, c);
+        }
+    }
+
     pub fn icon_check(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let mut pb = PathBuilder::new();
         pb.move_to(cx - 0.3 * s, cy + 0.02 * s);
@@ -440,6 +473,11 @@ impl Canvas {
 
     /// Width of `s` in logical pixels.
     pub fn text_width(&self, s: &str, size: f32, w: Weight) -> f32 {
+        #[cfg(windows)]
+        if let Some(native) = &self.native {
+            let px = Self::native_px(size * self.scale);
+            return native.borrow_mut().width(s, px, w == Weight::Semi) / self.scale;
+        }
         let size = size * TEXT_SCALE;
         let font = self.font(w);
         let scaled = font.as_scaled(PxScale::from(size * 4.0));
@@ -500,12 +538,17 @@ impl Canvas {
             return;
         }
         let width = self.text_width(s, size, w);
-        let size = size * TEXT_SCALE;
         let left = match align {
             Align::Left => x,
             Align::Center => x - width / 2.0,
             Align::Right => x - width,
         };
+        #[cfg(windows)]
+        if self.native.is_some() {
+            self.text_native(s, left, cy, size, w, c);
+            return;
+        }
+        let size = size * TEXT_SCALE;
         let scale = self.scale;
         let px = size * scale;
         let baseline = ((cy + size * CAP_HEIGHT / 2.0) * scale).round() as i32;
@@ -578,6 +621,76 @@ impl Canvas {
                         let d = data[i + k] as u32;
                         data[i + k] = ((d * (255 - a) + c[k] as u32 * a + 127) / 255) as u8;
                     }
+                }
+            }
+        }
+    }
+
+    /// The size, in whole pixels, Windows' text is drawn at.
+    #[cfg(windows)]
+    fn native_px(size: f32) -> u32 {
+        (size * 1.02).round().max(6.0) as u32
+    }
+
+    /// `text` with Windows' own rasterizer.
+    #[cfg(windows)]
+    fn text_native(&mut self, s: &str, left: f32, cy: f32, size: f32, w: Weight, c: Color) {
+        let Some(native) = &self.native else { return };
+        let scale = self.scale;
+        let px = Self::native_px(size * scale);
+        let bmp = native.borrow_mut().render(s, px, w == Weight::Semi);
+        if bmp.w == 0 {
+            return;
+        }
+        // Capital letters centered on `cy`, like our own text.
+        let baseline = (cy * scale + px as f32 * 0.36).round() as i32;
+        let top = baseline - bmp.ascent;
+        let origin = (left * scale).round() as i32 - 2;
+        let clip = self.clip.map(|r| {
+            (
+                (r.x * scale).floor() as i32,
+                (r.y * scale).floor() as i32,
+                (r.right() * scale).ceil() as i32,
+                (r.bottom() * scale).ceil() as i32,
+            )
+        });
+        let (pw, ph) = (self.pm.width() as i32, self.pm.height() as i32);
+        let lcd = self.lcd;
+        let data = self.pm.data_mut();
+        for gy in 0..bmp.h {
+            let y = top + gy as i32;
+            if y < 0 || y >= ph {
+                continue;
+            }
+            if let Some((_, cy0, _, cy1)) = clip {
+                if y < cy0 || y >= cy1 {
+                    continue;
+                }
+            }
+            for gx in 0..bmp.w {
+                let at = (gy * bmp.w + gx) * 3;
+                let mut cov = [bmp.cov[at], bmp.cov[at + 1], bmp.cov[at + 2]];
+                if cov[0] | cov[1] | cov[2] == 0 {
+                    continue;
+                }
+                if !lcd {
+                    let gray = ((cov[0] as u32 + cov[1] as u32 + cov[2] as u32) / 3) as u8;
+                    cov = [gray; 3];
+                }
+                let x = origin + gx as i32;
+                if x < 0 || x >= pw {
+                    continue;
+                }
+                if let Some((cx0, _, cx1, _)) = clip {
+                    if x < cx0 || x >= cx1 {
+                        continue;
+                    }
+                }
+                let i = ((y * pw + x) * 4) as usize;
+                for k in 0..3 {
+                    let a = cov[k] as u32 * c[3] as u32 / 255;
+                    let d = data[i + k] as u32;
+                    data[i + k] = ((d * (255 - a) + c[k] as u32 * a + 127) / 255) as u8;
                 }
             }
         }

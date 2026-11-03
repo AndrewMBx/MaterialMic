@@ -281,3 +281,32 @@ fn the_tray_menu_mutes_and_closes() {
     assert_eq!(out.menu, Some(MenuCmd::Quit));
     assert!(out.close_menu);
 }
+
+#[test]
+fn an_icon_button_explains_itself_after_a_moment() {
+    let mut screen = Screen::new(demo_snapshot());
+    let at = (562.0, 26.0);
+    let region = |screen: &Screen| -> Vec<u8> {
+        let w = screen.cv.width() as usize;
+        let px = screen.cv.pixmap().data();
+        let mut out = Vec::new();
+        for y in 48..80 {
+            out.extend_from_slice(&px[(y * w + 500) * 4..(y * w + 620) * 4]);
+        }
+        out
+    };
+    screen.frame(Input { mouse: (-10.0, -10.0), ..Input::default() });
+    let before = region(&screen);
+    // Right away nothing is shown; after a while (and a few frames of fading) the tip is there.
+    screen.frame(Input { mouse: at, ..Input::default() });
+    assert_eq!(region(&screen), before);
+    for _ in 0..8 {
+        screen.frame(Input { mouse: at, ..Input::default() });
+    }
+    assert_ne!(region(&screen), before, "the tooltip shows under the button");
+    // It goes away when the mouse leaves.
+    for _ in 0..8 {
+        screen.frame(Input { mouse: (-10.0, -10.0), ..Input::default() });
+    }
+    assert_eq!(region(&screen), before);
+}

@@ -100,6 +100,7 @@ enum PopKind {
     ShortcutAction(usize),
 }
 
+#[derive(Clone)]
 struct Popup {
     kind: PopKind,
     anchor: Rect,
@@ -114,7 +115,13 @@ pub struct Ui {
     pal: Palette,
     s: &'static Strings,
     active: Option<u32>,
+    tip_id: u32,
+    tip_since: u64,
+    /// The tooltip last shown (it fades out after the mouse leaves).
+    tip_last: Option<(Rect, String)>,
     popup: Option<Popup>,
+    /// A menu that was just closed, fading out: (menu, where it was).
+    popup_out: Option<(Popup, Rect)>,
     phones_open: bool,
     prefs_open: bool,
     /// Waiting for the person to press the new shortcut.
@@ -176,7 +183,11 @@ impl Ui {
             pal,
             s,
             active: None,
+            tip_id: 0,
+            tip_since: 0,
+            tip_last: None,
             popup: None,
+            popup_out: None,
             phones_open: false,
             prefs_open: false,
             capturing: None,
@@ -240,6 +251,7 @@ impl Ui {
             cv,
             input,
             snap,
+            tip: None,
             out: FrameOut::default(),
             size,
         };
@@ -266,6 +278,8 @@ struct Frame<'a> {
     s: &'static Strings,
     active_start: Option<u32>,
     modal: bool,
+    /// The tooltip wanted by the button under the mouse: (id, button, text).
+    tip: Option<(u32, Rect, String)>,
     out: FrameOut,
     size: (f32, f32),
 }
@@ -275,6 +289,55 @@ impl Frame<'_> {
 
     fn hover(&self, r: Rect) -> bool {
         !self.modal && r.contains(self.input.mouse.0, self.input.mouse.1)
+    }
+
+    /// Asks for a tooltip under `r` while the mouse is on it.
+    fn tip(&mut self, wid: u32, r: Rect, text: &str) {
+        if self.tip.is_none() && self.hover(r) {
+            self.tip = Some((wid, r, text.to_string()));
+        }
+    }
+
+    /// The tooltip: after a short wait it fades in below the button, centered (above it when
+    /// there is no room), and fades out when the mouse leaves.
+    fn tooltip_layer(&mut self) {
+        let wid = id("tooltip");
+        let now = self.input.now_ms;
+        let mut want = false;
+        match self.tip.take() {
+            Some((tid, r, text)) if self.ui.active.is_none() => {
+                if self.ui.tip_id != tid {
+                    self.ui.tip_id = tid;
+                    self.ui.tip_since = now;
+                }
+                want = now.saturating_sub(self.ui.tip_since) >= 500;
+                if !want {
+                    self.out.animating = true; // Time has to keep passing.
+                }
+                self.ui.tip_last = Some((r, text));
+            }
+            _ => self.ui.tip_id = 0,
+        }
+        let t = self.anim(wid, want as u8 as f32);
+        if (t - want as u8 as f32).abs() > 0.01 {
+            self.out.animating = true;
+        }
+        if t < 0.02 {
+            return;
+        }
+        let Some((r, text)) = self.ui.tip_last.clone() else { return };
+        let p = self.pal;
+        let (sw, sh) = self.size;
+        let tw = self.cv.text_width(&text, 12.5, Weight::Regular);
+        let (w, h) = (tw + 24.0, 28.0);
+        let x = (r.cx() - w / 2.0).clamp(6.0, (sw - w - 6.0).max(6.0));
+        let below = r.bottom() + 8.0;
+        let y = if below + h <= sh - 6.0 { below } else { r.y - 8.0 - h };
+        let y = y + (1.0 - t) * if below + h <= sh - 6.0 { -4.0 } else { 4.0 };
+        let a = (t * 255.0) as u8;
+        let box_ = Rect::new(x, y, w, h);
+        self.cv.fill_rrect(box_, 14.0, with_alpha(p.on_surface, a));
+        self.text(&text, box_.cx(), box_.cy(), 12.5, Weight::Regular, with_alpha(p.surface, a), Align::Center);
     }
 
     /// Hover, press and click of a clickable area.
@@ -515,8 +578,7 @@ impl Frame<'_> {
         let shown = self.cv.fit(text, r.w - 56.0, 14.0, Weight::Regular);
         self.text(&shown, r.x + 16.0, r.y + 34.0, 14.0, Weight::Regular, with_alpha(p.on_surface, a), Align::Left);
         let t = self.anim(id(name) ^ 2, open as u8 as f32);
-        let _ = t;
-        self.cv.icon_chevron_down(r.right() - 26.0, r.cy(), 16.0, with_alpha(p.on_surface_variant, a));
+        self.cv.icon_chevron_turn(r.right() - 26.0, r.cy(), 16.0, with_alpha(p.on_surface_variant, a), t);
         clicked
     }
 
@@ -607,14 +669,17 @@ impl Frame<'_> {
         self.bottom_card(bottom);
         self.footer(Rect::new(0.0, h - FOOTER, w, FOOTER));
 
-        self.modal = false;
-        self.popup_layer();
+        // Dialogs are not clickable while a menu is open over them; the menu is drawn on top.
+        self.modal = self.ui.popup.is_some();
         self.phones_dialog();
         self.prefs_dialog();
+        self.modal = false;
+        self.popup_layer();
         self.pairing_dialog();
         // The round window buttons stay usable (and on top) even with a dialog open.
         let _ = modal;
         self.window_controls();
+        self.tooltip_layer();
 
         if self.input.escape {
             if self.snap.pairing.is_some() {
@@ -654,6 +719,7 @@ impl Frame<'_> {
         if self.icon_button("prefs", prefs, Canvas::icon_tune) {
             self.ui.prefs_open = true;
         }
+        self.tip(id("prefs"), prefs, self.s.tip_prefs);
         let wide = w >= 700.0;
         let label = match (wide, self.snap.phones.len()) {
             (true, 0) => self.s.phones.to_string(),
@@ -721,6 +787,13 @@ impl Frame<'_> {
             if clicked {
                 self.out.window = Some(cmd);
             }
+            let label = match cmd {
+                WindowCmd::Minimize => self.s.tip_minimize,
+                WindowCmd::ToggleMaximize if self.input.maximized => self.s.tip_restore,
+                WindowCmd::ToggleMaximize => self.s.tip_maximize,
+                WindowCmd::Close => self.s.close,
+            };
+            self.tip(wid, r, label);
         }
         self.modal = saved;
     }
@@ -848,6 +921,7 @@ impl Frame<'_> {
         if bye_clicked {
             self.out.actions.push(Action::Disconnect);
         }
+        self.tip(bye_id, bye, self.s.disconnect);
 
         // Volume.
         let vy = r.y + 94.0;
@@ -1018,7 +1092,26 @@ impl Frame<'_> {
     }
 
     fn popup_layer(&mut self) {
-        let Some(mut pop) = self.ui.popup.take() else { return };
+        let reveal_id = id("popup-reveal");
+        let Some(mut pop) = self.ui.popup.take() else {
+            // The one that was just closed folds back up.
+            if let Some((old, r)) = self.ui.popup_out.take() {
+                let t = self.anim(reveal_id, 0.0);
+                if t > 0.01 {
+                    self.paint_popup(&old, r, t, false);
+                    self.ui.popup_out = Some((old, r));
+                    self.out.animating = true;
+                }
+            }
+            return;
+        };
+        self.ui.popup_out = None;
+        if pop.fresh {
+            // A new menu unfolds from nothing.
+            self.ui.anim.insert(reveal_id, 0.0);
+            self.ui.anim_speed.insert(reveal_id, 0.0);
+        }
+        let reveal = self.anim(reveal_id, 1.0);
         let p = self.pal;
         let item_h = 40.0;
         let visible = pop.items.len().min(7);
@@ -1062,13 +1155,39 @@ impl Frame<'_> {
         }
         pop.fresh = false;
 
-        self.shadow(r, 20.0);
-        self.cv.fill_rrect(r, 20.0, p.card_high);
-        self.cv.stroke_rrect(r, 20.0, 1.0, with_alpha(p.outline, 70));
+        if reveal < 0.999 {
+            self.out.animating = true;
+        }
+        if closed {
+            self.ui.popup_out = Some((pop.clone(), r));
+        }
+        self.paint_popup(&pop, r, reveal, true);
+        if !closed {
+            self.ui.popup = Some(pop);
+        }
+    }
+
+    /// Draws a menu unfolded to `reveal` (0 to 1) of its height.
+    fn paint_popup(&mut self, pop: &Popup, r: Rect, reveal: f32, live: bool) {
+        let p = self.pal;
+        let item_h = 40.0;
+        let visible = pop.items.len().min(7);
+        let (mx, my) = self.input.mouse;
+        let shown = (r.h * reveal.clamp(0.0, 1.0)).max(1.0);
+        let up = r.y < pop.anchor.y;
+        // The panel grows from the side that touches the field; text is clipped to it.
+        let rr = if up { Rect::new(r.x, r.bottom() - shown, r.w, shown) } else { Rect::new(r.x, r.y, r.w, shown) };
+        self.cv.set_clip(Some(rr));
+        self.shadow(rr, 20.0);
+        self.cv.fill_rrect(rr, 20.0, p.card_high);
+        self.cv.stroke_rrect(rr, 20.0, 1.0, with_alpha(p.outline, 70));
         for i in 0..visible {
             let index = pop.scroll + i;
             let item = Rect::new(r.x + 8.0, r.y + 8.0 + i as f32 * item_h, r.w - 16.0, item_h);
-            let hover = item.contains(mx, my);
+            if item.y < rr.y || item.bottom() > rr.bottom() {
+                continue; // Not unfolded this far yet.
+            }
+            let hover = live && item.contains(mx, my);
             if hover {
                 self.out.hand = true;
                 self.out.hot = id("popup") + index as u32;
@@ -1086,9 +1205,7 @@ impl Frame<'_> {
                 self.cv.icon_check(item.right() - 22.0, item.cy(), 16.0, color);
             }
         }
-        if !closed {
-            self.ui.popup = Some(pop);
-        }
+        self.cv.set_clip(None);
     }
 
     /// A soft shadow under `r`, made of a few faint outlines.

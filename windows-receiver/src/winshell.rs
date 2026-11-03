@@ -719,6 +719,7 @@ fn show_menu() {
         with_shell(|sh| {
             let mut menu = menu;
             menu.input.reduce_motion = !sh.snap.prefs.animations;
+            menu.canvas.set_native_text(sh.snap.prefs.native_text);
             sh.menu = Some(menu);
             paint_menu(sh);
         });
@@ -1038,6 +1039,7 @@ fn show_window() {
             sh.shown_accent = sh.accent;
             let mut win = win;
             win.input.reduce_motion = !sh.snap.prefs.animations;
+            win.canvas.set_native_text(sh.snap.prefs.native_text);
             sh.win = Some(win);
         });
         SetTimer(hwnd, TIMER_POLL, 100, None);
@@ -1208,8 +1210,10 @@ fn poll(sh: &mut Shell) {
         changed = true;
     }
     let reduce = !sh.snap.prefs.animations;
+    let native = sh.snap.prefs.native_text;
     if let Some(win) = sh.win.as_mut() {
         win.input.reduce_motion = reduce;
+        win.canvas.set_native_text(native);
     }
     if changed && unsafe { IsIconic(hwnd) } == 0 {
         unsafe { InvalidateRect(hwnd, null(), 0) };
