@@ -12,8 +12,6 @@ pub mod icon;
 pub mod output;
 pub mod playback;
 pub mod server;
-#[cfg(windows)]
-pub mod native_text;
 pub mod store;
 pub mod strings;
 pub mod theme;

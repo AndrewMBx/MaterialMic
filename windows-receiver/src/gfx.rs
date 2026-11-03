@@ -6,7 +6,7 @@
 
 use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont};
 use std::collections::HashMap;
-use tiny_skia::{Color as SkColor, FillRule, LineCap, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{Color as SkColor, FillRule, LineCap, Mask, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
 
 /// Red, green, blue, alpha.
 pub type Color = [u8; 4];
@@ -99,11 +99,10 @@ pub struct Canvas {
     fonts: [FontRef<'static>; 2],
     glyphs: HashMap<(u8, u16, u16, u8), Glyph>,
     clip: Option<Rect>,
+    /// The same clip as a mask, for shapes (text is clipped by its own code).
+    mask: Option<Mask>,
     dry: bool,
     lcd: bool,
-    /// Text drawn by Windows itself instead of by us (see `native_text`).
-    #[cfg(windows)]
-    native: Option<std::cell::RefCell<crate::native_text::NativeText>>,
 }
 
 impl Canvas {
@@ -115,10 +114,9 @@ impl Canvas {
             fonts: [FontRef::try_from_slice(REGULAR).ok()?, FontRef::try_from_slice(SEMI).ok()?],
             glyphs: HashMap::new(),
             clip: None,
+            mask: None,
             dry: false,
             lcd: false,
-            #[cfg(windows)]
-            native: None,
         })
     }
 
@@ -134,6 +132,8 @@ impl Canvas {
         if (width.max(1), height.max(1)) != (self.pm.width(), self.pm.height()) {
             if let Some(pm) = Pixmap::new(width.max(1), height.max(1)) {
                 self.pm = pm;
+                self.mask = None;
+                self.clip = None;
             }
         }
         if (scale - self.scale).abs() > f32::EPSILON {
@@ -161,18 +161,6 @@ impl Canvas {
     }
 
     /// LCD text uses the three color stripes of each pixel for sharper small text (like ClearType).
-    /// Use Windows' own text drawing (experimental; does nothing on other systems).
-    pub fn set_native_text(&mut self, on: bool) {
-        #[cfg(windows)]
-        {
-            if on != self.native.is_some() {
-                self.native = if on { crate::native_text::NativeText::new().map(std::cell::RefCell::new) } else { None };
-            }
-        }
-        #[cfg(not(windows))]
-        let _ = on;
-    }
-
     pub fn set_lcd(&mut self, on: bool) {
         if on != self.lcd {
             self.lcd = on;
@@ -180,9 +168,16 @@ impl Canvas {
         }
     }
 
-    /// Text drawn while a clip is set only shows inside it (shapes are not clipped).
+    /// Text and shapes drawn while a clip is set only show inside it.
     pub fn set_clip(&mut self, clip: Option<Rect>) {
         self.clip = clip;
+        let scale = self.scale;
+        self.mask = clip.and_then(|r| {
+            let mut mask = Mask::new(self.pm.width(), self.pm.height())?;
+            let rect = tiny_skia::Rect::from_xywh(r.x * scale, r.y * scale, (r.w * scale).max(0.01), (r.h * scale).max(0.01))?;
+            mask.fill_path(&PathBuilder::from_rect(rect), FillRule::Winding, false, Transform::identity());
+            Some(mask)
+        });
     }
 
     fn paint(c: Color) -> Paint<'static> {
@@ -201,7 +196,7 @@ impl Canvas {
             return;
         }
         let t = self.transform();
-        self.pm.fill_path(path, &Self::paint(c), FillRule::Winding, t, None);
+        self.pm.fill_path(path, &Self::paint(c), FillRule::Winding, t, self.mask.as_ref());
     }
 
     fn stroke(&mut self, path: &Path, width: f32, c: Color) {
@@ -210,7 +205,7 @@ impl Canvas {
         }
         let t = self.transform();
         let stroke = Stroke { width, line_cap: LineCap::Round, ..Stroke::default() };
-        self.pm.stroke_path(path, &Self::paint(c), &stroke, t, None);
+        self.pm.stroke_path(path, &Self::paint(c), &stroke, t, self.mask.as_ref());
     }
 
     fn rrect_path(r: Rect, radii: [f32; 4]) -> Option<Path> {
@@ -473,11 +468,6 @@ impl Canvas {
 
     /// Width of `s` in logical pixels.
     pub fn text_width(&self, s: &str, size: f32, w: Weight) -> f32 {
-        #[cfg(windows)]
-        if let Some(native) = &self.native {
-            let px = Self::native_px(size * self.scale);
-            return native.borrow_mut().width(s, px, w == Weight::Semi) / self.scale;
-        }
         let size = size * TEXT_SCALE;
         let font = self.font(w);
         let scaled = font.as_scaled(PxScale::from(size * 4.0));
@@ -543,11 +533,6 @@ impl Canvas {
             Align::Center => x - width / 2.0,
             Align::Right => x - width,
         };
-        #[cfg(windows)]
-        if self.native.is_some() {
-            self.text_native(s, left, cy, size, w, c);
-            return;
-        }
         let size = size * TEXT_SCALE;
         let scale = self.scale;
         let px = size * scale;
@@ -626,76 +611,6 @@ impl Canvas {
         }
     }
 
-    /// The size, in whole pixels, Windows' text is drawn at.
-    #[cfg(windows)]
-    fn native_px(size: f32) -> u32 {
-        (size * 1.02).round().max(6.0) as u32
-    }
-
-    /// `text` with Windows' own rasterizer.
-    #[cfg(windows)]
-    fn text_native(&mut self, s: &str, left: f32, cy: f32, size: f32, w: Weight, c: Color) {
-        let Some(native) = &self.native else { return };
-        let scale = self.scale;
-        let px = Self::native_px(size * scale);
-        let bmp = native.borrow_mut().render(s, px, w == Weight::Semi);
-        if bmp.w == 0 {
-            return;
-        }
-        // Capital letters centered on `cy`, like our own text.
-        let baseline = (cy * scale + px as f32 * 0.36).round() as i32;
-        let top = baseline - bmp.ascent;
-        let origin = (left * scale).round() as i32 - 2;
-        let clip = self.clip.map(|r| {
-            (
-                (r.x * scale).floor() as i32,
-                (r.y * scale).floor() as i32,
-                (r.right() * scale).ceil() as i32,
-                (r.bottom() * scale).ceil() as i32,
-            )
-        });
-        let (pw, ph) = (self.pm.width() as i32, self.pm.height() as i32);
-        let lcd = self.lcd;
-        let data = self.pm.data_mut();
-        for gy in 0..bmp.h {
-            let y = top + gy as i32;
-            if y < 0 || y >= ph {
-                continue;
-            }
-            if let Some((_, cy0, _, cy1)) = clip {
-                if y < cy0 || y >= cy1 {
-                    continue;
-                }
-            }
-            for gx in 0..bmp.w {
-                let at = (gy * bmp.w + gx) * 3;
-                let mut cov = [bmp.cov[at], bmp.cov[at + 1], bmp.cov[at + 2]];
-                if cov[0] | cov[1] | cov[2] == 0 {
-                    continue;
-                }
-                if !lcd {
-                    let gray = ((cov[0] as u32 + cov[1] as u32 + cov[2] as u32) / 3) as u8;
-                    cov = [gray; 3];
-                }
-                let x = origin + gx as i32;
-                if x < 0 || x >= pw {
-                    continue;
-                }
-                if let Some((cx0, _, cx1, _)) = clip {
-                    if x < cx0 || x >= cx1 {
-                        continue;
-                    }
-                }
-                let i = ((y * pw + x) * 4) as usize;
-                for k in 0..3 {
-                    let a = cov[k] as u32 * c[3] as u32 / 255;
-                    let d = data[i + k] as u32;
-                    data[i + k] = ((d * (255 - a) + c[k] as u32 * a + 127) / 255) as u8;
-                }
-            }
-        }
-    }
-
     /// One glyph as coverage (three values per pixel: red, green, blue).
     fn rasterize(font: &FontRef<'static>, id: GlyphId, px: f32, step: u8, light: bool, lcd: bool) -> Glyph {
         let empty = Glyph { w: 0, h: 0, left: 0, top: 0, coverage: Vec::new() };
@@ -752,5 +667,38 @@ impl Canvas {
             }
         }
         Glyph { w: pw, h: bh, left: first, top: by, coverage }
+    }
+}
+
+
+/// Rounds the corners of a premultiplied picture by fading the pixels outside the curve. Those
+/// pixels keep a trace of opacity so that Windows still hands the mouse to the window there
+/// (the corners are where it is resized from).
+pub fn round_corners(pixels: &mut [u8], w: usize, h: usize, radius: usize) {
+    if radius == 0 || w < 2 * radius || h < 2 * radius {
+        return;
+    }
+    let r = radius as f32;
+    for cy in 0..radius {
+        for cx in 0..radius {
+            let dx = r - (cx as f32 + 0.5);
+            let dy = r - (cy as f32 + 0.5);
+            let cover = (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+            if cover >= 1.0 {
+                continue;
+            }
+            for (x, y) in [(cx, cy), (w - 1 - cx, cy), (cx, h - 1 - cy), (w - 1 - cx, h - 1 - cy)] {
+                let i = (y * w + x) * 4;
+                for k in 0..4 {
+                    pixels[i + k] = (pixels[i + k] as f32 * cover).round() as u8;
+                }
+                if pixels[i + 3] == 0 {
+                    pixels[i + 3] = 1;
+                }
+                for k in 0..3 {
+                    pixels[i + k] = pixels[i + k].min(pixels[i + 3]);
+                }
+            }
+        }
     }
 }

@@ -53,9 +53,13 @@ class LinkClient(
 ) {
     val pcId: String get() = pc.id
 
+    /** Where the PC was last reached; a new link to the same PC starts from here. */
+    val address: InetSocketAddress? get() = lastAddress
+
     @Volatile private var stopped = false
     @Volatile private var connection: Connection? = null
     @Volatile private var lastAddress: InetSocketAddress? = hint
+    private var failures = 0
     private var thread: Thread? = null
 
     fun start() {
@@ -95,7 +99,11 @@ class LinkClient(
                 } catch (e: InterruptedException) {
                     throw e
                 } catch (e: Exception) {
-                    lastAddress = null // The PC may have moved; look for it again.
+                    // The PC may have moved: after a few failures look for it again.
+                    if (++failures >= 3) {
+                        failures = 0
+                        lastAddress = null
+                    }
                 }
                 if (!stopped) Thread.sleep(RETRY_MS)
             } catch (e: InterruptedException) {
@@ -160,6 +168,7 @@ class LinkClient(
             wifiLock?.acquire()
             LinkStatus.set(LinkState(LinkPhase.CONNECTED, pc.name, pc.id))
             lastAddress = address
+            failures = 0
             try {
                 conn.send(buildState().put("t", "state"))
                 conn.run(input, open)

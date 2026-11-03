@@ -43,7 +43,7 @@ fn snapshot(connected: bool) -> Snapshot {
         trying: None,
         failed: None,
         stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
-        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, native_text: false, experimental_window: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
+        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, experimental_window: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
         version: "0.0.10",
         pairing: None,
     }
@@ -56,8 +56,12 @@ fn shot(dir: &str, name: &str, snap: &Snapshot, accent: [u8; 3], dark: bool, sca
     let mut ui = Ui::new(palette(Some(accent), dark), strings);
     setup(&mut ui, &mut cv, snap);
     let t = std::time::Instant::now();
-    let input = Input { mouse: (-10.0, -10.0), ..Input::default() };
+    let input = Input { mouse: (-10.0, -10.0), rounded: name.contains("round"), ..Input::default() };
     ui.frame(&mut cv, snap, &input);
+    if name.contains("round") {
+        let (w, h) = (cv.width() as usize, cv.height() as usize);
+        materialmic::gfx::round_corners(cv.pixels_mut(), w, h, (22.0 * scale) as usize);
+    }
     println!("{name}: frame {:?}", t.elapsed());
     cv.pixmap().save_png(format!("{dir}/{name}.png")).unwrap();
 }
@@ -76,6 +80,8 @@ fn main() {
     let blue = [0x00, 0x78, 0xd4];
     let nothing = |_: &mut Ui, _: &mut Canvas, _: &Snapshot| {};
     let size = DEFAULT_SIZE;
+    shot(&dir, "round-connected-dark", &snapshot(true), blue, true, 1.0, size, nothing);
+    shot(&dir, "round-waiting-light", &snapshot(false), blue, false, 1.0, size, nothing);
     shot(&dir, "connected-light", &snapshot(true), blue, false, 1.0, size, nothing);
     shot(&dir, "connected-dark", &snapshot(true), blue, true, 1.0, size, nothing);
     shot(&dir, "connected-dark-150", &snapshot(true), [0x10, 0x7c, 0x10], true, 1.5, size, nothing);
@@ -104,6 +110,15 @@ fn main() {
         click(ui, cv, snap, (562.0, 26.0));
         click(ui, cv, snap, (96.0, 230.0));
         click(ui, cv, snap, (330.0, 140.0));
+    });
+    shot(&dir, "prefs-keys-popup-settled", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| {
+        click(ui, cv, snap, (562.0, 26.0));
+        click(ui, cv, snap, (96.0, 230.0));
+        click(ui, cv, snap, (330.0, 140.0));
+        for k in 0..30 {
+            let input = Input { mouse: (330.0, 200.0), dt: 0.05, now_ms: 11_000 + k * 50, wheel: if k == 5 { -1.0 } else { 0.0 }, ..Input::default() };
+            ui.frame(cv, snap, &input);
+        }
     });
     shot(&dir, "prefs-keys-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| {
         click(ui, cv, snap, (562.0, 26.0));

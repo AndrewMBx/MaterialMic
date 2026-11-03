@@ -384,14 +384,25 @@ private fun RenameDialog(
     )
 }
 
-/** "Made by AndrewMB with ♥", the name opens the author's page. */
+/** "Made with ♥ by AndrewMB", the name opens the author's page. */
 @Composable
 internal fun CreditLine(modifier: Modifier = Modifier) {
     val uri = LocalUriHandler.current
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         val style = MaterialTheme.typography.bodyMedium
         Text(
-            text = stringResource(R.string.credit_by) + " ",
+            text = stringResource(R.string.credit_with) + " ",
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_heart),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = " " + stringResource(R.string.credit_by) + " ",
             style = style,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -401,17 +412,6 @@ internal fun CreditLine(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.primary,
             textDecoration = TextDecoration.Underline,
             modifier = Modifier.clickable { runCatching { uri.openUri(AUTHOR_URL) } },
-        )
-        Text(
-            text = " " + stringResource(R.string.credit_with) + " ",
-            style = style,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Icon(
-            painter = painterResource(R.drawable.ic_heart),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(16.dp),
         )
     }
 }

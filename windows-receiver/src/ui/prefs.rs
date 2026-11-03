@@ -119,16 +119,11 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
             self.out.actions.push(Action::Animations(v));
         }
-        let row = Rect::new(c.x, c.y + 140.0, c.w, 48.0);
-        if let Some(v) = self.switch_row("native-text", row, s.native_text, prefs.native_text, true) {
-            self.out.actions.push(Action::NativeText(v));
-        }
-        self.note(c, c.y + 140.0 + 48.0 + 12.0, s.native_text_note);
-        let row = Rect::new(c.x, c.y + 232.0, c.w, 48.0);
+        let row = Rect::new(c.x, c.y + 148.0, c.w, 48.0);
         if let Some(v) = self.switch_row("exp-window", row, s.exp_window, prefs.experimental_window, true) {
             self.out.actions.push(Action::ExperimentalWindow(v));
         }
-        self.note(c, c.y + 232.0 + 48.0 + 12.0, s.exp_window_note);
+        self.note(c, c.y + 148.0 + 48.0 + 12.0, s.exp_window_note);
     }
 
     fn page_sounds(&mut self, c: Rect) {
@@ -168,28 +163,30 @@ impl Frame<'_> {
         let version = format!("v{}", self.snap.version);
         self.text(&version, logo.right() + 18.0, c.y + 52.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);
 
-        // "Made by AndrewMB with ♥": the name opens the author's page.
+        // "Made with ♥ by AndrewMB": the name opens the author's page.
         let y = c.y + 108.0;
         let size = 14.5;
-        let by = format!("{} ", s.made_by);
+        let before = format!("{} ", s.made_with);
+        let by = format!(" {} ", s.made_by);
         let name = "AndrewMB";
-        let with = format!(" {} ", s.made_with);
+        let w_before = self.cv.text_width(&before, size, Weight::Regular);
+        self.text(&before, c.x, y, size, Weight::Regular, p.on_surface, Align::Left);
+        let heart_x = c.x + w_before + 8.0;
+        self.cv.icon_heart(heart_x, y, 17.0, p.error);
+        let by_x = heart_x + 9.0;
         let w_by = self.cv.text_width(&by, size, Weight::Regular);
+        self.text(&by, by_x, y, size, Weight::Regular, p.on_surface, Align::Left);
+        let name_x = by_x + w_by;
         let w_name = self.cv.text_width(name, size, Weight::Semi);
-        self.text(&by, c.x, y, size, Weight::Regular, p.on_surface, Align::Left);
-        let link = Rect::new(c.x + w_by - 4.0, y - 14.0, w_name + 8.0, 28.0);
+        let link = Rect::new(name_x - 4.0, y - 14.0, w_name + 8.0, 28.0);
         let wid = id("author-link");
         let (hover, clicked) = self.click_area(wid, link, true);
         let t = self.anim(wid, hover as u8 as f32);
-        self.text(name, c.x + w_by, y, size, Weight::Semi, lerp(p.primary, p.on_surface, t * 0.35), Align::Left);
-        self.cv.fill_rrect(Rect::new(c.x + w_by, y + 10.0, w_name * (0.35 + 0.65 * t), 1.5), 0.75, with_alpha(p.primary, 200));
+        self.text(name, name_x, y, size, Weight::Semi, lerp(p.primary, p.on_surface, t * 0.35), Align::Left);
+        self.cv.fill_rrect(Rect::new(name_x, y + 10.0, w_name * (0.35 + 0.65 * t), 1.5), 0.75, with_alpha(p.primary, 200));
         if clicked {
             self.out.actions.push(Action::OpenUrl("https://yoursit.ee/andrewmb".to_string()));
         }
-        let after = c.x + w_by + w_name;
-        self.text(&with, after, y, size, Weight::Regular, p.on_surface, Align::Left);
-        let w_with = self.cv.text_width(&with, size, Weight::Regular);
-        self.cv.icon_heart(after + w_with + 9.0, y, 17.0, p.error);
 
         self.text(s.license_line, c.x, y + 40.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
     }
@@ -261,7 +258,8 @@ impl Frame<'_> {
                     anchor: Rect::new(act.x, act.y, 230.0, act.h),
                     items,
                     selected,
-                    scroll: 0,
+                    scroll: 0.0,
+                    shown: 0.0,
                     fresh: true,
                 });
             }

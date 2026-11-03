@@ -305,8 +305,11 @@ class MicCaptureService : Service() {
         }
         val format = desiredFormat()
         if (link?.pcId == pc.id && link?.format == format) return
+        // Changing the way audio is sent starts a new link; it goes straight to the same address
+        // instead of searching the network again (which can take long, or fail).
+        val where = hint ?: link?.takeIf { it.pcId == pc.id }?.address
         stopLink()
-        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet, hint) { byUser ->
+        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet, where) { byUser ->
             // The PC closed on purpose. If the person pressed Disconnect there, or the PC had called
             // us, stop and go back to waiting for the next call (or switch off).
             if (byUser || (wakeStarted && SettingsHub.settings.value.ready)) {

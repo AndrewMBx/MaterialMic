@@ -125,6 +125,6 @@
     <string name="rename_hint">Leave empty to use the original name.</string>
     <string name="pc_forget_title">Forget %1$s?</string>
     <string name="pc_forget_text">You will need to pair it again.</string>
-    <string name="credit_by">Made by</string>
-    <string name="credit_with">with</string>
+    <string name="credit_by">by</string>
+    <string name="credit_with">Made with</string>
 </resources>

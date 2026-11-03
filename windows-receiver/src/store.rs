@@ -80,9 +80,6 @@ pub struct Settings {
     /// Animate the interface (turn off for none).
     #[serde(default = "default_true")]
     pub animations: bool,
-    /// Text drawn by Windows itself (experimental).
-    #[serde(default)]
-    pub native_text: bool,
     /// A window with rounded corners and its own animation, drawn by us (experimental).
     #[serde(default)]
     pub experimental_window: bool,
@@ -133,7 +130,6 @@ impl Default for Settings {
             pc_name: String::new(),
             theme: 0,
             animations: true,
-            native_text: false,
             experimental_window: false,
             mute_sound: true,
             mute_vary: true,

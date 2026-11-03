@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.17] - 2026-11-03
+
+### Receiver (Windows)
+- Less work while you use another program: the window is drawn at most ten times a second when it
+  is not the one in use, and not at all while another program fills the screen (a game). This
+  should stop the mouse lag in games.
+- The credit reads "Made with ♥ by AndrewMB".
+- The status chip in the top bar has the same height and text size as the buttons next to it.
+- Lists that scroll show half an item at the bottom and glide when scrolling.
+- Rounded window (experimental): buttons and text keep away from the corners, and the window can
+  be resized from the rounded corners too.
+- Removed the "Windows text" option (Inter looks better).
+
+### Phone (Android) 0.0.14
+- Switching between Compact / Low latency or Stereo reconnects to the same address right away
+  instead of searching for the PC again (it could stay disconnected).
+- The credit reads "Made with ♥ by AndrewMB".
+
 ## [0.0.16] - 2026-11-03
 
 ### Receiver (Windows)

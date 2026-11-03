@@ -19,7 +19,7 @@ use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmFlush, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint, GetDC, GetMonitorInfoW,
-    InvalidateRect, MonitorFromPoint, ReleaseDC, ScreenToClient, SelectObject, SetDIBitsToDevice, BITMAPINFO,
+    InvalidateRect, MonitorFromPoint, MonitorFromWindow, ReleaseDC, ScreenToClient, SelectObject, SetDIBitsToDevice, BITMAPINFO,
     BITMAPINFOHEADER, BLENDFUNCTION, MONITORINFO, PAINTSTRUCT,
 };
 use windows_sys::Win32::Media::Audio::PlaySoundW;
@@ -34,7 +34,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateIcon, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
+    CallNextHookEx, CreateIcon, GetClassNameW, GetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
     FindWindowW, GetCursorPos, GetMessageW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
     SetWindowsHookExW, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, MSLLHOOKSTRUCT, UpdateLayeredWindow, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, WNDCLASSEXW,
@@ -262,6 +262,11 @@ struct Shell {
     accent: Option<[u8; 3]>,
     start: Instant,
     last_theme_check: Instant,
+    /// The last time the window was redrawn only because something small changed, while the
+    /// person was using another program.
+    last_bg_paint: Instant,
+    /// Something changed that the window has not drawn yet (it was not worth it in the background).
+    stale: bool,
 }
 
 thread_local! {
@@ -394,6 +399,8 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 accent: crate::accent::system_accent_rgb(),
                 start: Instant::now(),
                 last_theme_check: Instant::now(),
+                last_bg_paint: Instant::now(),
+                stale: false,
             });
         });
         add_tray_icon(tray, icon);
@@ -766,7 +773,6 @@ fn show_menu() {
         with_shell(|sh| {
             let mut menu = menu;
             menu.input.reduce_motion = !sh.snap.prefs.animations;
-            menu.canvas.set_native_text(sh.snap.prefs.native_text);
             sh.menu = Some(menu);
             paint_menu(sh);
         });
@@ -1092,7 +1098,7 @@ fn show_window() {
             sh.shown_accent = sh.accent;
             let mut win = win;
             win.input.reduce_motion = !sh.snap.prefs.animations;
-            win.canvas.set_native_text(sh.snap.prefs.native_text);
+            win.input.rounded = win.layered;
             sh.win = Some(win);
         });
         SetTimer(hwnd, TIMER_POLL, 100, None);
@@ -1251,34 +1257,9 @@ fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     }
 }
 
-const WINDOW_RADIUS: f32 = 24.0;
+const WINDOW_RADIUS: f32 = 22.0;
 const WINDOW_OPEN_SECS: f32 = 0.2;
 const WINDOW_CLOSE_SECS: f32 = 0.14;
-
-/// Rounds the corners of a premultiplied picture by fading the pixels outside the curve.
-fn round_corners(pixels: &mut [u8], w: usize, h: usize, radius: usize) {
-    if radius == 0 || w < 2 * radius || h < 2 * radius {
-        return;
-    }
-    let r = radius as f32;
-    for cy in 0..radius {
-        for cx in 0..radius {
-            // Distance from the center of the curve, to the middle of this pixel.
-            let dx = r - (cx as f32 + 0.5);
-            let dy = r - (cy as f32 + 0.5);
-            let cover = (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
-            if cover >= 1.0 {
-                continue;
-            }
-            for (x, y) in [(cx, cy), (w - 1 - cx, cy), (cx, h - 1 - cy), (w - 1 - cx, h - 1 - cy)] {
-                let i = (y * w + x) * 4;
-                for k in 0..4 {
-                    pixels[i + k] = (pixels[i + k] as f32 * cover).round() as u8;
-                }
-            }
-        }
-    }
-}
 
 /// Draws the experimental main window and hands the picture to Windows with per-pixel
 /// transparency: rounded corners, and a fade and slide of its own when it opens and closes.
@@ -1328,7 +1309,7 @@ fn paint_layered(sh: &mut Shell) {
     }
     let radius = if maximized { 0 } else { (WINDOW_RADIUS * scale).round() as usize };
     let pixels = win.canvas.pixels_mut();
-    round_corners(pixels, w as usize, h as usize, radius);
+    crate::gfx::round_corners(pixels, w as usize, h as usize, radius);
     for px in pixels.chunks_exact_mut(4) {
         px.swap(0, 2);
     }
@@ -1396,6 +1377,54 @@ fn reopen_window() {
     show_window();
 }
 
+/// True if another program's window covers the whole screen our window is on (a game, a video):
+/// drawing ours then is wasted work, and in a game every bit of it is felt.
+fn covered_by_fullscreen(own: HWND) -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() || fg == own {
+            return false;
+        }
+        // The desktop itself fills the screen but lies behind everything.
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(fg, class.as_mut_ptr(), 32).max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..n]);
+        if class == "Progman" || class == "WorkerW" || class == "Shell_TrayWnd" {
+            return false;
+        }
+        let mut r: RECT = std::mem::zeroed();
+        if GetWindowRect(fg, &mut r) == 0 {
+            return false;
+        }
+        let monitor = MonitorFromWindow(fg, 2);
+        if monitor != MonitorFromWindow(own, 2) {
+            return false;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return false;
+        }
+        let m = info.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+}
+
+/// Whether a small change (a level meter step, a number) is worth drawing now. While the person
+/// uses another program the window is drawn at most ten times a second, and not at all under a
+/// full-screen program.
+fn paint_allowed(sh: &mut Shell) -> bool {
+    let Some((hwnd, unfocused)) = sh.win.as_ref().map(|w| (w.hwnd, w.input.unfocused)) else { return false };
+    if !unfocused {
+        return true;
+    }
+    if sh.last_bg_paint.elapsed() < Duration::from_millis(100) {
+        return false;
+    }
+    sh.last_bg_paint = Instant::now();
+    !covered_by_fullscreen(hwnd)
+}
+
 /// Every 100 ms: look for changes in the receiver, the theme and the accent color.
 fn poll(sh: &mut Shell) {
     let Some(hwnd) = sh.win.as_ref().map(|w| w.hwnd) else { return };
@@ -1427,13 +1456,13 @@ fn poll(sh: &mut Shell) {
         unsafe { PostMessageW(sh.tray, WM_REOPEN_WINDOW, 0, 0) };
     }
     let reduce = !sh.snap.prefs.animations;
-    let native = sh.snap.prefs.native_text;
     if let Some(win) = sh.win.as_mut() {
         win.input.reduce_motion = reduce;
-        win.canvas.set_native_text(native);
     }
-    if changed && unsafe { IsIconic(hwnd) } == 0 {
-        unsafe { invalidate(hwnd) };
+    sh.stale |= changed;
+    if sh.stale && unsafe { IsIconic(hwnd) } == 0 && paint_allowed(sh) {
+        sh.stale = false;
+        invalidate(hwnd);
     }
 }
 
@@ -1693,9 +1722,11 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         let levels = sh.app.levels();
                         if levels != sh.snap.levels {
                             sh.snap.levels = levels;
-                            if unsafe { IsIconic(hwnd) } == 0 {
-                                unsafe { invalidate(hwnd) };
-                            }
+                            sh.stale = true;
+                        }
+                        if sh.stale && unsafe { IsIconic(hwnd) } == 0 && paint_allowed(sh) {
+                            sh.stale = false;
+                            invalidate(hwnd);
                         }
                     });
                 }

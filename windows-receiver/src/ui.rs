@@ -21,6 +21,7 @@ pub const TITLE_H: f32 = 52.0;
 const PAD: f32 = 16.0;
 const GAP: f32 = 12.0;
 const FOOTER: f32 = 26.0;
+const POPUP_ITEM_H: f32 = 40.0;
 const BOTTOM_H: f32 = 156.0;
 const ROW_H: f32 = 38.0;
 const CARD_RADIUS: f32 = 28.0;
@@ -56,6 +57,8 @@ pub struct Input {
     pub typed: String,
     /// The person turned animations off: things jump to their final state.
     pub reduce_motion: bool,
+    /// The window has rounded corners of its own: keep things away from them.
+    pub rounded: bool,
 }
 
 /// What the title bar's round buttons ask the window to do.
@@ -107,7 +110,9 @@ struct Popup {
     /// (text, value)
     items: Vec<(String, String)>,
     selected: Option<usize>,
-    scroll: usize,
+    /// Where the list is scrolled to, in pixels, and where it is drawn now (it glides there).
+    scroll: f32,
+    shown: f32,
     fresh: bool,
 }
 
@@ -703,23 +708,31 @@ impl Frame<'_> {
         }
     }
 
+    /// How far to keep the top corners' things from the edge: more with rounded window corners.
+    fn edge(&self) -> f32 {
+        if self.input.rounded && !self.input.maximized { 6.0 } else { 0.0 }
+    }
+
     /// The title bar the window draws itself: logo and name, who is connected, paired phones,
     /// preferences, and (in `window_controls`) the round minimize, maximize and close buttons.
     fn title_bar(&mut self) {
         let p = self.pal;
         let w = self.size.0;
         let dim = if self.input.unfocused { 150 } else { 255 };
-        let logo = Rect::new(16.0, 10.0, 32.0, 32.0);
+        // With rounded corners everything near the top corners moves in and down a little.
+        let edge = self.edge();
+        let logo = Rect::new(16.0 + edge, 10.0 + edge / 2.0, 32.0, 32.0);
         self.cv.fill_rrect(logo, 11.0, with_alpha(p.primary, dim));
         self.cv.icon_mic(logo.cx(), logo.cy(), 20.0, p.on_primary, None);
-        self.text(self.s.app, 60.0, 19.0, 15.0, Weight::Semi, with_alpha(p.on_surface, dim), Align::Left);
+        let tx = 60.0 + edge;
+        self.text(self.s.app, tx, 19.0 + edge / 2.0, 15.0, Weight::Semi, with_alpha(p.on_surface, dim), Align::Left);
         let pc = self.cv.fit(&self.snap.pc_name, 130.0, 11.5, Weight::Regular);
-        self.text(&pc, 60.0, 36.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Left);
-        let title_right = 60.0 + self.cv.text_width(self.s.app, 15.0, Weight::Semi).max(self.cv.text_width(&pc, 11.5, Weight::Regular)) + 16.0;
+        self.text(&pc, tx, 36.0 + edge / 2.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Left);
+        let title_right = tx + self.cv.text_width(self.s.app, 15.0, Weight::Semi).max(self.cv.text_width(&pc, 11.5, Weight::Regular)) + 16.0;
 
         // From the right: window buttons, preferences, phones, status chip.
-        let controls_left = w - 14.0 - 3.0 * WIN_BTN - 2.0 * WIN_GAP;
-        let prefs = Rect::new(controls_left - 12.0 - 36.0, 8.0, 36.0, 36.0);
+        let controls_left = w - 14.0 - edge - 3.0 * WIN_BTN - 2.0 * WIN_GAP;
+        let prefs = Rect::new(controls_left - 12.0 - 36.0, 8.0 + edge / 2.0, 36.0, 36.0);
         self.ui.nodrag.push(prefs);
         if self.icon_button("prefs", prefs, Canvas::icon_tune) {
             self.ui.prefs_open = true;
@@ -733,7 +746,7 @@ impl Frame<'_> {
         };
         let content_w = self.cv.text_width(&label, 13.5, Weight::Semi);
         let bw = if wide { content_w + 32.0 } else { content_w + 54.0 };
-        let button = Rect::new(prefs.x - 8.0 - bw, 8.0, bw, 36.0);
+        let button = Rect::new(prefs.x - 8.0 - bw, prefs.y, bw, 36.0);
         self.ui.nodrag.push(button);
         if self.button("phones", button, "", false) {
             self.ui.phones_open = true;
@@ -748,15 +761,16 @@ impl Frame<'_> {
 
         let connected = self.snap.phone.is_some();
         let text = if connected { self.snap.phone_name.clone() } else { self.s.waiting.to_string() };
-        let max = (button.x - 8.0 - title_right - 42.0).max(60.0);
-        let text = self.cv.fit(&text, max, 13.0, Weight::Semi);
-        let cw = self.cv.text_width(&text, 13.0, Weight::Semi) + 42.0;
-        let chip = Rect::new(button.x - 10.0 - cw, 11.0, cw, 30.0);
+        let max = (button.x - 8.0 - title_right - 44.0).max(60.0);
+        let text = self.cv.fit(&text, max, 13.5, Weight::Semi);
+        // Same height and text size as the Phones button next to it.
+        let cw = self.cv.text_width(&text, 13.5, Weight::Semi) + 46.0;
+        let chip = Rect::new(button.x - 8.0 - cw, prefs.y, cw, 36.0);
         self.ui.nodrag.push(chip);
         let (bg, fg) = if connected { (p.primary_container, p.on_primary_container) } else { (p.card_high, p.on_surface_variant) };
-        self.cv.fill_rrect(chip, 15.0, bg);
-        self.cv.fill_circle(chip.x + 16.0, chip.cy(), 4.5, if connected { p.primary } else { p.outline });
-        self.text(&text, chip.x + 29.0, chip.cy(), 13.0, Weight::Semi, fg, Align::Left);
+        self.cv.fill_rrect(chip, 18.0, bg);
+        self.cv.fill_circle(chip.x + 19.0, chip.cy(), 5.0, if connected { p.primary } else { p.outline });
+        self.text(&text, chip.x + 33.0, chip.cy(), 13.5, Weight::Semi, fg, Align::Left);
     }
 
     /// Minimize, maximize and close: round, with a color and size change on hover and a close
@@ -766,8 +780,9 @@ impl Frame<'_> {
         let w = self.size.0;
         let saved = self.modal;
         self.modal = false;
-        let x0 = w - 14.0 - 3.0 * WIN_BTN - 2.0 * WIN_GAP;
-        let y = (TITLE_H - WIN_BTN) / 2.0;
+        let edge = self.edge();
+        let x0 = w - 14.0 - edge - 3.0 * WIN_BTN - 2.0 * WIN_GAP;
+        let y = (TITLE_H - WIN_BTN) / 2.0 + edge / 2.0;
         let on_error = if p.dark { p.surface } else { [255, 255, 255, 255] };
         for (i, cmd) in [WindowCmd::Minimize, WindowCmd::ToggleMaximize, WindowCmd::Close].into_iter().enumerate() {
             let r = Rect::new(x0 + i as f32 * (WIN_BTN + WIN_GAP), y, WIN_BTN, WIN_BTN);
@@ -810,9 +825,10 @@ impl Frame<'_> {
             "{} {} ms  ·  {} {}  ·  Jitter {:.1} ms",
             self.s.delay, st.delay_ms, self.s.lost, st.lost, st.jitter_ms
         );
-        self.text(&line, PAD + 4.0, r.cy(), 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
+        let edge = if self.input.rounded && !self.input.maximized { 8.0 } else { 0.0 };
+        self.text(&line, PAD + 4.0 + edge, r.cy(), 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
         let v = format!("v{}", self.snap.version);
-        self.text(&v, r.right() - PAD - 4.0, r.cy(), 12.0, Weight::Regular, p.on_surface_variant, Align::Right);
+        self.text(&v, r.right() - PAD - 4.0 - edge, r.cy(), 12.0, Weight::Regular, p.on_surface_variant, Align::Right);
     }
 
     // ----- left column: the phone's microphone and listening ---------------------------
@@ -1092,8 +1108,8 @@ impl Frame<'_> {
     // ----- popups and dialogs ------------------------------------------------------------
 
     fn open_popup(&mut self, kind: PopKind, anchor: Rect, items: Vec<(String, String)>, selected: Option<usize>) {
-        let scroll = selected.map(|s| s.saturating_sub(3)).unwrap_or(0);
-        self.ui.popup = Some(Popup { kind, anchor, items, selected, scroll, fresh: true });
+        let scroll = selected.map(|s| s.saturating_sub(2) as f32 * POPUP_ITEM_H).unwrap_or(0.0);
+        self.ui.popup = Some(Popup { kind, anchor, items, selected, scroll, shown: scroll, fresh: true });
     }
 
     fn popup_layer(&mut self) {
@@ -1117,31 +1133,42 @@ impl Frame<'_> {
             self.ui.anim_speed.insert(reveal_id, 0.0);
         }
         let reveal = self.anim(reveal_id, 1.0);
-        let p = self.pal;
-        let item_h = 40.0;
-        let visible = pop.items.len().min(7);
-        let h = visible as f32 * item_h + 16.0;
+        let item_h = POPUP_ITEM_H;
+        // A long list shows half an item at the bottom, so it is plain that it goes on.
+        let rows = (pop.items.len() as f32).min(6.5);
+        let inner_h = rows * item_h;
+        let h = inner_h + 16.0;
         let below = pop.anchor.bottom() + 4.0;
         let y = if below + h <= self.size.1 - 6.0 { below } else { (pop.anchor.y - 4.0 - h).max(6.0) };
         let r = Rect::new(pop.anchor.x, y, pop.anchor.w, h);
         let (mx, my) = self.input.mouse;
 
-        // Scrolling and picking.
-        if r.contains(mx, my) && self.input.wheel != 0.0 && pop.items.len() > visible {
-            let max = pop.items.len() - visible;
-            let step = if self.input.wheel > 0.0 { -1i32 } else { 1 };
-            pop.scroll = (pop.scroll as i32 + step).clamp(0, max as i32) as usize;
+        // Scrolling (it glides) and picking.
+        let max_scroll = (pop.items.len() as f32 * item_h - inner_h).max(0.0);
+        let scroll_id = id("popup-scroll");
+        if pop.fresh {
+            pop.scroll = pop.scroll.min(max_scroll);
+            self.ui.anim.insert(scroll_id, pop.scroll);
+            self.ui.anim_speed.insert(scroll_id, 0.0);
         }
-        pop.scroll = pop.scroll.min(pop.items.len().saturating_sub(visible));
+        if r.contains(mx, my) && self.input.wheel != 0.0 {
+            pop.scroll -= self.input.wheel * item_h * 1.1;
+        }
+        pop.scroll = pop.scroll.clamp(0.0, max_scroll);
+        let shown = self.anim(scroll_id, pop.scroll);
+        if (shown - pop.scroll).abs() > 0.3 {
+            self.out.animating = true;
+        }
         let mut closed = false;
         if !pop.fresh {
             if self.input.pressed && !r.contains(mx, my) {
                 closed = true;
             }
-            if self.input.released && r.contains(mx, my) {
-                let row = ((my - r.y - 8.0) / item_h).floor();
-                if row >= 0.0 && (row as usize) < visible {
-                    let index = pop.scroll + row as usize;
+            let inner = Rect::new(r.x, r.y + 8.0, r.w, inner_h);
+            if self.input.released && inner.contains(mx, my) {
+                let index = ((my - inner.y + shown) / item_h).floor();
+                if index >= 0.0 && (index as usize) < pop.items.len() {
+                    let index = index as usize;
                     let value = pop.items[index].1.clone();
                     let action = match pop.kind {
                         PopKind::Mic => {
@@ -1166,6 +1193,7 @@ impl Frame<'_> {
         if closed {
             self.ui.popup_out = Some((pop.clone(), r));
         }
+        pop.shown = shown;
         self.paint_popup(&pop, r, reveal, true);
         if !closed {
             self.ui.popup = Some(pop);
@@ -1175,24 +1203,32 @@ impl Frame<'_> {
     /// Draws a menu unfolded to `reveal` (0 to 1) of its height.
     fn paint_popup(&mut self, pop: &Popup, r: Rect, reveal: f32, live: bool) {
         let p = self.pal;
-        let item_h = 40.0;
-        let visible = pop.items.len().min(7);
+        let item_h = POPUP_ITEM_H;
         let (mx, my) = self.input.mouse;
         let shown = (r.h * reveal.clamp(0.0, 1.0)).max(1.0);
         let up = r.y < pop.anchor.y;
-        // The panel grows from the side that touches the field; text is clipped to it.
+        // The panel grows from the side that touches the field.
         let rr = if up { Rect::new(r.x, r.bottom() - shown, r.w, shown) } else { Rect::new(r.x, r.y, r.w, shown) };
-        self.cv.set_clip(Some(rr));
         self.shadow(rr, 20.0);
         self.cv.fill_rrect(rr, 20.0, p.card_high);
         self.cv.stroke_rrect(rr, 20.0, 1.0, with_alpha(p.outline, 70));
-        for i in 0..visible {
-            let index = pop.scroll + i;
-            let item = Rect::new(r.x + 8.0, r.y + 8.0 + i as f32 * item_h, r.w - 16.0, item_h);
-            if item.y < rr.y || item.bottom() > rr.bottom() {
-                continue; // Not unfolded this far yet.
+
+        // The items are cut off at the panel's edge, so a half item at the bottom is half drawn.
+        let inner = Rect::new(r.x, r.y + 8.0, r.w, r.h - 16.0);
+        let top = inner.y.max(rr.y);
+        let bottom = inner.bottom().min(rr.bottom());
+        if bottom <= top {
+            return;
+        }
+        self.cv.set_clip(Some(Rect::new(r.x, top, r.w, bottom - top)));
+        let first = (pop.shown / item_h).floor().max(0.0) as usize;
+        for index in first..pop.items.len() {
+            let y = inner.y + index as f32 * item_h - pop.shown;
+            if y > bottom {
+                break;
             }
-            let hover = live && item.contains(mx, my);
+            let item = Rect::new(r.x + 8.0, y, r.w - 16.0, item_h);
+            let hover = live && item.contains(mx, my) && inner.contains(mx, my);
             if hover {
                 self.out.hand = true;
                 self.out.hot = id("popup") + index as u32;
