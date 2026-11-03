@@ -14,7 +14,7 @@ use rand::{rngs::OsRng, RngCore};
 use serde_json::{json, Value};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct AutoUi(bool);
 impl Ui for AutoUi {
@@ -316,11 +316,17 @@ fn stereo_opus_keeps_the_channels_apart_and_reaches_the_monitor() {
     assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 10));
 
     // Both the main output and the monitor got the audio, with the right channel loud.
+    // (The audio is decoded and queued a moment after it is counted, so keep listening.)
     for sink in [&rig.server.playback, &rig.server.monitor] {
-        let mut out = vec![0f32; FRAME * 8];
-        sink.pull(&mut out);
-        let left: f32 = out.chunks_exact(2).map(|p| p[0].abs()).fold(0.0, f32::max);
-        let right: f32 = out.chunks_exact(2).map(|p| p[1].abs()).fold(0.0, f32::max);
+        let (mut left, mut right) = (0f32, 0f32);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && left <= 0.1 {
+            let mut out = vec![0f32; FRAME * 8];
+            sink.pull(&mut out);
+            left = out.chunks_exact(2).map(|p| p[0].abs()).fold(left, f32::max);
+            right = out.chunks_exact(2).map(|p| p[1].abs()).fold(right, f32::max);
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(left > 0.1, "left channel should carry the tone");
         assert!(right < 0.05, "right channel should stay quiet");
     }
