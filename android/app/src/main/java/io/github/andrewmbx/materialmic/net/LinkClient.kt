@@ -158,11 +158,13 @@ class LinkClient(
         } catch (e: Exception) {
             // Already released.
         }
-        stopped = true
         // Say goodbye first, on purpose, so the PC drops us from its screen at once and knows it
         // was meant (a connection that just closes is shown for a few seconds in case it returns).
-        connection?.goodbye(if (restart) "restart" else "user")
-        connection?.close()
+        // `stopped` is set only after, or the link's own loop could close the connection first.
+        val conn = connection
+        conn?.goodbye(if (restart) "restart" else "user")
+        stopped = true
+        conn?.close()
         thread?.interrupt()
         if (restart) {
             // The next link starts right after: wait for this one to be gone.

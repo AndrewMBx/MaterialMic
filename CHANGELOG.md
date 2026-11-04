@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.25] - 2026-11-03
+
+### Phone and Receiver (Windows)
+- Phone: disconnecting by hand could lose its goodbye (the link's own loop could close the
+  connection a moment before it was sent), and the PC then waited 4 seconds before showing the
+  phone as gone. The goodbye now goes first. The microphone is also stopped before its effects are
+  released, so it is free sooner.
+- Receiver: `connection.log` now also says when the phone sent a goodbye and why.
+
 ## [0.0.24] - 2026-11-03
 
 ### Phone and Receiver (Windows)

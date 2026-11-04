@@ -541,16 +541,17 @@ class MicCaptureService : Service() {
                 CaptureStatus.update { it.copy(errorRes = R.string.error_capture) }
             }
         } finally {
-            echo?.release()
-            gain?.release()
+            // Stop recording first (the microphone is free at once), then let go of the effects.
             record?.let {
                 try {
                     it.stop()
                 } catch (e: IllegalStateException) {
                     // Already stopped or never started.
                 }
-                it.release()
             }
+            echo?.release()
+            gain?.release()
+            record?.release()
             if (id == generation) {
                 CaptureStatus.update {
                     it.copy(

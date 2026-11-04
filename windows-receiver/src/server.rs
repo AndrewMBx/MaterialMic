@@ -398,7 +398,11 @@ impl Server {
                         }
                         Some("ping") => write_json(conn, Some(seal), &json!({"t":"pong"}))?,
                         // The phone only sets the audio up again: it comes right back.
-                        Some("bye") => return Ok(msg["why"].as_str() == Some("restart")),
+                        Some("bye") => {
+                            let why = msg["why"].as_str().unwrap_or("-");
+                            crate::store::connection_log(&format!("The phone said goodbye (why: {why})."));
+                            return Ok(why == "restart");
+                        }
                         _ => {}
                     }
                 }
