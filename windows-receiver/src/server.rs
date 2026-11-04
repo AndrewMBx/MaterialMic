@@ -388,7 +388,7 @@ impl Server {
                 msg["t"] = json!("set");
                 write_json(conn, Some(seal), &msg)?;
             }
-            match events.recv_timeout(Duration::from_millis(100)) {
+            match events.recv_timeout(Duration::from_millis(20)) {
                 Ok(Some(msg)) => {
                     last_heard = Instant::now();
                     match msg["t"].as_str() {

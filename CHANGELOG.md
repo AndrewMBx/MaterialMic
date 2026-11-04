@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.24] - 2026-11-03
+
+### Phone and Receiver (Windows)
+- Disconnecting is faster on both sides. On the phone the screens switch to "off" first and the
+  goodbye goes to the PC before the microphone and the connection are cleaned up (before, they were
+  closed one after the other first, which took most of a second). The PC's Disconnect button is
+  noticed in 20 ms instead of up to 100 ms.
+
 ## [0.0.23] - 2026-11-03
 
 ### Phone

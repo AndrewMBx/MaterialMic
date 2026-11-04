@@ -92,8 +92,7 @@ class MicCaptureService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_STOP -> {
-                stopCapture()
-                stopLink()
+                endNow()
                 if (SettingsHub.settings.value.ready) goStandby() else shutDown()
                 return START_NOT_STICKY
             }
@@ -172,9 +171,18 @@ class MicCaptureService : Service() {
         return true
     }
 
-    private fun shutDown() {
-        stopCapture()
+    /**
+     * Ends the link and the capture for good, telling the PC and the screens first and cleaning up
+     * after: the person sees (and the PC shows) "off" at once.
+     */
+    private fun endNow() {
+        CaptureStatus.update { it.copy(running = false, levelL = 0f, levelR = 0f) }
         stopLink()
+        stopCapture()
+    }
+
+    private fun shutDown() {
+        endNow()
         wakeListener?.stop()
         wakeListener = null
         standby = false
@@ -319,8 +327,7 @@ class MicCaptureService : Service() {
             // us, stop and go back to waiting for the next call (or switch off).
             if (byUser || (wakeStarted && SettingsHub.settings.value.ready)) {
                 mainHandler.post {
-                    stopCapture()
-                    stopLink()
+                    endNow()
                     if (SettingsHub.settings.value.ready) goStandby() else shutDown()
                 }
             }

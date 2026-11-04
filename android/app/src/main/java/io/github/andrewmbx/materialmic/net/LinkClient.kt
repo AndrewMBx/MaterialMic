@@ -164,8 +164,14 @@ class LinkClient(
         connection?.goodbye(if (restart) "restart" else "user")
         connection?.close()
         thread?.interrupt()
-        thread?.join(1_000)
-        if (restart) LinkStatus.set(LinkState()) else LinkStatus.reset()
+        if (restart) {
+            // The next link starts right after: wait for this one to be gone.
+            thread?.join(1_000)
+            LinkStatus.set(LinkState())
+        } else {
+            // Ending for good: the screens change now, without waiting for the thread to finish.
+            LinkStatus.reset()
+        }
     }
 
     /** Sends the current settings to the PC (no-op if not connected). */
@@ -266,6 +272,11 @@ class LinkClient(
             val udp = DatagramSocket()
             udp.connect(InetAddress.getByName(address.hostString), ready.getInt("udp"))
             val conn = Connection(socket, output, seal, udp, ready.getInt("sid"), Crypto.AudioCipher(keys.audio), encoder)
+            if (stopped) {
+                // Stopped while still setting up: do not show a connection that is no longer wanted.
+                conn.close()
+                throw InterruptedException()
+            }
             connection = conn
             wifiLocks.forEach { it.acquire() }
             LinkStatus.set(LinkState(LinkPhase.CONNECTED, pc.name, pc.id))
@@ -428,7 +439,7 @@ class LinkClient(
             try {
                 socket.shutdownOutput()
                 // Give the goodbye a moment to arrive before the connection is closed.
-                Thread.sleep(60)
+                Thread.sleep(40)
             } catch (e: Exception) {
                 // Already closed.
             }
