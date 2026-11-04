@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.23] - 2026-11-03
+
+### Phone
+- Disconnecting by hand is instant on both sides: the phone sends a clear "goodbye, on purpose"
+  before it closes, so the PC drops it from the screen at once (it used to wait a few seconds in
+  case the phone came back). When the PC's Disconnect is pressed, the phone reacts at once too and
+  does not look for the PC again.
+
 ## [0.0.22] - 2026-11-03
 
 ### Phone and Receiver (Windows)

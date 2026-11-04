@@ -51,6 +51,15 @@ object LinkStatus {
      * Keeps showing the connection as it is for a moment while it is set up again (e.g. when the
      * audio format changes). If it is not back by then, shows what is really going on.
      */
+    /** Back to "not connected" right away, whatever was being held. */
+    @Synchronized
+    fun reset() {
+        held = false
+        pending = null
+        holdToken++
+        _state.value = LinkState()
+    }
+
     @Synchronized
     fun hold(millis: Long) {
         if (_state.value.phase != LinkPhase.CONNECTED) return
@@ -95,8 +104,6 @@ class LinkClient(
     val address: InetSocketAddress? get() = lastAddress
 
     @Volatile private var stopped = false
-    /** Stopped only to set the audio up again: the PC is told, and keeps showing us as connected. */
-    @Volatile private var restarting = false
     @Volatile private var connection: Connection? = null
     @Volatile private var lastAddress: InetSocketAddress? = hint
     private var failures = 0
@@ -146,17 +153,19 @@ class LinkClient(
     }
 
     fun stop(restart: Boolean = false) {
-        restarting = restart
         try {
             if (cpuLock?.isHeld == true) cpuLock.release()
         } catch (e: Exception) {
             // Already released.
         }
         stopped = true
+        // Say goodbye first, on purpose, so the PC drops us from its screen at once and knows it
+        // was meant (a connection that just closes is shown for a few seconds in case it returns).
+        connection?.goodbye(if (restart) "restart" else "user")
         connection?.close()
         thread?.interrupt()
         thread?.join(1_000)
-        LinkStatus.set(LinkState())
+        if (restart) LinkStatus.set(LinkState()) else LinkStatus.reset()
     }
 
     /** Sends the current settings to the PC (no-op if not connected). */
@@ -274,7 +283,14 @@ class LinkClient(
                     LinkStatus.hold(HOLD_MS)
                     quickRetry = System.currentTimeMillis() - conn.startedAt > 1_500
                 }
-                if (conn.byeReceived && !stopped) onBye(conn.byeByUser)
+                if (conn.byeReceived && !stopped) {
+                    // The person disconnected from the PC: stop at once, no searching again.
+                    if (conn.byeByUser) {
+                        stopped = true
+                        LinkStatus.reset()
+                    }
+                    onBye(conn.byeByUser)
+                }
                 wifiLocks.forEach { if (it.isHeld) it.release() }
             }
         }
@@ -301,6 +317,7 @@ class LinkClient(
         @Volatile var byeByUser = false
         @Volatile private var lastHeard = System.currentTimeMillis()
         val startedAt = System.currentTimeMillis()
+        private val closeSignal = java.util.concurrent.CountDownLatch(1)
         /** The first reason this connection ended. */
         @Volatile var why = ""
             private set
@@ -391,11 +408,12 @@ class LinkClient(
                         fail("silent for ${(now - lastHeard) / 1000} s")
                         break
                     }
-                    Thread.sleep(300)
+                    // Wakes up at once when the connection is closed (e.g. the PC said goodbye).
+                    closeSignal.await(300, java.util.concurrent.TimeUnit.MILLISECONDS)
                 }
                 if (stopped) {
                     fail("stopped on the phone")
-                    send(JSONObject().put("t", "bye").apply { if (restarting) put("why", "restart") })
+                    // (the goodbye itself is sent by stop())
                 }
             } finally {
                 close()
@@ -403,9 +421,23 @@ class LinkClient(
             }
         }
 
+        /** Tells the PC this ends on purpose (`why`: "user" or "restart"), then closes our sending side. */
+        fun goodbye(why: String) {
+            if (closed) return
+            send(JSONObject().put("t", "bye").put("why", why))
+            try {
+                socket.shutdownOutput()
+                // Give the goodbye a moment to arrive before the connection is closed.
+                Thread.sleep(60)
+            } catch (e: Exception) {
+                // Already closed.
+            }
+        }
+
         fun close() {
             if (closed) return
             closed = true
+            closeSignal.countDown()
             try {
                 socket.close()
             } catch (e: Exception) {
