@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.21] - 2026-11-03
+
+### Phone
+- When the connection drops by itself (the log showed the phone's system closing the connection),
+  the phone reconnects after a quarter of a second instead of two seconds, and keeps showing
+  "connected" meanwhile.
+- The reason a link ended now also says what the phone was doing: screen on or off, battery
+  saving, whether the app is unrestricted, and the network. The PC writes it in `connection.log`.
+
 ## [0.0.20] - 2026-11-03
 
 ### Phone and Receiver (Windows)

@@ -1,6 +1,8 @@
 package io.github.andrewmbx.materialmic.net
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
@@ -102,6 +104,28 @@ class LinkClient(
     /** Why the last connection ended; told to the PC on the next one, to help find problems. */
     @Volatile private var lastDrop: String = ""
     private var thread: Thread? = null
+    /** The last link was up for a while: try again at once instead of waiting. */
+    @Volatile private var quickRetry = false
+
+    /** What the phone is doing, noted when a link ends (screen, battery saving, network). */
+    private fun situation(): String = try {
+        val app = context.applicationContext
+        val power = app.getSystemService(PowerManager::class.java)
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        val net = when {
+            caps == null -> "none"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+            else -> "other"
+        }
+        val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        "screen=${if (power?.isInteractive == true) "on" else "off"} doze=${power?.isDeviceIdleMode == true}" +
+            " saver=${power?.isPowerSaveMode == true} unrestricted=${power?.isIgnoringBatteryOptimizations(context.packageName) == true}" +
+            " net=$net/${if (validated) "ok" else "unvalidated"} datasaver=${cm?.restrictBackgroundStatus}"
+    } catch (e: Exception) {
+        "?"
+    }
 
     /**
      * Keeps the processor awake while the link is up. Without it, turning the screen off lets the
@@ -167,7 +191,8 @@ class LinkClient(
                         lastAddress = null
                     }
                 }
-                if (!stopped) Thread.sleep(RETRY_MS)
+                if (!stopped) Thread.sleep(if (quickRetry) QUICK_RETRY_MS else RETRY_MS)
+                quickRetry = false
             } catch (e: InterruptedException) {
                 break
             }
@@ -243,7 +268,12 @@ class LinkClient(
             } finally {
                 connection = null
                 conn.close()
-                lastDrop = conn.why.ifEmpty { "ended" }
+                lastDrop = "${conn.why.ifEmpty { "ended" }} | ${situation()}"
+                if (!stopped && !conn.byeReceived) {
+                    // Dropped by itself: set it up again at once, and keep showing "connected" meanwhile.
+                    LinkStatus.hold(HOLD_MS)
+                    quickRetry = System.currentTimeMillis() - conn.startedAt > 1_500
+                }
                 if (conn.byeReceived && !stopped) onBye(conn.byeByUser)
                 wifiLocks.forEach { if (it.isHeld) it.release() }
             }
@@ -270,6 +300,7 @@ class LinkClient(
         @Volatile var byeReceived = false
         @Volatile var byeByUser = false
         @Volatile private var lastHeard = System.currentTimeMillis()
+        val startedAt = System.currentTimeMillis()
         /** The first reason this connection ended. */
         @Volatile var why = ""
             private set
@@ -387,6 +418,8 @@ class LinkClient(
 
     private companion object {
         const val RETRY_MS = 2_000L
+        const val QUICK_RETRY_MS = 250L
+        const val HOLD_MS = 6_000L
         const val DISCOVERY_MS = 8_000L
         const val CONNECT_MS = 4_000
         const val PING_MS = 3_000L
