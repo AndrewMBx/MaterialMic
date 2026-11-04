@@ -721,17 +721,19 @@ impl Frame<'_> {
         let dim = if self.input.unfocused { 150 } else { 255 };
         // With rounded corners everything near the top corners moves in and down a little.
         let edge = self.edge();
-        let logo = Rect::new(16.0 + edge, 10.0 + edge / 2.0, 32.0, 32.0);
+        // Rounded: the same gap from the side as from the top, so the corner looks even.
+        let (left, right) = if edge > 0.0 { (13.0, 13.0) } else { (16.0, 14.0) };
+        let logo = Rect::new(left, 10.0 + edge / 2.0, 32.0, 32.0);
         self.cv.fill_rrect(logo, 11.0, with_alpha(p.primary, dim));
         self.cv.icon_mic(logo.cx(), logo.cy(), 20.0, p.on_primary, None);
-        let tx = 60.0 + edge;
+        let tx = left + 44.0;
         self.text(self.s.app, tx, 19.0 + edge / 2.0, 15.0, Weight::Semi, with_alpha(p.on_surface, dim), Align::Left);
         let pc = self.cv.fit(&self.snap.pc_name, 130.0, 11.5, Weight::Regular);
         self.text(&pc, tx, 36.0 + edge / 2.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Left);
         let title_right = tx + self.cv.text_width(self.s.app, 15.0, Weight::Semi).max(self.cv.text_width(&pc, 11.5, Weight::Regular)) + 16.0;
 
         // From the right: window buttons, preferences, phones, status chip.
-        let controls_left = w - 14.0 - edge - 3.0 * WIN_BTN - 2.0 * WIN_GAP;
+        let controls_left = w - right - 3.0 * WIN_BTN - 2.0 * WIN_GAP;
         let prefs = Rect::new(controls_left - 12.0 - 36.0, 8.0 + edge / 2.0, 36.0, 36.0);
         self.ui.nodrag.push(prefs);
         if self.icon_button("prefs", prefs, Canvas::icon_tune) {
@@ -781,7 +783,8 @@ impl Frame<'_> {
         let saved = self.modal;
         self.modal = false;
         let edge = self.edge();
-        let x0 = w - 14.0 - edge - 3.0 * WIN_BTN - 2.0 * WIN_GAP;
+        let right = if edge > 0.0 { 13.0 } else { 14.0 };
+        let x0 = w - right - 3.0 * WIN_BTN - 2.0 * WIN_GAP;
         let y = (TITLE_H - WIN_BTN) / 2.0 + edge / 2.0;
         let on_error = if p.dark { p.surface } else { [255, 255, 255, 255] };
         for (i, cmd) in [WindowCmd::Minimize, WindowCmd::ToggleMaximize, WindowCmd::Close].into_iter().enumerate() {

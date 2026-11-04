@@ -271,3 +271,23 @@ pub fn default_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     Some(PathBuf::from(home).join(".config").join("materialmic").join("receiver.json"))
 }
+
+/// Adds a line to `connection.log` beside the settings (kept short), so a dropped connection can
+/// be looked into afterwards. Times are UTC.
+pub fn connection_log(message: &str) {
+    let Some(dir) = default_path().and_then(|p| p.parent().map(|d| d.to_path_buf())) else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("connection.log");
+    if std::fs::metadata(&path).map(|m| m.len() > 100_000).unwrap_or(false) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let line = format!("{:02}:{:02}:{:02} UTC  {message}\n", secs / 3600 % 24, secs / 60 % 60, secs % 60);
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}

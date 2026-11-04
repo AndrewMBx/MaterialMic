@@ -61,6 +61,9 @@ class LinkClient(
     @Volatile private var connection: Connection? = null
     @Volatile private var lastAddress: InetSocketAddress? = hint
     private var failures = 0
+
+    /** Why the last connection ended; told to the PC on the next one, to help find problems. */
+    @Volatile private var lastDrop: String = ""
     private var thread: Thread? = null
 
     /**
@@ -119,6 +122,7 @@ class LinkClient(
                 } catch (e: InterruptedException) {
                     throw e
                 } catch (e: Exception) {
+                    lastDrop = "connect: ${e.javaClass.simpleName} ${e.message.orEmpty()}".take(120)
                     // The PC may have moved: after a few failures look for it again.
                     if (++failures >= 3) {
                         failures = 0
@@ -166,7 +170,8 @@ class LinkClient(
             Wire.write(
                 output,
                 JSONObject().put("t", "hello").put("v", 1)
-                    .put("id", store.phoneId).put("name", store.phoneName).put("n", nPhone.toB64()),
+                    .put("id", store.phoneId).put("name", store.phoneName).put("n", nPhone.toB64())
+                    .put("prev", lastDrop),
             )
             val welcome = Wire.read(input)
             check(welcome.optString("t") == "welcome") { welcome.optString("code", "error") }
@@ -200,6 +205,7 @@ class LinkClient(
             } finally {
                 connection = null
                 conn.close()
+                lastDrop = conn.why.ifEmpty { "ended" }
                 if (conn.byeReceived && !stopped) onBye(conn.byeByUser)
                 wifiLocks.forEach { if (it.isHeld) it.release() }
             }
@@ -226,11 +232,19 @@ class LinkClient(
         @Volatile var byeReceived = false
         @Volatile var byeByUser = false
         @Volatile private var lastHeard = System.currentTimeMillis()
+        /** The first reason this connection ended. */
+        @Volatile var why = ""
+            private set
+
+        private fun fail(reason: String) {
+            if (why.isEmpty()) why = reason.take(120)
+        }
 
         fun send(message: JSONObject) {
             try {
                 synchronized(writeLock) { Wire.write(output, message, seal) }
             } catch (e: Exception) {
+                fail("write: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
                 close()
             }
         }
@@ -274,6 +288,7 @@ class LinkClient(
                         when (message.optString("t")) {
                             "set" -> onSet(message)
                             "bye" -> {
+                                fail("bye from the PC")
                                 byeReceived = true
                                 byeByUser = message.optString("why") == "user"
                                 break
@@ -282,6 +297,7 @@ class LinkClient(
                     }
                 } catch (e: Exception) {
                     // Closed or broken: the loop below ends.
+                    fail("read: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
                 }
                 close()
             }, "MaterialMic-link-reader")
@@ -302,10 +318,16 @@ class LinkClient(
                         send(JSONObject().put("t", "ping"))
                         lastPing = now
                     }
-                    if (now - lastHeard > DEAD_MS) break
+                    if (now - lastHeard > DEAD_MS) {
+                        fail("silent for ${(now - lastHeard) / 1000} s")
+                        break
+                    }
                     Thread.sleep(300)
                 }
-                if (stopped) send(JSONObject().put("t", "bye"))
+                if (stopped) {
+                    fail("stopped on the phone")
+                    send(JSONObject().put("t", "bye"))
+                }
             } finally {
                 close()
                 reader.join(500)

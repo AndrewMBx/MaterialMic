@@ -138,7 +138,9 @@ impl Server {
             thread::spawn(move || {
                 let peer = conn.peer_addr().map(|a| a.to_string()).unwrap_or_default();
                 if let Err(e) = me.handle(conn) {
-                    me.ui.log(&format!("Connection from {peer} ended: {e:#}"));
+                    let line = format!("Connection from {peer} ended: {e:#}");
+                    crate::store::connection_log(&line);
+                    me.ui.log(&line);
                 }
             });
         }
@@ -236,7 +238,10 @@ impl Server {
 
         let phone_name = hello["name"].as_str().unwrap_or("phone").to_string();
         self.store.touch_phone(phone_id);
-        self.ui.log(&format!("{phone_name} connected (audio: {codec:?})."));
+        let prev = hello["prev"].as_str().unwrap_or("").to_string();
+        let line = format!("{phone_name} connected (audio: {codec:?}, {channels} ch). Phone says the last link ended: {}", if prev.is_empty() { "-" } else { &prev });
+        crate::store::connection_log(&line);
+        self.ui.log(&line);
 
         let stop = Arc::new(AtomicBool::new(false));
         let audio = {
@@ -290,7 +295,12 @@ impl Server {
         self.playback.clear();
         self.monitor.clear();
         self.noise_on.store(false, Ordering::Relaxed);
-        self.ui.log(&format!("{phone_name} disconnected."));
+        let line = match &result {
+            Ok(()) => format!("{phone_name} disconnected (it said goodbye or closed)."),
+            Err(e) => format!("{phone_name} disconnected: {e:#}"),
+        };
+        crate::store::connection_log(&line);
+        self.ui.log(&line);
         result
     }
 
@@ -325,7 +335,7 @@ impl Server {
                         _ => {}
                     }
                 }
-                Ok(None) => return Ok(()),
+                Ok(None) => bail!("the phone's connection closed without a goodbye"),
                 Err(RecvTimeoutError::Timeout) => {
                     if last_heard.elapsed() > Duration::from_secs(25) {
                         bail!("no message from the phone for 25 seconds");

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.19] - 2026-11-03
+
+### Receiver (Windows)
+- Connection log: every connection and disconnection, with the reason, is written to
+  `%APPDATA%\MaterialMic\connection.log` (times in UTC). The phone also reports why its last
+  connection ended. This is to track down the reconnects when the phone screen turns off or on.
+- Rounded window: the logo and the round buttons are the same distance from the side as from the top.
+
+### Phone
+- Remembers why each connection ended and tells the PC on the next one.
+
 ## [0.0.18] - 2026-11-03
 
 ### Phone
