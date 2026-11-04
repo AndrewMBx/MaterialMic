@@ -417,7 +417,12 @@ class MicCaptureService : Service() {
         link?.pushState()
     }
 
+    /** When the capture was last asked to stop (for the note on how long the microphone took to free). */
+    @Volatile
+    private var stopAskedAt = 0L
+
     private fun stopCapture() {
+        if (stopFlag != null) stopAskedAt = android.os.SystemClock.elapsedRealtime()
         stopFlag?.set(true)
         worker?.join(STOP_JOIN_MS)
         worker = null
@@ -549,9 +554,15 @@ class MicCaptureService : Service() {
                     // Already stopped or never started.
                 }
             }
+            val recordingStoppedAt = android.os.SystemClock.elapsedRealtime()
             echo?.release()
             gain?.release()
             record?.release()
+            if (stop.get() && stopAskedAt != 0L) {
+                io.github.andrewmbx.materialmic.net.Diag.mic =
+                    "recording stopped ${recordingStoppedAt - stopAskedAt} ms after stop was asked, " +
+                        "released ${android.os.SystemClock.elapsedRealtime() - stopAskedAt} ms"
+            }
             if (id == generation) {
                 CaptureStatus.update {
                     it.copy(

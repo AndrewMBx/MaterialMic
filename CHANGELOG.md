@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.28] - 2026-11-04
+
+### Phone
+- The phone now measures how long the microphone takes to stop after a disconnect and tells the PC
+  on the next connection (it shows in `connection.log`). The green microphone dot that stays for
+  a few seconds is Android's own minimum display time; this measures what the app itself does.
+
 ## [0.0.27] - 2026-11-04
 
 ### Phone

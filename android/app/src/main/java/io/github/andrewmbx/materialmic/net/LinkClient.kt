@@ -77,6 +77,12 @@ object LinkStatus {
     }
 }
 
+/** Small notes the phone passes to the PC's connection log, to help find problems. */
+object Diag {
+    /** How long the microphone took to be released the last time it was stopped. */
+    @Volatile var mic: String = ""
+}
+
 /** How the audio is sent: mono or stereo, and Opus or raw samples. */
 data class LinkFormat(val channels: Int, val raw: Boolean)
 
@@ -259,7 +265,7 @@ class LinkClient(
                 output,
                 JSONObject().put("t", "hello").put("v", 1)
                     .put("id", store.phoneId).put("name", store.phoneName).put("n", nPhone.toB64())
-                    .put("prev", lastDrop),
+                    .put("prev", (lastDrop + if (Diag.mic.isEmpty()) "" else " | " + Diag.mic).take(400)),
             )
             val welcome = Wire.read(input)
             check(welcome.optString("t") == "welcome") { welcome.optString("code", "error") }
