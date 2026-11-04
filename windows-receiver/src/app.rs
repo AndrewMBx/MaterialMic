@@ -326,7 +326,10 @@ impl App {
             }
             None => {
                 let c = &self.server.controller;
-                (c.connected(), c.phone_name(), c.state())
+                match c.shown() {
+                    Some(state) => (true, c.phone_name(), state),
+                    None => (false, c.phone_name(), Value::Null),
+                }
             }
         }
     }

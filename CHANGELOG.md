@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.20] - 2026-11-03
+
+### Phone and Receiver (Windows)
+- Changing between Compact, Low latency and Stereo no longer looks like a disconnection: the phone
+  keeps showing "connected", and the PC keeps showing the phone (and plays no connect/disconnect
+  sound) while the link is set up again. A link that breaks by itself is also only shown as lost
+  after 4 seconds on the PC, so a brief drop is not noticed.
+
 ## [0.0.19] - 2026-11-03
 
 ### Receiver (Windows)

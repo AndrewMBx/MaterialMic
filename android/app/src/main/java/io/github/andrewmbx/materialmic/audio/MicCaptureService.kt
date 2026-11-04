@@ -308,7 +308,10 @@ class MicCaptureService : Service() {
         // Changing the way audio is sent starts a new link; it goes straight to the same address
         // instead of searching the network again (which can take long, or fail).
         val where = hint ?: link?.takeIf { it.pcId == pc.id }?.address
-        stopLink()
+        val sameBefore = link?.pcId == pc.id
+        // Same PC: only the way the audio is sent changes, so it should not look disconnected.
+        if (sameBefore) LinkStatus.hold(RESTART_HOLD_MS)
+        stopLink(restart = sameBefore)
         val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet, where) { byUser ->
             // The PC closed on purpose. If the person pressed Disconnect there, or the PC had called
             // us, stop and go back to waiting for the next call (or switch off).
@@ -347,10 +350,10 @@ class MicCaptureService : Service() {
         startCapture()
     }
 
-    private fun stopLink() {
+    private fun stopLink(restart: Boolean = false) {
         stateJob?.cancel()
         stateJob = null
-        link?.stop()
+        link?.stop(restart)
         link = null
     }
 
@@ -650,6 +653,8 @@ class MicCaptureService : Service() {
     }
 
     companion object {
+        /** How long a quick restart of the link may take before the screens show it as lost. */
+        private const val RESTART_HOLD_MS = 6_000L
         private const val ACTION_START = "io.github.andrewmbx.materialmic.action.START"
         private const val ACTION_STANDBY = "io.github.andrewmbx.materialmic.action.STANDBY"
         private const val ACTION_WAKE = "io.github.andrewmbx.materialmic.action.WAKE"

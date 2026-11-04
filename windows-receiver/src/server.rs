@@ -28,6 +28,9 @@ pub trait Ui: Send + Sync {
 }
 
 /// What the PC knows about the phone and a way to send it changes.
+/// How long a phone that just dropped still counts as connected on screen.
+const GRACE: Duration = Duration::from_secs(4);
+
 #[derive(Default)]
 pub struct Controller {
     sender: Mutex<Option<Sender<Value>>>,
@@ -35,6 +38,10 @@ pub struct Controller {
     phone_name: Mutex<String>,
     mute_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
     link_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
+    /// True once `link_hook(true)` was called and `link_hook(false)` was not yet.
+    announced: AtomicBool,
+    /// What the phone last reported, kept for a moment after a quick drop (see `GRACE`).
+    held: Mutex<Option<(Instant, Value)>>,
     /// How much louder than the phone sent it the sound is made here (f32 bits, 1.0 or more).
     boost_bits: AtomicU32,
 }
@@ -57,6 +64,18 @@ impl Controller {
         self.state.lock().unwrap().clone()
     }
 
+    /// Whether the phone should still be shown as connected: it is, or it dropped a moment ago
+    /// (a screen turning off, the audio format changing) and may be back any second.
+    pub fn shown(&self) -> Option<Value> {
+        if self.connected() {
+            return Some(self.state());
+        }
+        match &*self.held.lock().unwrap() {
+            Some((at, state)) if at.elapsed() < GRACE => Some(state.clone()),
+            _ => None,
+        }
+    }
+
     pub fn phone_name(&self) -> String {
         self.phone_name.lock().unwrap().clone()
     }
@@ -76,7 +95,36 @@ impl Controller {
         *self.link_hook.lock().unwrap() = Some(Box::new(hook));
     }
 
-    fn link_changed(&self, connected: bool) {
+    /// The phone came or went. A drop that ends on its own is not announced at once: if the phone
+    /// is back within `GRACE`, nothing changed as far as the person can tell.
+    fn link_changed(self: &Arc<Self>, connected: bool, quick_return_possible: bool) {
+        if connected {
+            *self.held.lock().unwrap() = None;
+            if !self.announced.swap(true, Ordering::SeqCst) {
+                self.announce(true);
+            }
+            return;
+        }
+        if !quick_return_possible {
+            *self.held.lock().unwrap() = None;
+            if self.announced.swap(false, Ordering::SeqCst) {
+                self.announce(false);
+            }
+            return;
+        }
+        let me = self.clone();
+        thread::spawn(move || {
+            thread::sleep(GRACE);
+            if !me.connected() {
+                *me.held.lock().unwrap() = None;
+                if me.announced.swap(false, Ordering::SeqCst) {
+                    me.announce(false);
+                }
+            }
+        });
+    }
+
+    fn announce(&self, connected: bool) {
         if let Some(hook) = self.link_hook.lock().unwrap().as_ref() {
             hook(connected);
         }
@@ -264,7 +312,7 @@ impl Server {
         *self.controller.sender.lock().unwrap() = Some(set_tx);
         *self.controller.phone_name.lock().unwrap() = phone_name.clone();
         self.store.rename_phone(phone_id, &phone_name);
-        self.controller.link_changed(true);
+        self.controller.link_changed(true, false);
 
         // A reader thread keeps reading frames so the loop below can also send.
         let (event_tx, event_rx) = mpsc::channel::<Option<Value>>();
@@ -287,21 +335,28 @@ impl Server {
         let result = self.control_loop(&mut conn, &mut seal, &event_rx, &set_rx);
 
         stop.store(true, Ordering::Relaxed);
+        // After a goodbye for good (or from the PC's own Disconnect) the phone is gone at once; after
+        // a restart request or a link that just broke it may be right back.
+        let quick = matches!(result, Ok(true)) || result.is_err();
+        let last_state = std::mem::replace(&mut *self.controller.state.lock().unwrap(), Value::Null);
+        if quick {
+            *self.controller.held.lock().unwrap() = Some((Instant::now(), last_state));
+        }
         *self.controller.sender.lock().unwrap() = None;
-        *self.controller.state.lock().unwrap() = Value::Null;
-        self.controller.link_changed(false);
+        self.controller.link_changed(false, quick);
         let _ = conn.shutdown(std::net::Shutdown::Both);
         let _ = audio.join();
         self.playback.clear();
         self.monitor.clear();
         self.noise_on.store(false, Ordering::Relaxed);
         let line = match &result {
-            Ok(()) => format!("{phone_name} disconnected (it said goodbye or closed)."),
+            Ok(true) => format!("{phone_name} restarted the link (audio format change)."),
+            Ok(false) => format!("{phone_name} disconnected (it said goodbye or closed)."),
             Err(e) => format!("{phone_name} disconnected: {e:#}"),
         };
         crate::store::connection_log(&line);
         self.ui.log(&line);
-        result
+        result.map(|_| ())
     }
 
     fn control_loop(
@@ -310,13 +365,13 @@ impl Server {
         seal: &mut Sealer,
         events: &Receiver<Option<Value>>,
         sets: &Receiver<Value>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let mut last_heard = Instant::now();
         loop {
             while let Ok(fields) = sets.try_recv() {
                 if fields.get("bye").is_some() {
                     write_json(conn, Some(seal), &json!({"t":"bye","why":"user"}))?;
-                    return Ok(());
+                    return Ok(false);
                 }
                 let mut msg = fields;
                 msg["t"] = json!("set");
@@ -331,7 +386,8 @@ impl Server {
                             self.controller.new_state(msg);
                         }
                         Some("ping") => write_json(conn, Some(seal), &json!({"t":"pong"}))?,
-                        Some("bye") => return Ok(()),
+                        // The phone only sets the audio up again: it comes right back.
+                        Some("bye") => return Ok(msg["why"].as_str() == Some("restart")),
                         _ => {}
                     }
                 }
@@ -341,7 +397,7 @@ impl Server {
                         bail!("no message from the phone for 25 seconds");
                     }
                 }
-                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Err(RecvTimeoutError::Disconnected) => return Ok(false),
             }
         }
     }
@@ -527,5 +583,20 @@ mod boost_tests {
             assert!(soft_limit(x) >= soft_limit((x - 0.1).max(0.0)), "it only rises");
         }
         assert!(soft_limit(3.0) > 0.99);
+    }
+}
+
+#[cfg(test)]
+mod grace_tests {
+    use super::*;
+
+    #[test]
+    fn a_phone_that_just_dropped_still_shows_as_connected_for_a_moment() {
+        let c = Controller::default();
+        assert!(c.shown().is_none());
+        *c.held.lock().unwrap() = Some((Instant::now(), json!({"volume": 1.0})));
+        assert_eq!(c.shown().unwrap()["volume"], 1.0);
+        *c.held.lock().unwrap() = Some((Instant::now() - GRACE - Duration::from_millis(50), json!({})));
+        assert!(c.shown().is_none());
     }
 }

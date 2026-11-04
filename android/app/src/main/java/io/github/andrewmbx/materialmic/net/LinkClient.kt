@@ -2,6 +2,8 @@ package io.github.andrewmbx.materialmic.net
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,8 +28,41 @@ data class LinkState(
 object LinkStatus {
     private val _state = MutableStateFlow(LinkState())
     val state: StateFlow<LinkState> = _state.asStateFlow()
+    private val handler = Handler(Looper.getMainLooper())
+    private var holdToken = 0
+    private var held = false
+    private var pending: LinkState? = null
+
+    @Synchronized
     fun set(state: LinkState) {
+        if (held && state.phase != LinkPhase.CONNECTED) {
+            // A quick restart is going on: keep showing "connected" and remember what is true.
+            pending = state
+            return
+        }
+        held = false
+        pending = null
         _state.value = state
+    }
+
+    /**
+     * Keeps showing the connection as it is for a moment while it is set up again (e.g. when the
+     * audio format changes). If it is not back by then, shows what is really going on.
+     */
+    @Synchronized
+    fun hold(millis: Long) {
+        if (_state.value.phase != LinkPhase.CONNECTED) return
+        held = true
+        val token = ++holdToken
+        handler.postDelayed({ release(token) }, millis)
+    }
+
+    @Synchronized
+    private fun release(token: Int) {
+        if (token != holdToken || !held) return
+        held = false
+        pending?.let { _state.value = it }
+        pending = null
     }
 }
 
@@ -58,6 +93,8 @@ class LinkClient(
     val address: InetSocketAddress? get() = lastAddress
 
     @Volatile private var stopped = false
+    /** Stopped only to set the audio up again: the PC is told, and keeps showing us as connected. */
+    @Volatile private var restarting = false
     @Volatile private var connection: Connection? = null
     @Volatile private var lastAddress: InetSocketAddress? = hint
     private var failures = 0
@@ -84,7 +121,8 @@ class LinkClient(
         thread = Thread({ run() }, "MaterialMic-link").also { it.start() }
     }
 
-    fun stop() {
+    fun stop(restart: Boolean = false) {
+        restarting = restart
         try {
             if (cpuLock?.isHeld == true) cpuLock.release()
         } catch (e: Exception) {
@@ -326,7 +364,7 @@ class LinkClient(
                 }
                 if (stopped) {
                     fail("stopped on the phone")
-                    send(JSONObject().put("t", "bye"))
+                    send(JSONObject().put("t", "bye").apply { if (restarting) put("why", "restart") })
                 }
             } finally {
                 close()
