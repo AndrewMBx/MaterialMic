@@ -272,10 +272,12 @@ class MicCaptureService : Service() {
     }
 
     private fun startCapture() {
+        // A new generation first: the capture being replaced then leaves the status alone, so the
+        // screens do not see the microphone turn off and on again.
+        val id = ++generation
         stopCapture()
         val settings = SettingsHub.settings.value
         val stop = AtomicBoolean(false)
-        val id = ++generation
         stopFlag = stop
         worker = Thread({
             var current = settings

@@ -68,7 +68,17 @@ impl Controller {
     /// (a screen turning off, the audio format changing) and may be back any second.
     pub fn shown(&self) -> Option<Value> {
         if self.connected() {
-            return Some(self.state());
+            let state = self.state();
+            if !state.is_null() {
+                return Some(state);
+            }
+            // Back, but the phone has not reported yet: keep what was shown until it does.
+            if let Some((at, old)) = &*self.held.lock().unwrap() {
+                if at.elapsed() < GRACE {
+                    return Some(old.clone());
+                }
+            }
+            return Some(state);
         }
         match &*self.held.lock().unwrap() {
             Some((at, state)) if at.elapsed() < GRACE => Some(state.clone()),
@@ -99,7 +109,6 @@ impl Controller {
     /// is back within `GRACE`, nothing changed as far as the person can tell.
     fn link_changed(self: &Arc<Self>, connected: bool, quick_return_possible: bool) {
         if connected {
-            *self.held.lock().unwrap() = None;
             if !self.announced.swap(true, Ordering::SeqCst) {
                 self.announce(true);
             }
@@ -146,6 +155,8 @@ impl Controller {
             *state = msg;
             before
         };
+        // The phone has reported again: what was kept from before is no longer needed.
+        *self.held.lock().unwrap() = None;
         if before.is_some_and(|b| b != muted) {
             if let Some(hook) = self.mute_hook.lock().unwrap().as_ref() {
                 hook(muted);
@@ -598,5 +609,16 @@ mod grace_tests {
         assert_eq!(c.shown().unwrap()["volume"], 1.0);
         *c.held.lock().unwrap() = Some((Instant::now() - GRACE - Duration::from_millis(50), json!({})));
         assert!(c.shown().is_none());
+    }
+
+    #[test]
+    fn a_phone_that_is_back_but_has_not_reported_yet_keeps_the_old_picture() {
+        let c = Controller::default();
+        *c.held.lock().unwrap() = Some((Instant::now(), json!({"volume": 2.0})));
+        let (tx, _rx) = mpsc::channel::<Value>();
+        *c.sender.lock().unwrap() = Some(tx);
+        assert_eq!(c.shown().unwrap()["volume"], 2.0);
+        c.new_state(json!({"volume": 1.0}));
+        assert_eq!(c.shown().unwrap()["volume"], 1.0);
     }
 }

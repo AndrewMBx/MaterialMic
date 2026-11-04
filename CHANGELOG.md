@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.22] - 2026-11-03
+
+### Phone and Receiver (Windows)
+- Switching Compact / Low latency / Stereo is now meant to be invisible: the phone no longer turns
+  its microphone status off and on while the audio is set up again, and the PC keeps the old
+  picture of the phone until the phone reports again (before, it showed "waiting" for a moment).
+
 ## [0.0.21] - 2026-11-03
 
 ### Phone
