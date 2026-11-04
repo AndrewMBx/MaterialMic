@@ -180,6 +180,14 @@ impl Canvas {
         });
     }
 
+    /// Puts a ready-made picture on the canvas, its top left corner at (x, y) real pixels.
+    pub fn composite(&mut self, layer: &Pixmap, x: i32, y: i32) {
+        if self.dry {
+            return;
+        }
+        self.pm.draw_pixmap(x, y, layer.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), self.mask.as_ref());
+    }
+
     fn paint(c: Color) -> Paint<'static> {
         let mut p = Paint::default();
         p.set_color_rgba8(c[0], c[1], c[2], c[3]);

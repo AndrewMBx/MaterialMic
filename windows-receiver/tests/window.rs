@@ -310,3 +310,50 @@ fn an_icon_button_explains_itself_after_a_moment() {
     }
     assert_eq!(region(&screen), before);
 }
+
+#[test]
+fn the_logo_turns_while_live_and_rests_as_a_sun_when_muted_or_alone() {
+    let mut snap = demo_snapshot();
+    let mut screen = Screen::new(snap.clone());
+    // Live: the cookie turns, and slow frames are asked for.
+    let mut out = out_of(&mut screen, Input::default());
+    for _ in 0..20 {
+        out = out_of(&mut screen, Input::default());
+    }
+    assert!(out.slow_tick, "a live microphone turns the logo");
+    let pose = screen.ui.logo_pose();
+    assert!(pose.morph < 0.05 && pose.slash < 0.01, "cookie, no bar: {pose:?}");
+    assert!(pose.angle != 0.0, "it has turned");
+
+    // Muted: it becomes the sun, the bar is drawn, and it stops asking for slow frames.
+    snap.phone.as_mut().unwrap().muted = true;
+    screen.snap = snap.clone();
+    for _ in 0..40 {
+        out = out_of(&mut screen, Input::default());
+    }
+    assert!(!out.slow_tick && !out.animating, "it has come to rest");
+    let pose = screen.ui.logo_pose();
+    assert!(pose.morph > 0.95 && pose.slash > 0.95, "sun with the bar: {pose:?}");
+    let rest = pose.angle / std::f32::consts::FRAC_PI_4;
+    assert!((rest - rest.round()).abs() < 0.01, "it rests at a multiple of 45 degrees: {rest}");
+
+    // No phone: still a sun, no bar.
+    snap.phone = None;
+    screen.snap = snap;
+    for _ in 0..40 {
+        out_of(&mut screen, Input::default());
+    }
+    let pose = screen.ui.logo_pose();
+    assert!(pose.morph > 0.95 && pose.slash < 0.01, "{pose:?}");
+}
+
+#[test]
+fn with_animations_off_the_logo_does_not_turn() {
+    let mut screen = Screen::new(demo_snapshot());
+    let mut out = out_of(&mut screen, Input { reduce_motion: true, ..Input::default() });
+    for _ in 0..10 {
+        out = out_of(&mut screen, Input { reduce_motion: true, ..Input::default() });
+    }
+    assert!(!out.slow_tick);
+    assert_eq!(screen.ui.logo_pose().angle, 0.0);
+}

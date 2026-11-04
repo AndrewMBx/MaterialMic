@@ -83,6 +83,9 @@ pub struct Settings {
     /// A window with rounded corners and its own animation, drawn by us (experimental).
     #[serde(default)]
     pub experimental_window: bool,
+    /// The logo is pink (as designed) when muted in a dark theme; otherwise it is the Material red.
+    #[serde(default = "default_true")]
+    pub logo_pink: bool,
     /// Play a small sound when the microphone is muted or unmuted.
     #[serde(default = "default_true")]
     pub mute_sound: bool,
@@ -131,6 +134,7 @@ impl Default for Settings {
             theme: 0,
             animations: true,
             experimental_window: false,
+            logo_pink: true,
             mute_sound: true,
             mute_vary: true,
             link_sound: true,

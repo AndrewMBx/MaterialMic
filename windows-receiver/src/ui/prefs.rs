@@ -119,11 +119,16 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
             self.out.actions.push(Action::Animations(v));
         }
-        let row = Rect::new(c.x, c.y + 148.0, c.w, 48.0);
+        self.text(s.logo_muted, c.x, c.y + 158.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
+        let choices = [s.logo_pink, s.logo_red];
+        if let Some(i) = self.segmented_n("logo-pink", Rect::new(c.x, c.y + 176.0, c.w, 44.0), &choices, if prefs.logo_pink { 0 } else { 1 }) {
+            self.out.actions.push(Action::LogoPink(i == 0));
+        }
+        let row = Rect::new(c.x, c.y + 236.0, c.w, 48.0);
         if let Some(v) = self.switch_row("exp-window", row, s.exp_window, prefs.experimental_window, true) {
             self.out.actions.push(Action::ExperimentalWindow(v));
         }
-        self.note(c, c.y + 148.0 + 48.0 + 12.0, s.exp_window_note);
+        self.note(c, c.y + 236.0 + 48.0 + 12.0, s.exp_window_note);
     }
 
     fn page_sounds(&mut self, c: Rect) {
@@ -157,8 +162,7 @@ impl Frame<'_> {
         let p = self.pal;
         let s = self.s;
         let logo = Rect::new(c.x, c.y + 4.0, 64.0, 64.0);
-        self.cv.fill_rrect(logo, 22.0, p.primary);
-        self.cv.icon_mic(logo.cx(), logo.cy(), 40.0, p.on_primary, None);
+        self.draw_logo(logo, true);
         self.text(s.app, logo.right() + 18.0, c.y + 26.0, 20.0, Weight::Semi, p.on_surface, Align::Left);
         let version = format!("v{}", self.snap.version);
         self.text(&version, logo.right() + 18.0, c.y + 52.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);

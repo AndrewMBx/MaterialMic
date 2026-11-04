@@ -123,6 +123,8 @@ const TIMER_POLL: usize = 1;
 const TIMER_ANIM: usize = 2;
 const TIMER_METER: usize = 3;
 const TIMER_MENU_WATCH: usize = 4;
+/// Frames for things that turn slowly (the logo): about 30 a second.
+const TIMER_LOGO: usize = 5;
 const TIMER_TRIM: usize = 10;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const MOD_NOREPEAT: u32 = 0x4000;
@@ -205,6 +207,8 @@ struct Win {
     layered: bool,
     /// The experimental window has shown a picture at least once.
     painted: bool,
+    /// The slow frame timer is running (see `TIMER_LOGO`).
+    ticking: bool,
 }
 
 impl Drop for Win {
@@ -240,6 +244,20 @@ fn drive(win: &mut Win, animating: bool) {
         });
     } else if let Some(clock) = win.clock.take() {
         clock.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Starts or stops the slow frame timer of the main window.
+fn ticking(win: &mut Win, slow: bool) {
+    if slow != win.ticking {
+        win.ticking = slow;
+        unsafe {
+            if slow {
+                SetTimer(win.hwnd, TIMER_LOGO, 33, None);
+            } else {
+                KillTimer(win.hwnd, TIMER_LOGO);
+            }
+        }
     }
 }
 
@@ -769,6 +787,7 @@ fn show_menu() {
             clock: None,
             layered: false,
             painted: false,
+            ticking: false,
         };
         with_shell(|sh| {
             let mut menu = menu;
@@ -817,6 +836,8 @@ fn frame_time(win: &mut Win) -> f32 {
     win.last_frame = now;
     if win.animating {
         since.clamp(0.001, 0.05)
+    } else if win.ticking {
+        since.clamp(0.001, 0.1)
     } else {
         1.0 / 60.0
     }
@@ -1090,6 +1111,7 @@ fn show_window() {
             clock: None,
             layered,
             painted: false,
+            ticking: false,
         };
         LAYERED.store(layered, Ordering::Relaxed);
         PAINT_QUEUED.store(false, Ordering::Relaxed);
@@ -1232,6 +1254,7 @@ fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     win.animating = out.animating;
     win.hand = out.hand;
     drive(win, out.animating);
+    ticking(win, out.slow_tick);
     let (w, h) = (win.canvas.width(), win.canvas.height());
     // The canvas holds red, green, blue; Windows wants blue, green, red.
     let pixels = win.canvas.pixels_mut();
@@ -1295,6 +1318,7 @@ fn paint_layered(sh: &mut Shell) {
     win.hand = out.hand;
     let moving = win.animating;
     drive(win, moving);
+    ticking(win, out.slow_tick);
 
     let (w, h) = (win.canvas.width(), win.canvas.height());
     let scale = win.scale;
@@ -1732,6 +1756,13 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 }
                 TIMER_ANIM => {
                     invalidate(hwnd);
+                }
+                TIMER_LOGO => {
+                    with_shell(|sh| {
+                        if unsafe { IsIconic(hwnd) } == 0 && paint_allowed(sh) {
+                            invalidate(hwnd);
+                        }
+                    });
                 }
                 _ => {}
             }

@@ -86,6 +86,8 @@ pub struct FrameOut {
     pub hot: u32,
     /// Something is still moving, so another frame is needed soon.
     pub animating: bool,
+    /// Something turns slowly (the logo): about 30 frames a second are enough.
+    pub slow_tick: bool,
     /// A control is being dragged or a list is open: every mouse move needs a repaint.
     pub busy: bool,
     pub window: Option<WindowCmd>,
@@ -143,6 +145,19 @@ pub struct Ui {
     anim_speed: HashMap<u32, f32>,
     holds: HashMap<u32, (f32, u64)>,
     last_send: HashMap<u32, u64>,
+    /// The logo: how far its shape has turned and how it looks now.
+    logo: LogoState,
+}
+
+#[derive(Clone, Copy)]
+struct LogoState {
+    angle: f32,
+    /// Radians per second.
+    vel: f32,
+    /// Where the shape is gliding to when it stops.
+    rest: Option<f32>,
+    pose: crate::logo::Pose,
+    look: crate::logo::Look,
 }
 
 fn id(name: &str) -> u32 {
@@ -204,7 +219,19 @@ impl Ui {
             anim_speed: HashMap::new(),
             holds: HashMap::new(),
             last_send: HashMap::new(),
+            logo: LogoState {
+                angle: 0.0,
+                vel: 0.0,
+                rest: None,
+                pose: crate::logo::Pose { morph: 1.0, angle: 0.0, slash: 0.0 },
+                look: crate::logo::look(&pal, 0.0, true),
+            },
         }
+    }
+
+    /// How the logo looks right now (for tests).
+    pub fn logo_pose(&self) -> crate::logo::Pose {
+        self.logo.pose
     }
 
     pub fn set_theme(&mut self, pal: Palette) {
@@ -365,10 +392,13 @@ impl Frame<'_> {
     }
 
     fn anim(&mut self, wid: u32, target: f32) -> f32 {
-        // A critically damped spring: it starts gently, speeds up and settles without bouncing,
-        // instead of jumping most of the way in the first frame.
-        const STIFFNESS: f32 = 800.0;
-        let damping = 2.0 * STIFFNESS.sqrt();
+        self.anim_with(wid, target, 800.0)
+    }
+
+    /// A critically damped spring: it starts gently, speeds up and settles without bouncing,
+    /// instead of jumping most of the way in the first frame. Lower stiffness is slower.
+    fn anim_with(&mut self, wid: u32, target: f32, stiffness: f32) -> f32 {
+        let damping = 2.0 * stiffness.sqrt();
         if self.input.reduce_motion {
             self.ui.anim.insert(wid, target);
             self.ui.anim_speed.insert(wid, 0.0);
@@ -383,7 +413,7 @@ impl Frame<'_> {
             let steps = (self.input.dt * 240.0).ceil().clamp(0.0, 24.0) as u32;
             let h = if steps > 0 { self.input.dt / steps as f32 } else { 0.0 };
             for _ in 0..steps {
-                speed += (STIFFNESS * (target - x) - damping * speed) * h;
+                speed += (stiffness * (target - x) - damping * speed) * h;
                 x += speed * h;
             }
             self.out.animating = true;
@@ -713,6 +743,63 @@ impl Frame<'_> {
         if self.input.rounded && !self.input.maximized { 6.0 } else { 0.0 }
     }
 
+    /// Moves the logo one step: it turns while the microphone is live, and when it stops it
+    /// glides to rest as a sun; muting draws the bar across it.
+    fn logo_tick(&mut self) {
+        let phone = self.snap.phone.as_ref();
+        let live = phone.is_some_and(|p| !p.muted);
+        let muted = phone.is_some_and(|p| p.muted);
+        let morph = self.anim_with(id("logo-morph"), if live { 0.0 } else { 1.0 }, 60.0);
+        let slash = self.anim_with(id("logo-slash"), if muted { 1.0 } else { 0.0 }, 170.0);
+        let mute = self.anim_with(id("logo-mute"), if muted { 1.0 } else { 0.0 }, 120.0);
+        let dt = self.input.dt.clamp(0.0, 0.1);
+        const SPIN: f32 = 0.9; // radians per second: a turn in about seven seconds
+        const STEP: f32 = std::f32::consts::FRAC_PI_4; // the sun looks the same every 45 degrees
+        let reduce = self.input.reduce_motion;
+        let st = &mut self.ui.logo;
+        let mut slow = false;
+        let mut moving = false;
+        if reduce {
+            *st = LogoState { angle: 0.0, vel: 0.0, rest: None, ..*st };
+        } else if live {
+            st.rest = None;
+            st.vel += (SPIN - st.vel) * (1.0 - (-3.0 * dt).exp());
+            st.angle = (st.angle + st.vel * dt).rem_euclid(std::f32::consts::TAU);
+            slow = true;
+        } else {
+            // Glide on to the next resting place, slowing down like a wheel.
+            let target = *st.rest.get_or_insert_with(|| ((st.angle + 0.25) / STEP).ceil() * STEP);
+            let (k, c) = (40.0f32, 2.0 * 40.0f32.sqrt());
+            if (target - st.angle).abs() < 0.002 && st.vel.abs() < 0.01 {
+                st.angle = target.rem_euclid(std::f32::consts::TAU);
+                st.vel = 0.0;
+                st.rest = Some(st.angle);
+            } else {
+                let steps = (dt * 240.0).ceil().clamp(1.0, 24.0) as u32;
+                let h = dt / steps as f32;
+                for _ in 0..steps {
+                    st.vel += (k * (target - st.angle) - c * st.vel) * h;
+                    st.angle += st.vel * h;
+                }
+                moving = true;
+            }
+        }
+        st.pose = crate::logo::Pose { morph, angle: st.angle, slash };
+        st.look = crate::logo::look(&self.pal, mute, self.snap.prefs.logo_pink);
+        if slow {
+            self.out.slow_tick = true;
+        }
+        if moving {
+            self.out.animating = true;
+        }
+    }
+
+    /// Draws the logo (as `logo_tick` left it) in `r`.
+    fn draw_logo(&mut self, r: Rect, big: bool) {
+        let (look, pose) = (self.ui.logo.look, self.ui.logo.pose);
+        crate::logo::draw(self.cv, r, big, &look, pose);
+    }
+
     /// The title bar the window draws itself: logo and name, who is connected, paired phones,
     /// preferences, and (in `window_controls`) the round minimize, maximize and close buttons.
     fn title_bar(&mut self) {
@@ -724,8 +811,8 @@ impl Frame<'_> {
         // Rounded: the same gap from the side as from the top, so the corner looks even.
         let (left, right) = if edge > 0.0 { (13.0, 13.0) } else { (16.0, 14.0) };
         let logo = Rect::new(left, 10.0 + edge / 2.0, 32.0, 32.0);
-        self.cv.fill_rrect(logo, 11.0, with_alpha(p.primary, dim));
-        self.cv.icon_mic(logo.cx(), logo.cy(), 20.0, p.on_primary, None);
+        self.logo_tick();
+        self.draw_logo(logo, false);
         let tx = left + 44.0;
         self.text(self.s.app, tx, 19.0 + edge / 2.0, 15.0, Weight::Semi, with_alpha(p.on_surface, dim), Align::Left);
         let pc = self.cv.fit(&self.snap.pc_name, 130.0, 11.5, Weight::Regular);

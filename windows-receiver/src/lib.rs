@@ -9,6 +9,7 @@ pub mod crypto;
 pub mod denoise;
 pub mod gfx;
 pub mod icon;
+pub mod logo;
 pub mod output;
 pub mod playback;
 pub mod server;

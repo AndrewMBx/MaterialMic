@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.29] - 2026-11-04
+
+### Receiver (Windows)
+- New animated logo: a nine-sided cookie that turns while the microphone is live. When it stops (or
+  the phone is muted or gone) it glides to rest and becomes the pointier "sunny" shape; a bar
+  appears across it when muted. It shows in the title bar (small variant, fewer details) and on
+  the About page (big variant). Colours follow the app accent (default purple); when muted the
+  tile turns pink on a dark theme and red on a light one. There are two muted palettes to compare
+  in Appearance ("Logo colour when muted (test)"): the Figma pink and a plain red.
+- The tray and executable icons are drawn from the same logo.
+- The logo only asks for extra frames (about 30 per second) while it is turning, and not at all
+  when animations are off or the window is hidden.
+
 ## [0.0.28] - 2026-11-04
 
 ### Phone

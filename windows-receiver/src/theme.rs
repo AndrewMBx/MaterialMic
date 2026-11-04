@@ -21,10 +21,12 @@ pub struct Palette {
     pub error_container: Color,
     pub on_error_container: Color,
     pub scrim: Color,
+    /// The logo's purples: tones 30, 40, 80 and 90 of the accent color.
+    pub logo: [Color; 4],
 }
 
-/// The accent color of Material Mic when Windows gives none: a calm blue.
-pub const DEFAULT_ACCENT: [u8; 3] = [0x00, 0x78, 0xd4];
+/// The accent color of Material Mic when Windows gives none: the logo's purple.
+pub const DEFAULT_ACCENT: [u8; 3] = [0x67, 0x50, 0xa4];
 
 /// Hue (degrees) and chroma of an sRGB color, in the OKLCH color space.
 pub fn hue_chroma(rgb: [u8; 3]) -> (f32, f32) {
@@ -82,6 +84,8 @@ pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
     let c = c0.clamp(0.06, 0.15);
     let t = |l: f32, k: f32| oklch(l, c * k, h);
     let n = |l: f32, chroma: f32| oklch(l, chroma, h);
+    // Lightness and color of the logo's purples (tones 30, 40, 80, 90), as in the design.
+    let logo = [t(0.41, 1.03), t(0.496, 1.0), t(0.835, 0.73), t(0.918, 0.37)];
     if dark {
         Palette {
             dark,
@@ -101,6 +105,7 @@ pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
             error_container: oklch(0.36, 0.10, 25.0),
             on_error_container: oklch(0.92, 0.04, 25.0),
             scrim: [0, 0, 0, 150],
+            logo,
         }
     } else {
         Palette {
@@ -121,6 +126,7 @@ pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
             error_container: oklch(0.91, 0.06, 25.0),
             on_error_container: oklch(0.30, 0.10, 25.0),
             scrim: [0, 0, 0, 100],
+            logo,
         }
     }
 }
