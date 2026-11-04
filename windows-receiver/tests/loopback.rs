@@ -352,3 +352,24 @@ fn noise_suppression_quiets_noise_and_keeps_length() {
     let rms = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
     assert!(rms(&last_out) < 0.02, "hiss should be reduced, rms {}", rms(&last_out));
 }
+
+#[test]
+fn a_goodbye_for_good_removes_the_phone_at_once_but_a_plain_close_waits() {
+    for (say_goodbye, expect_gone_at_once) in [(true, true), (false, false)] {
+        let rig = start(true);
+        let (phone, _) = pair(rig.port, true).unwrap();
+        assert!(wait_until(|| rig.server.store.key_for(&phone.id).is_some()));
+        let mut session = connect(rig.port, &phone, "opus");
+        assert!(wait_until(|| rig.server.controller.connected()));
+        if say_goodbye {
+            // What the phone does: the goodbye, then the sending side shuts, a moment, then close.
+            write_json(&mut session.conn, Some(&mut session.seal), &json!({"t":"bye","why":"user"})).unwrap();
+            session.conn.shutdown(std::net::Shutdown::Write).unwrap();
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        drop(session);
+        assert!(wait_until(|| !rig.server.controller.connected()));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(rig.server.controller.shown().is_none(), expect_gone_at_once, "goodbye: {say_goodbye}");
+    }
+}

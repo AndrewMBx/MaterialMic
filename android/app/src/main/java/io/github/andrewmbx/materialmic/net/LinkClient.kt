@@ -108,8 +108,6 @@ class LinkClient(
     @Volatile private var lastAddress: InetSocketAddress? = hint
     private var failures = 0
 
-    /** Why the last connection ended; told to the PC on the next one, to help find problems. */
-    @Volatile private var lastDrop: String = ""
     private var thread: Thread? = null
     /** The last link was up for a while: try again at once instead of waiting. */
     @Volatile private var quickRetry = false
@@ -162,7 +160,11 @@ class LinkClient(
         // was meant (a connection that just closes is shown for a few seconds in case it returns).
         // `stopped` is set only after, or the link's own loop could close the connection first.
         val conn = connection
-        conn?.goodbye(if (restart) "restart" else "user")
+        if (conn == null) {
+            lastDrop = "stop(restart=$restart): not connected at that moment | ${situation()}"
+        } else {
+            conn.goodbye(if (restart) "restart" else "user")
+        }
         stopped = true
         conn?.close()
         thread?.interrupt()
@@ -436,8 +438,12 @@ class LinkClient(
 
         /** Tells the PC this ends on purpose (`why`: "user" or "restart"), then closes our sending side. */
         fun goodbye(why: String) {
-            if (closed) return
+            if (closed) {
+                fail("stop($why): the connection was already closed")
+                return
+            }
             send(JSONObject().put("t", "bye").put("why", why))
+            fail(if (closed) "stop($why): the goodbye could not be sent" else "stop($why): goodbye sent")
             try {
                 socket.shutdownOutput()
                 // Give the goodbye a moment to arrive before the connection is closed.
@@ -462,6 +468,9 @@ class LinkClient(
     }
 
     private companion object {
+        /** Why the last connection ended; told to the PC on the next one, to help find problems. */
+        @Volatile var lastDrop: String = ""
+
         const val RETRY_MS = 2_000L
         const val QUICK_RETRY_MS = 250L
         const val HOLD_MS = 6_000L

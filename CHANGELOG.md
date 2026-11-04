@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.26] - 2026-11-04
+
+### Phone
+- The reason a link ended is now remembered across connections (it was lost whenever a new
+  connection object was made, so the PC always read "-" after a manual disconnect), and a manual
+  disconnect writes down whether its goodbye was sent. This is to find why the PC still saw "closed
+  without a goodbye" after Disconnect on the phone.
+
+### Tests
+- A test now follows exactly what the phone does when it disconnects (goodbye, shut the sending
+  side, wait a moment, close) and checks the PC drops it at once.
+
 ## [0.0.25] - 2026-11-03
 
 ### Phone and Receiver (Windows)
