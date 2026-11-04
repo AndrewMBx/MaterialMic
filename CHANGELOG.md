@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.27] - 2026-11-04
+
+### Phone
+- Found why Disconnect on the phone was not instant: the goodbye was written from the main thread,
+  which Android forbids for network calls (`NetworkOnMainThreadException`), so it never left the
+  phone and the PC waited 4 seconds before showing the phone as gone. It is now sent from its own
+  thread. This also fixes the "I'm only restarting the audio" goodbye used when switching modes.
+
 ## [0.0.26] - 2026-11-04
 
 ### Phone

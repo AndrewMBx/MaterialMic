@@ -163,7 +163,13 @@ class LinkClient(
         if (conn == null) {
             lastDrop = "stop(restart=$restart): not connected at that moment | ${situation()}"
         } else {
-            conn.goodbye(if (restart) "restart" else "user")
+            // Android does not allow network calls on the main thread (that is where this is called
+            // from), so the goodbye goes out from a short-lived thread of its own.
+            val why = if (restart) "restart" else "user"
+            Thread({ conn.goodbye(why) }, "MaterialMic-goodbye").also {
+                it.start()
+                it.join(600)
+            }
         }
         stopped = true
         conn?.close()
