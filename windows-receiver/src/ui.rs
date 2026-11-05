@@ -1178,8 +1178,15 @@ impl Frame<'_> {
         self.ui.mic_btn = Some((btn, bg, fg, radius));
         let (slash, tilt) = self.slash_and_tilt("mute-slash", muted, 170.0);
         let join = self.ui.join;
+        // Pressing squeezes the icon, and it springs back a little past its size on release. The
+        // disconnect button, on the other side, loosens the phone from its stand.
+        let squeeze = self.spring_with(id("mute-squeeze"), 1.0 - 0.16 * press, 520.0, 0.4);
+        let bye_rect = Rect::new(x + inner - 40.0, btn.y + 10.0, 40.0, 40.0);
+        let (bye_over, bye_down) = (self.hover(bye_rect), self.pressed(id("disconnect")));
+        let loosen = self.spring_with(id("loosen"), if bye_over && bye_down { 1.0 } else if bye_over { 0.45 } else { 0.0 }, 380.0, 0.4);
         if !self.ui.joining {
-            crate::logo::draw_mic_tilted(self.cv, btn.cx(), btn.cy(), MIC_ICON, fg, slash, tilt);
+            let pose = crate::logo::MicPose { tilt, scale: squeeze, loosen };
+            crate::logo::draw_mic_posed(self.cv, btn.cx(), btn.cy(), MIC_ICON, fg, slash, pose);
         } else {
             // The stand is there; the phone is still on its way (see `join_overlay`).
             self.mic_stand(btn, fg, join);

@@ -487,22 +487,45 @@ pub fn draw_phone_at(cv: &mut Canvas, px: f32, py: f32, size: f32, color: Color)
 /// logical pixels tall, in `color`. `slash` says which part of the muting bar is drawn (see
 /// `span`). The speaker and camera are cut out, so the icon works on any background.
 pub fn draw_mic_part(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, part: MicPart) {
-    mic_core(cv, cx, cy, size, color, slash, part, 0.0);
+    mic_core(cv, cx, cy, size, color, slash, part, MicPose::default());
 }
 
 /// The whole icon, turned by `tilt` radians (clockwise) around its center.
 pub fn draw_mic_tilted(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, tilt: f32) {
-    mic_core(cv, cx, cy, size, color, slash, MicPart::Whole, tilt);
+    mic_core(cv, cx, cy, size, color, slash, MicPart::Whole, MicPose { tilt, ..MicPose::default() });
+}
+
+/// How the whole icon is held: turned, squeezed or with the phone lifted out of its stand.
+#[derive(Clone, Copy)]
+pub struct MicPose {
+    /// Radians, clockwise, around the icon's center.
+    pub tilt: f32,
+    /// 1 is the normal size; a press squeezes it a little.
+    pub scale: f32,
+    /// 0 is the phone sitting in the stand; 1 is it lifted and leaning out a bit.
+    pub loosen: f32,
+}
+
+impl Default for MicPose {
+    fn default() -> Self {
+        MicPose { tilt: 0.0, scale: 1.0, loosen: 0.0 }
+    }
+}
+
+/// The whole icon in a given pose.
+pub fn draw_mic_posed(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, pose: MicPose) {
+    mic_core(cv, cx, cy, size, color, slash, MicPart::Whole, pose);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn mic_core(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, part: MicPart, tilt: f32) {
+fn mic_core(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, part: MicPart, pose: MicPose) {
     let Some(paths) = mic_paths() else { return };
     let side = (size * 1.4 * cv.scale).ceil().max(2.0) as u32;
     let Some(mut layer) = Pixmap::new(side, side) else { return };
     // The drawing is 439 units tall (the phone's top to the bottom of the stem), centered here.
     const MID: (f32, f32) = (258.9, 290.5);
-    let k = size * 0.92 * cv.scale / 439.0;
+    let k = size * 0.92 * cv.scale * pose.scale / 439.0;
+    let tilt = pose.tilt;
     let mut t = Transform::from_translate(side as f32 / 2.0 - k * MID.0, side as f32 / 2.0 - k * MID.1).pre_scale(k, k);
     if tilt.abs() > 0.001 {
         // Turned about the middle of the picture (the layer is a little bigger than the icon, so
@@ -517,8 +540,16 @@ fn mic_core(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f
         layer.stroke_path(&paths.cradle, &solid, &stroke, t, None);
     }
     if part != MicPart::Handler {
+        // Loosened, the phone comes up out of the stand and leans on its bottom edge.
+        let tp = if pose.loosen.abs() > 0.001 {
+            let local = Transform::from_translate(0.0, -34.0 * pose.loosen)
+                .pre_concat(Transform::from_rotate_at(7.0 * pose.loosen, 258.9, 395.0));
+            t.pre_concat(local)
+        } else {
+            t
+        };
         if let Some(phone) = rrect(164.688, 71.0, 188.468, 323.936, 36.0) {
-            layer.fill_path(&phone, &solid, FillRule::Winding, t, None);
+            layer.fill_path(&phone, &solid, FillRule::Winding, tp, None);
         }
         // Small sizes use the design's version with the bigger speaker and camera.
         let (bar, cam) = if size < 64.0 {
@@ -527,7 +558,7 @@ fn mic_core(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f
             (rrect(228.76, 374.76, 60.0151, 12.4692, 6.23458), rrect(241.76, 81.81, 34.2512, 13.0019, 6.50096))
         };
         for p in [bar, cam].into_iter().flatten() {
-            layer.fill_path(&p, &cut, FillRule::Winding, t, None);
+            layer.fill_path(&p, &cut, FillRule::Winding, tp, None);
         }
     }
     let (from, to) = span(slash);

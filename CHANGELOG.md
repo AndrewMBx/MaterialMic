@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.35] - 2026-11-05
+
+### Receiver (Windows)
+- Pressing the mute button now squeezes the microphone icon, and it springs back a little past its
+  size when let go.
+- Pointing at the disconnect button loosens the phone from its stand (a little on hover, more while
+  pressed) and it settles back with a spring if the click doesn't happen.
+
 ## [0.0.34] - 2026-11-05
 
 ### Receiver (Windows)
