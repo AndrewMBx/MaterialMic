@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.34] - 2026-11-05
+
+### Receiver (Windows)
+- Connecting and disconnecting are about three times faster and have a spring in them: the old card
+  slides down and goes, the new one springs up into place, and the phone flies between its picture
+  and the stand, goes a little past and swings back. The long, ghostly cross-fade is gone.
+- Muting or unmuting shakes the microphone icon, leaning to the side the bar is going, and it swings
+  back and forth until it settles (in the button and in the tray menu).
+
 ## [0.0.33] - 2026-11-05
 
 ### Receiver (Windows)

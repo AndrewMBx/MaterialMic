@@ -144,6 +144,10 @@ pub struct Ui {
     /// How joined the phone and its stand are: 1 while a phone is connected, 0 when not. In
     /// between, the phone travels between its place in the list of paired phones and the stand.
     join: f32,
+    /// The same, swinging past 1 (or 0) and back: the motion of the phone and of the cards.
+    coil: f32,
+    /// The phone is joining or leaving its stand right now.
+    joining: bool,
     /// The last state the connected phone reported (to draw the microphone card while it leaves).
     last_phone: Option<crate::app::PhoneState>,
     /// Where the mute button was last drawn: its square, colors and corner radius.
@@ -243,6 +247,8 @@ impl Ui {
             anim_speed: HashMap::new(),
             phases: HashMap::new(),
             join: 1.0,
+            coil: 1.0,
+            joining: false,
             last_phone: None,
             mic_btn: None,
             avatar: None,
@@ -449,7 +455,12 @@ impl Frame<'_> {
     /// A critically damped spring: it starts gently, speeds up and settles without bouncing,
     /// instead of jumping most of the way in the first frame. Lower stiffness is slower.
     fn anim_with(&mut self, wid: u32, target: f32, stiffness: f32) -> f32 {
-        let damping = 2.0 * stiffness.sqrt();
+        self.spring_with(wid, target, stiffness, 1.0)
+    }
+
+    /// A spring like `anim_with`, but `ratio` below 1 lets it overshoot and swing back (a coil).
+    fn spring_with(&mut self, wid: u32, target: f32, stiffness: f32, ratio: f32) -> f32 {
+        let damping = 2.0 * ratio * stiffness.sqrt();
         if self.input.reduce_motion {
             self.ui.anim.insert(wid, target);
             self.ui.anim_speed.insert(wid, 0.0);
@@ -477,14 +488,27 @@ impl Frame<'_> {
     /// The phase of a mute bar (see `logo::span`): it counts every change, so that unmuting goes
     /// on in the direction muting took instead of going back.
     fn slash_phase(&mut self, name: &str, muted: bool, stiffness: f32) -> f32 {
+        self.slash_and_tilt(name, muted, stiffness).0
+    }
+
+    /// The same, and how much the icon is tilted: every change shakes it, leaning to the side the
+    /// bar is going (to the right), and it swings back and forth until it settles.
+    fn slash_and_tilt(&mut self, name: &str, muted: bool, stiffness: f32) -> (f32, f32) {
         let key = id(name);
         let entry = self.ui.phases.entry(key).or_insert((muted, if muted { 1.0 } else { 0.0 }));
-        if entry.0 != muted {
+        let changed = entry.0 != muted;
+        if changed {
             entry.0 = muted;
             entry.1 += 1.0;
         }
         let target = entry.1;
-        self.anim_with(key, target, stiffness)
+        let tilt_key = key ^ 0x5a5a;
+        if changed && !self.input.reduce_motion {
+            *self.ui.anim_speed.entry(tilt_key).or_insert(0.0) += 4.5;
+            self.ui.anim.entry(tilt_key).or_insert(0.0);
+        }
+        let tilt = self.spring_with(tilt_key, 0.0, 420.0, 0.22);
+        (self.anim_with(key, target, stiffness), tilt)
     }
 
     fn held(&self, wid: u32, real: f32) -> f32 {
@@ -1002,40 +1026,54 @@ impl Frame<'_> {
     /// Nobody is connected, but phones are paired: they are listed (most used first) and can be
     /// called from here when they are ready.
     /// The left card: the paired phones while none is connected, the microphone while one is. When
-    /// that changes the two dissolve into each other while the phone flies between them.
+    /// that changes the old one slides down and away, the new one springs up into place and the
+    /// phone flies between the two, overshooting a little and settling like a coil.
     fn left_card(&mut self, a: Rect) {
         let connected = self.snap.phone.is_some();
-        let join = self.anim_with(id("join"), connected as u8 as f32, 40.0);
+        let target = connected as u8 as f32;
+        // `join` goes smoothly from 0 to 1 and decides what is shown; `coil` goes the same way but
+        // swings past and back, and gives the motion.
+        let join = self.anim_with(id("join"), target, 420.0);
+        let coil = self.spring_with(id("coil"), target, 300.0, 0.5);
         self.ui.join = join;
+        self.ui.coil = coil;
         if let Some(phone) = &self.snap.phone {
             self.ui.last_phone = Some(phone.clone());
         }
-        let moving = join > 0.004 && join < 0.995;
-        if !moving {
+        let coil_moving = {
+            let key = id("coil");
+            let (x, v) = (self.ui.anim.get(&key).copied().unwrap_or(target), self.ui.anim_speed.get(&key).copied().unwrap_or(0.0));
+            (x - target).abs() > 0.003 || v.abs() > 0.05
+        };
+        self.ui.joining = (join > 0.004 && join < 0.996) || (coil_moving && !self.input.reduce_motion);
+        if !self.ui.joining {
             match self.snap.phone.clone() {
                 Some(phone) => self.microphone_card(a, phone),
                 None => self.empty_card(a),
             }
             return;
         }
-        // The same two curves whichever way it goes, so leaving is the reverse of arriving.
+        // The same curves whichever way it goes, so leaving is the reverse of arriving.
         let step = |lo: f32, hi: f32| {
             let t = ((join - lo) / (hi - lo)).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
-        let (list, mic) = (1.0 - step(0.0, 0.45), step(0.5, 0.95));
+        let (list, mic) = (1.0 - step(0.0, 0.4), step(0.3, 0.7));
         let was_modal = self.modal;
         // The one that is leaving cannot be clicked.
         self.modal = was_modal || connected;
         self.cv.set_alpha(list);
+        self.cv.set_offset(0.0, coil * 20.0);
         self.empty_card(a);
         self.modal = was_modal || !connected;
         self.cv.set_alpha(mic);
+        self.cv.set_offset(0.0, (1.0 - coil) * 20.0);
         if let Some(phone) = self.snap.phone.clone().or_else(|| self.ui.last_phone.clone()) {
             self.microphone_card(a, phone);
         }
         self.modal = was_modal;
         self.cv.set_alpha(1.0);
+        self.cv.set_offset(0.0, 0.0);
         self.join_overlay();
     }
 
@@ -1049,8 +1087,8 @@ impl Frame<'_> {
     /// While a phone connects or goes: it travels between its picture in the list of paired phones
     /// and the microphone button, where it sits in its stand; the stand comes and goes with it.
     fn join_overlay(&mut self) {
-        let join = self.ui.join;
-        if join <= 0.004 || join >= 0.995 {
+        let (join, coil) = (self.ui.join, self.ui.coil);
+        if !self.ui.joining {
             return;
         }
         let Some((btn, _bg, fg, _radius)) = self.ui.mic_btn else { return };
@@ -1060,8 +1098,8 @@ impl Frame<'_> {
             None => ((btn.cx(), btn.cy() + 70.0), fg),
         };
         let end = (btn.cx(), btn.cy() - crate::logo::phone_rise(MIC_ICON));
-        let e = join;
-        let lift = -4.0 * e * (1.0 - e) * 16.0;
+        let e = coil;
+        let lift = -4.0 * join * (1.0 - join) * 16.0;
         let at = (from.0 + (end.0 - from.0) * e, from.1 + (end.1 - from.1) * e + lift);
         // Its size goes from that of the little phone in the list to that in the icon.
         let size = 29.2 + (MIC_ICON - 29.2) * e;
@@ -1086,7 +1124,7 @@ impl Frame<'_> {
                 self.ui.avatar = Some((avatar, glyph));
             }
             // The first phone's picture is empty while that phone is away at its stand.
-            if !(i == 0 && self.ui.join > 0.004) {
+            if !(i == 0 && self.ui.joining) {
                 self.cv.icon_phone_small(avatar.cx(), avatar.cy(), 26.0, glyph);
             }
             let shown = self.cv.fit(name, row.w - 8.0 - 40.0 - 12.0 - 100.0 - 12.0, 14.0, Weight::Semi);
@@ -1138,10 +1176,10 @@ impl Frame<'_> {
         let radius = (18.0 + 12.0 * t) * (1.0 - 0.35 * press);
         self.cv.fill_rrect(btn, radius, bg);
         self.ui.mic_btn = Some((btn, bg, fg, radius));
-        let slash = self.slash_phase("mute-slash", muted, 170.0);
+        let (slash, tilt) = self.slash_and_tilt("mute-slash", muted, 170.0);
         let join = self.ui.join;
-        if join >= 0.995 {
-            crate::logo::draw_mic(self.cv, btn.cx(), btn.cy(), MIC_ICON, fg, slash);
+        if !self.ui.joining {
+            crate::logo::draw_mic_tilted(self.cv, btn.cx(), btn.cy(), MIC_ICON, fg, slash, tilt);
         } else {
             // The stand is there; the phone is still on its way (see `join_overlay`).
             self.mic_stand(btn, fg, join);
@@ -1605,8 +1643,8 @@ impl Frame<'_> {
         if hover {
             self.cv.fill_rrect(mute, radius, with_alpha(fg, 22));
         }
-        let phase = self.slash_phase("tray-mute-slash", muted, 170.0);
-        crate::logo::draw_mic(self.cv, mute.x + 30.0, mute.cy(), TRAY_MIC_ICON, with_alpha(fg, a), phase);
+        let (phase, tilt) = self.slash_and_tilt("tray-mute-slash", muted, 170.0);
+        crate::logo::draw_mic_tilted(self.cv, mute.x + 30.0, mute.cy(), TRAY_MIC_ICON, with_alpha(fg, a), phase, tilt);
         let label = if muted { s.tray_unmute } else { s.tray_mute };
         self.text(label, mute.x + 54.0, mute.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
         let hk = self.snap.prefs.mute_keys();

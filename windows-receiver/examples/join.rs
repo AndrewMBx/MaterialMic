@@ -61,7 +61,7 @@ fn main() {
             ui.frame(&mut cv, &before, &input);
         }
         let after = snapshot(to);
-        let marks = [0usize, 4, 8, 12, 18, 26, 40, 70];
+        let marks = [0usize, 3, 6, 9, 12, 16, 22, 32];
         let mut sheet = tiny_skia::Pixmap::new(marks.len() as u32 * 340, 340).unwrap();
         let mut frame = 0;
         for (k, mark) in marks.iter().enumerate() {
@@ -75,5 +75,28 @@ fn main() {
         }
         sheet.save_png(format!("{dir}/join-{name}.png")).unwrap();
     }
+    // Muting: the button, every few frames.
+    let mut cv = Canvas::new(DEFAULT_SIZE.0 as u32, DEFAULT_SIZE.1 as u32, 2.0).unwrap();
+    let mut ui = Ui::new(palette(Some([0x67, 0x50, 0xa4]), true), &PT);
+    let mut input = Input { mouse: (-10.0, -10.0), dt: 1.0 / 60.0, ..Input::default() };
+    let on = snapshot(true);
+    for _ in 0..30 {
+        input.now_ms += 16;
+        ui.frame(&mut cv, &on, &input);
+    }
+    let mut muted = snapshot(true);
+    muted.phone.as_mut().unwrap().muted = true;
+    let side = 150u32;
+    let n = 12;
+    let mut sheet = tiny_skia::Pixmap::new(n * side, side).unwrap();
+    for k in 0..n {
+        for _ in 0..3 {
+            input.now_ms += 16;
+            ui.frame(&mut cv, &muted, &input);
+        }
+        let crop = cv.pixmap().clone_rect(tiny_skia::IntRect::from_xywh(40, 100, side, side).unwrap()).unwrap();
+        sheet.draw_pixmap((k * side) as i32, 0, crop.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    }
+    sheet.save_png(format!("{dir}/join-mute.png")).unwrap();
     let _ = Rect::new(0.0, 0.0, 0.0, 0.0);
 }

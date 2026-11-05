@@ -487,13 +487,28 @@ pub fn draw_phone_at(cv: &mut Canvas, px: f32, py: f32, size: f32, color: Color)
 /// logical pixels tall, in `color`. `slash` says which part of the muting bar is drawn (see
 /// `span`). The speaker and camera are cut out, so the icon works on any background.
 pub fn draw_mic_part(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, part: MicPart) {
+    mic_core(cv, cx, cy, size, color, slash, part, 0.0);
+}
+
+/// The whole icon, turned by `tilt` radians (clockwise) around its center.
+pub fn draw_mic_tilted(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, tilt: f32) {
+    mic_core(cv, cx, cy, size, color, slash, MicPart::Whole, tilt);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mic_core(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, part: MicPart, tilt: f32) {
     let Some(paths) = mic_paths() else { return };
-    let side = (size * 1.25 * cv.scale).ceil().max(2.0) as u32;
+    let side = (size * 1.4 * cv.scale).ceil().max(2.0) as u32;
     let Some(mut layer) = Pixmap::new(side, side) else { return };
     // The drawing is 439 units tall (the phone's top to the bottom of the stem), centered here.
     const MID: (f32, f32) = (258.9, 290.5);
     let k = size * 0.92 * cv.scale / 439.0;
-    let t = Transform::from_translate(side as f32 / 2.0 - k * MID.0, side as f32 / 2.0 - k * MID.1).pre_scale(k, k);
+    let mut t = Transform::from_translate(side as f32 / 2.0 - k * MID.0, side as f32 / 2.0 - k * MID.1).pre_scale(k, k);
+    if tilt.abs() > 0.001 {
+        // Turned about the middle of the picture (the layer is a little bigger than the icon, so
+        // the corners have room to swing).
+        t = Transform::from_rotate_at(tilt.to_degrees(), side as f32 / 2.0, side as f32 / 2.0).pre_concat(t);
+    }
     let solid = paint(color, BlendMode::SourceOver);
     let cut = paint([0, 0, 0, 255], BlendMode::Clear);
     if part != MicPart::Phone {

@@ -104,6 +104,8 @@ pub struct Canvas {
     dry: bool,
     /// How opaque everything drawn is (255: fully); for fading one part of the picture.
     alpha: u8,
+    /// Everything is drawn this far (logical pixels) from where it is asked to be.
+    offset: (f32, f32),
     lcd: bool,
 }
 
@@ -119,6 +121,7 @@ impl Canvas {
             mask: None,
             dry: false,
             alpha: 255,
+            offset: (0.0, 0.0),
             lcd: false,
         })
     }
@@ -164,6 +167,11 @@ impl Canvas {
         self.alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
 
+    /// Moves everything drawn from now on (logical pixels); set back to (0, 0) when done.
+    pub fn set_offset(&mut self, dx: f32, dy: f32) {
+        self.offset = (dx, dy);
+    }
+
     pub fn set_dry(&mut self, dry: bool) {
         self.dry = dry;
     }
@@ -207,6 +215,7 @@ impl Canvas {
             return;
         }
         let paint = tiny_skia::PixmapPaint { opacity: self.alpha as f32 / 255.0, ..tiny_skia::PixmapPaint::default() };
+        let (x, y) = (x + (self.offset.0 * self.scale).round() as i32, y + (self.offset.1 * self.scale).round() as i32);
         self.pm.draw_pixmap(x, y, layer.as_ref(), &paint, Transform::identity(), self.mask.as_ref());
     }
 
@@ -218,7 +227,7 @@ impl Canvas {
     }
 
     fn transform(&self) -> Transform {
-        Transform::from_scale(self.scale, self.scale)
+        Transform::from_row(self.scale, 0.0, 0.0, self.scale, self.offset.0 * self.scale, self.offset.1 * self.scale)
     }
 
     fn fill(&mut self, path: &Path, c: Color) {
@@ -540,6 +549,7 @@ impl Canvas {
             return;
         }
         let c = with_alpha(c, self.alpha);
+        let (x, cy) = (x + self.offset.0, cy + self.offset.1);
         let width = self.text_width(s, size, w);
         let left = match align {
             Align::Left => x,
