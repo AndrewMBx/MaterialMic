@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.33] - 2026-11-05
+
+### Receiver (Windows)
+- Connecting and disconnecting no longer cut from one card to the other: the list of paired phones
+  and the microphone card dissolve into each other while the phone flies between them. The stand
+  button that used to appear over the title when disconnecting is gone.
+
 ## [0.0.32] - 2026-11-05
 
 ### Receiver (Windows)

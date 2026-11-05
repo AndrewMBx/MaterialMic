@@ -144,6 +144,8 @@ pub struct Ui {
     /// How joined the phone and its stand are: 1 while a phone is connected, 0 when not. In
     /// between, the phone travels between its place in the list of paired phones and the stand.
     join: f32,
+    /// The last state the connected phone reported (to draw the microphone card while it leaves).
+    last_phone: Option<crate::app::PhoneState>,
     /// Where the mute button was last drawn: its square, colors and corner radius.
     mic_btn: Option<(Rect, Color, Color, f32)>,
     /// Where the first paired phone's picture was last drawn, and the color of its phone.
@@ -241,6 +243,7 @@ impl Ui {
             anim_speed: HashMap::new(),
             phases: HashMap::new(),
             join: 1.0,
+            last_phone: None,
             mic_btn: None,
             avatar: None,
             holds: HashMap::new(),
@@ -759,14 +762,7 @@ impl Frame<'_> {
         let c = Rect::new(content.x + col_w + GAP, content.y, col_w, top_h);
         let bottom = Rect::new(content.x, content.y + top_h + GAP, content.w, (content.h - top_h - GAP).max(BOTTOM_H));
         self.card(a);
-        let connected = self.snap.phone.is_some();
-        self.ui.join = self.anim_with(id("join"), connected as u8 as f32, 55.0);
-        if connected {
-            self.microphone_card(a);
-        } else {
-            self.empty_card(a);
-        }
-        self.join_overlay();
+        self.left_card(a);
         self.card(c);
         self.sound_card(c);
         self.card(bottom);
@@ -1005,6 +1001,44 @@ impl Frame<'_> {
 
     /// Nobody is connected, but phones are paired: they are listed (most used first) and can be
     /// called from here when they are ready.
+    /// The left card: the paired phones while none is connected, the microphone while one is. When
+    /// that changes the two dissolve into each other while the phone flies between them.
+    fn left_card(&mut self, a: Rect) {
+        let connected = self.snap.phone.is_some();
+        let join = self.anim_with(id("join"), connected as u8 as f32, 40.0);
+        self.ui.join = join;
+        if let Some(phone) = &self.snap.phone {
+            self.ui.last_phone = Some(phone.clone());
+        }
+        let moving = join > 0.004 && join < 0.995;
+        if !moving {
+            match self.snap.phone.clone() {
+                Some(phone) => self.microphone_card(a, phone),
+                None => self.empty_card(a),
+            }
+            return;
+        }
+        // The same two curves whichever way it goes, so leaving is the reverse of arriving.
+        let step = |lo: f32, hi: f32| {
+            let t = ((join - lo) / (hi - lo)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let (list, mic) = (1.0 - step(0.0, 0.45), step(0.5, 0.95));
+        let was_modal = self.modal;
+        // The one that is leaving cannot be clicked.
+        self.modal = was_modal || connected;
+        self.cv.set_alpha(list);
+        self.empty_card(a);
+        self.modal = was_modal || !connected;
+        self.cv.set_alpha(mic);
+        if let Some(phone) = self.snap.phone.clone().or_else(|| self.ui.last_phone.clone()) {
+            self.microphone_card(a, phone);
+        }
+        self.modal = was_modal;
+        self.cv.set_alpha(1.0);
+        self.join_overlay();
+    }
+
     /// The stand of the microphone icon, fading in (and rising a little) as the phone joins it.
     fn mic_stand(&mut self, btn: Rect, fg: Color, join: f32) {
         let a = (join.clamp(0.0, 1.0) * 255.0) as u8;
@@ -1019,13 +1053,7 @@ impl Frame<'_> {
         if join <= 0.004 || join >= 0.995 {
             return;
         }
-        let Some((btn, bg, fg, radius)) = self.ui.mic_btn else { return };
-        if self.snap.phone.is_none() {
-            // Going away: the button is no longer drawn by the card, so it fades with the stand.
-            let a = (join * 255.0) as u8;
-            self.cv.fill_rrect(btn, radius, with_alpha(bg, a));
-            self.mic_stand(btn, fg, join);
-        }
+        let Some((btn, _bg, fg, _radius)) = self.ui.mic_btn else { return };
         // From the picture of the phone in the list (or from below the button if there is none).
         let (from, from_color) = match self.ui.avatar {
             Some((r, c)) => ((r.cx(), r.cy()), c),
@@ -1094,8 +1122,7 @@ impl Frame<'_> {
         }
     }
 
-    fn microphone_card(&mut self, r: Rect) {
-        let Some(phone) = self.snap.phone.clone() else { return };
+    fn microphone_card(&mut self, r: Rect, phone: crate::app::PhoneState) {
         let p = self.pal;
         let x = r.x + PAD + 2.0;
         let inner = r.w - 2.0 * PAD - 4.0;

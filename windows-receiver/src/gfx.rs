@@ -102,6 +102,8 @@ pub struct Canvas {
     /// The same clip as a mask, for shapes (text is clipped by its own code).
     mask: Option<Mask>,
     dry: bool,
+    /// How opaque everything drawn is (255: fully); for fading one part of the picture.
+    alpha: u8,
     lcd: bool,
 }
 
@@ -116,6 +118,7 @@ impl Canvas {
             clip: None,
             mask: None,
             dry: false,
+            alpha: 255,
             lcd: false,
         })
     }
@@ -156,6 +159,11 @@ impl Canvas {
     }
 
     /// A dry canvas draws nothing but still measures text: used to find what is under the mouse.
+    /// Everything drawn from now on is this opaque (0 to 1), until set back to 1.
+    pub fn set_alpha(&mut self, alpha: f32) {
+        self.alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+
     pub fn set_dry(&mut self, dry: bool) {
         self.dry = dry;
     }
@@ -198,7 +206,8 @@ impl Canvas {
         if self.dry {
             return;
         }
-        self.pm.draw_pixmap(x, y, layer.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::identity(), self.mask.as_ref());
+        let paint = tiny_skia::PixmapPaint { opacity: self.alpha as f32 / 255.0, ..tiny_skia::PixmapPaint::default() };
+        self.pm.draw_pixmap(x, y, layer.as_ref(), &paint, Transform::identity(), self.mask.as_ref());
     }
 
     fn paint(c: Color) -> Paint<'static> {
@@ -213,6 +222,7 @@ impl Canvas {
     }
 
     fn fill(&mut self, path: &Path, c: Color) {
+        let c = with_alpha(c, self.alpha);
         if c[3] == 0 || self.dry {
             return;
         }
@@ -226,7 +236,7 @@ impl Canvas {
         }
         let t = self.transform();
         let stroke = Stroke { width, line_cap: LineCap::Round, ..Stroke::default() };
-        self.pm.stroke_path(path, &Self::paint(c), &stroke, t, self.mask.as_ref());
+        self.pm.stroke_path(path, &Self::paint(with_alpha(c, self.alpha)), &stroke, t, self.mask.as_ref());
     }
 
     fn rrect_path(r: Rect, radii: [f32; 4]) -> Option<Path> {
@@ -529,6 +539,7 @@ impl Canvas {
         if self.dry {
             return;
         }
+        let c = with_alpha(c, self.alpha);
         let width = self.text_width(s, size, w);
         let left = match align {
             Align::Left => x,
