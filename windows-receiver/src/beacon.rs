@@ -41,6 +41,17 @@ impl Spring {
     }
 }
 
+/// How much the icon is moving, which says how often it needs a new picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Motion {
+    /// Nothing moves.
+    Still,
+    /// Only the steady turning of the cookie.
+    Spinning,
+    /// The shape, the bar or the colors are changing: smooth steps are needed.
+    Changing,
+}
+
 pub struct Beacon {
     spin: Spin,
     morph: Spring,
@@ -59,9 +70,9 @@ impl Default for Beacon {
 }
 
 impl Beacon {
-    /// Moves by `dt` seconds toward what is wished. Returns true while something still moves, so
-    /// the caller knows to ask again soon.
-    pub fn step(&mut self, dt: f32, wish: Wish) -> bool {
+    /// Moves by `dt` seconds toward what is wished and says how much it is moving, so the caller
+    /// knows how soon to ask again.
+    pub fn step(&mut self, dt: f32, wish: Wish) -> Motion {
         let dt = dt.clamp(0.001, 0.25);
         let morph_to = if wish.live { 0.0 } else { 1.0 };
         let mute_to = if wish.muted { 1.0 } else { 0.0 };
@@ -83,43 +94,33 @@ impl Beacon {
             self.morph.x = morph_to;
             self.slash.x = self.changes;
             self.mute.x = mute_to;
-            return false;
+            return Motion::Still;
         }
         let (turning, gliding) = self.spin.step(dt, wish.live, false);
         let a = self.morph.step(morph_to, 60.0, dt);
         let b = self.slash.step(self.changes, 170.0, dt);
         let c = self.mute.step(mute_to, 120.0, dt);
-        turning || gliding || a || b || c
+        if gliding || a || b || c {
+            Motion::Changing
+        } else if turning {
+            Motion::Spinning
+        } else {
+            Motion::Still
+        }
     }
 
     pub fn pose(&self) -> Pose {
         Pose { morph: self.morph.x, angle: self.spin.angle, slash: self.slash.x }
     }
 
-    /// How the icon looks now, in the colors of `pal` (`other` is the opposite theme).
-    pub fn look(&self, pal: &Palette, other: &Palette, red: bool) -> Look {
-        logo::look_for_icon(pal, other, self.mute.x, red)
+    /// How the icon looks now, in the colors of `pal`.
+    pub fn look(&self, pal: &Palette, red: bool) -> Look {
+        logo::look_for_icon(pal, self.mute.x, red)
     }
 
     /// The icon as `px` x `px` pixels (red, green, blue, alpha, not premultiplied).
-    pub fn rgba(&self, px: u32, pal: &Palette, other: &Palette, red: bool) -> Vec<u8> {
-        logo::rgba(px, px >= 64, &self.look(pal, other, red), self.pose())
-    }
-
-    /// How it looks when everything has come to rest, turned at no angle: for icons that should
-    /// not move (the taskbar's), and a number that changes whenever that picture would.
-    pub fn resting(&self, wish: Wish, pal: &Palette, other: &Palette, red: bool) -> (Look, Pose, u64) {
-        let mute = if wish.muted { 1.0 } else { 0.0 };
-        let look = logo::look_for_icon(pal, other, mute, red);
-        let pose = Pose { morph: if wish.live { 0.0 } else { 1.0 }, angle: 0.0, slash: if wish.muted { 1.0 } else { 0.0 } };
-        let mut key: u64 = 0xcbf2_9ce4_8422_2325;
-        for c in [look.bg, look.blob, look.glyph, look.detail, look.slash] {
-            for b in c {
-                key = (key ^ b as u64).wrapping_mul(0x100_0000_01b3);
-            }
-        }
-        key = (key ^ wish.live as u64 ^ (wish.muted as u64) << 1).wrapping_mul(0x100_0000_01b3);
-        (look, pose, key)
+    pub fn rgba(&self, px: u32, pal: &Palette, red: bool) -> Vec<u8> {
+        logo::rgba(px, px >= 64, &self.look(pal, red), self.pose())
     }
 }
 
@@ -131,17 +132,22 @@ mod tests {
         crate::theme::palette(None, dark)
     }
 
+    fn busy(m: Motion) -> bool {
+        m != Motion::Still
+    }
+
     #[test]
     fn it_turns_while_live_and_comes_to_rest_when_muted() {
         let mut b = Beacon::default();
         let live = Wish { live: true, muted: false, still: false };
-        assert!(b.step(0.05, live));
+        assert_eq!(b.step(0.05, live), Motion::Spinning);
         let first = b.pose().angle;
-        assert!(b.step(0.05, live));
+        b.step(0.05, live);
         assert_ne!(first, b.pose().angle, "it turns");
         let muted = Wish { live: false, muted: true, still: false };
+        assert_eq!(b.step(0.05, muted), Motion::Changing, "the change is smooth, in steps");
         let mut frames = 0;
-        while b.step(0.05, muted) {
+        while busy(b.step(0.05, muted)) {
             frames += 1;
             assert!(frames < 200, "it never came to rest");
         }
@@ -155,13 +161,12 @@ mod tests {
 
     #[test]
     fn muted_is_red_or_the_opposite_theme_as_chosen() {
-        let (dark, light) = (pal(true), pal(false));
+        let dark = pal(true);
         let mut b = Beacon::default();
         b.step(0.05, Wish { live: false, muted: true, still: true });
-        let inverted = b.look(&dark, &light, false);
-        let normal_light = logo::look_for_icon(&light, &dark, 0.0, false);
-        assert_eq!(inverted, normal_light);
-        let red = b.look(&dark, &light, true);
+        let inverted = b.look(&dark, false);
+        assert_eq!(inverted, logo::look(&pal(false), 0.0));
+        let red = b.look(&dark, true);
         assert_ne!(red, inverted);
         assert!(red.bg[0] > 0xE0 && red.bg[1] > 0xC0, "a light red tile on a dark theme: {:?}", red.bg);
     }
@@ -171,19 +176,7 @@ mod tests {
         let mut b = Beacon::default();
         b.step(0.05, Wish { live: true, muted: false, still: false });
         for px in [16, 20, 24, 32, 48] {
-            assert_eq!(b.rgba(px, &pal(true), &pal(false), false).len(), (px * px * 4) as usize);
+            assert_eq!(b.rgba(px, &pal(true), false).len(), (px * px * 4) as usize);
         }
-    }
-
-    #[test]
-    fn the_resting_icon_changes_with_the_state_and_the_colors() {
-        let b = Beacon::default();
-        let (d, l) = (pal(true), pal(false));
-        let live = Wish { live: true, muted: false, still: false };
-        let muted = Wish { live: false, muted: true, still: false };
-        let a = b.resting(live, &d, &l, false).2;
-        assert_ne!(a, b.resting(muted, &d, &l, false).2);
-        assert_ne!(a, b.resting(live, &l, &d, false).2);
-        assert_eq!(a, b.resting(live, &d, &l, false).2);
     }
 }

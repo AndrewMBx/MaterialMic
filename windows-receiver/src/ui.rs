@@ -141,6 +141,13 @@ pub struct Ui {
     /// Parts of the title bar that are buttons (the rest drags the window).
     nodrag: Vec<Rect>,
     anim: HashMap<u32, f32>,
+    /// How joined the phone and its stand are: 1 while a phone is connected, 0 when not. In
+    /// between, the phone travels between its place in the list of paired phones and the stand.
+    join: f32,
+    /// Where the mute button was last drawn: its square, colors and corner radius.
+    mic_btn: Option<(Rect, Color, Color, f32)>,
+    /// Where the first paired phone's picture was last drawn, and the color of its phone.
+    avatar: Option<(Rect, Color)>,
     /// For each mute bar: the last mute state seen and how many changes it has counted.
     phases: HashMap<u32, (bool, f32)>,
     /// How fast each animated value is moving (they are springs).
@@ -170,6 +177,10 @@ struct LogoPatch {
     y: i32,
     under: tiny_skia::Pixmap,
 }
+
+/// The height of the microphone icon in the mute button, and in the tray menu's.
+const MIC_ICON: f32 = 44.0;
+const TRAY_MIC_ICON: f32 = 34.0;
 
 fn id(name: &str) -> u32 {
     let mut h: u32 = 0x811c_9dc5;
@@ -229,6 +240,9 @@ impl Ui {
             anim: HashMap::new(),
             anim_speed: HashMap::new(),
             phases: HashMap::new(),
+            join: 1.0,
+            mic_btn: None,
+            avatar: None,
             holds: HashMap::new(),
             last_send: HashMap::new(),
             logo: LogoState {
@@ -745,11 +759,14 @@ impl Frame<'_> {
         let c = Rect::new(content.x + col_w + GAP, content.y, col_w, top_h);
         let bottom = Rect::new(content.x, content.y + top_h + GAP, content.w, (content.h - top_h - GAP).max(BOTTOM_H));
         self.card(a);
-        if self.snap.phone.is_some() {
+        let connected = self.snap.phone.is_some();
+        self.ui.join = self.anim_with(id("join"), connected as u8 as f32, 55.0);
+        if connected {
             self.microphone_card(a);
         } else {
             self.empty_card(a);
         }
+        self.join_overlay();
         self.card(c);
         self.sound_card(c);
         self.card(bottom);
@@ -988,6 +1005,41 @@ impl Frame<'_> {
 
     /// Nobody is connected, but phones are paired: they are listed (most used first) and can be
     /// called from here when they are ready.
+    /// The stand of the microphone icon, fading in (and rising a little) as the phone joins it.
+    fn mic_stand(&mut self, btn: Rect, fg: Color, join: f32) {
+        let a = (join.clamp(0.0, 1.0) * 255.0) as u8;
+        let dy = (1.0 - join.clamp(0.0, 1.0)) * 10.0;
+        crate::logo::draw_mic_part(self.cv, btn.cx(), btn.cy() + dy, MIC_ICON, with_alpha(fg, a), 0.0, crate::logo::MicPart::Handler);
+    }
+
+    /// While a phone connects or goes: it travels between its picture in the list of paired phones
+    /// and the microphone button, where it sits in its stand; the stand comes and goes with it.
+    fn join_overlay(&mut self) {
+        let join = self.ui.join;
+        if join <= 0.004 || join >= 0.995 {
+            return;
+        }
+        let Some((btn, bg, fg, radius)) = self.ui.mic_btn else { return };
+        if self.snap.phone.is_none() {
+            // Going away: the button is no longer drawn by the card, so it fades with the stand.
+            let a = (join * 255.0) as u8;
+            self.cv.fill_rrect(btn, radius, with_alpha(bg, a));
+            self.mic_stand(btn, fg, join);
+        }
+        // From the picture of the phone in the list (or from below the button if there is none).
+        let (from, from_color) = match self.ui.avatar {
+            Some((r, c)) => ((r.cx(), r.cy()), c),
+            None => ((btn.cx(), btn.cy() + 70.0), fg),
+        };
+        let end = (btn.cx(), btn.cy() - crate::logo::phone_rise(MIC_ICON));
+        let e = join;
+        let lift = -4.0 * e * (1.0 - e) * 16.0;
+        let at = (from.0 + (end.0 - from.0) * e, from.1 + (end.1 - from.1) * e + lift);
+        // Its size goes from that of the little phone in the list to that in the icon.
+        let size = 29.2 + (MIC_ICON - 29.2) * e;
+        crate::logo::draw_phone_at(self.cv, at.0, at.1, size, lerp(from_color, fg, e));
+    }
+
     fn paired_card(&mut self, r: Rect) {
         let p = self.pal;
         self.text(self.s.connect_title, r.x + 28.0, r.y + 34.0, 17.0, Weight::Semi, p.on_surface, Align::Left);
@@ -1001,7 +1053,14 @@ impl Frame<'_> {
             self.cv.fill_rrect(row, 20.0, p.card_high);
             let avatar = Rect::new(row.x + 8.0, row.y + 8.0, 40.0, 40.0);
             self.cv.fill_rrect(avatar, 20.0, if nearby { p.primary } else { p.secondary_container });
-            self.cv.icon_phone_small(avatar.cx(), avatar.cy(), 26.0, if nearby { p.on_primary } else { p.on_secondary_container });
+            let glyph = if nearby { p.on_primary } else { p.on_secondary_container };
+            if i == 0 {
+                self.ui.avatar = Some((avatar, glyph));
+            }
+            // The first phone's picture is empty while that phone is away at its stand.
+            if !(i == 0 && self.ui.join > 0.004) {
+                self.cv.icon_phone_small(avatar.cx(), avatar.cy(), 26.0, glyph);
+            }
             let shown = self.cv.fit(name, row.w - 8.0 - 40.0 - 12.0 - 100.0 - 12.0, 14.0, Weight::Semi);
             self.text(&shown, row.x + 60.0, row.cy() - 9.0, 14.0, Weight::Semi, p.on_surface, Align::Left);
             let (sub, color) = if trying {
@@ -1051,8 +1110,15 @@ impl Frame<'_> {
         let (bg, fg) = if muted { (p.error_container, p.on_error_container) } else { (p.primary, p.on_primary) };
         let radius = (18.0 + 12.0 * t) * (1.0 - 0.35 * press);
         self.cv.fill_rrect(btn, radius, bg);
+        self.ui.mic_btn = Some((btn, bg, fg, radius));
         let slash = self.slash_phase("mute-slash", muted, 170.0);
-        crate::logo::draw_mic(self.cv, btn.cx(), btn.cy(), 32.0, fg, slash);
+        let join = self.ui.join;
+        if join >= 0.995 {
+            crate::logo::draw_mic(self.cv, btn.cx(), btn.cy(), MIC_ICON, fg, slash);
+        } else {
+            // The stand is there; the phone is still on its way (see `join_overlay`).
+            self.mic_stand(btn, fg, join);
+        }
         if clicked {
             self.hold(mute_id, (!muted) as u8 as f32);
             self.out.actions.push(Action::Mute(!muted));
@@ -1513,7 +1579,7 @@ impl Frame<'_> {
             self.cv.fill_rrect(mute, radius, with_alpha(fg, 22));
         }
         let phase = self.slash_phase("tray-mute-slash", muted, 170.0);
-        crate::logo::draw_mic(self.cv, mute.x + 30.0, mute.cy(), 26.0, with_alpha(fg, a), phase);
+        crate::logo::draw_mic(self.cv, mute.x + 30.0, mute.cy(), TRAY_MIC_ICON, with_alpha(fg, a), phase);
         let label = if muted { s.tray_unmute } else { s.tray_mute };
         self.text(label, mute.x + 54.0, mute.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
         let hk = self.snap.prefs.mute_keys();

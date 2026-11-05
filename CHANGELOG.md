@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.32] - 2026-11-05
+
+### Receiver (Windows)
+- Mouse lag in games, again: the hook that watches the side and middle mouse buttons (for the
+  shortcuts) lived on the same thread as the window and the tray icon. Windows makes the mouse
+  wait for such a hook on every move, so anything slow on that thread (a frame, an icon being
+  changed) held the mouse back everywhere. The hook now has a thread of its own. The tray and
+  taskbar icons also stop animating while another program fills the screen.
+- When a phone connects, it flies from its picture in the list of paired phones to the microphone
+  button and sits in its stand; when it goes away it flies back, and the stand fades out.
+- The microphone icon is bigger (in the button and in the tray menu).
+- The logo is not red any more when muted: it takes the opposite theme's colors (as the tray icon
+  already did by default).
+- The tray and taskbar icons change smoothly: 30 pictures a second while the shape, bar or colors
+  change (before, about 12), and the taskbar icon now follows the same picture as the tray's.
+
 ## [0.0.31] - 2026-11-04
 
 ### Phone

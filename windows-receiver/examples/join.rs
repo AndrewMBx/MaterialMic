@@ -1,0 +1,79 @@
+//! A strip of pictures of the phone joining (or leaving) its stand: `cargo run --example join -- DIR`.
+
+use materialmic::app::*;
+use materialmic::gfx::{Canvas, Rect};
+use materialmic::store::Shortcut;
+use materialmic::strings::PT;
+use materialmic::theme::palette;
+use materialmic::ui::{Input, Ui, DEFAULT_SIZE};
+
+fn phone(stereo: bool) -> PhoneState {
+    PhoneState {
+        muted: false,
+        volume: 1.0,
+        echo: true,
+        noise: true,
+        gain: false,
+        stereo,
+        low_latency: false,
+        can_echo: true,
+        can_gain: true,
+        can_stereo: true,
+        mic: None,
+        mics: vec![(1, "Microfone embutido (base)".into()), (2, "Microfone embutido (topo)".into())],
+    }
+}
+
+fn snapshot(connected: bool) -> Snapshot {
+    Snapshot {
+        pc_name: "DESKTOP-ANDREW".into(),
+        phone_name: "Galaxy S20 FE".into(),
+        phone: connected.then(|| phone(false)),
+        levels: [34, 20],
+        output: Output {
+            devices: vec!["CABLE Input (VB-Audio Virtual Cable)".into(), "Alto-falantes (Realtek Audio)".into()],
+            wanted: "CABLE Input".into(),
+            current: "CABLE Input (VB-Audio Virtual Cable)".into(),
+            error: false,
+        },
+        monitor: Monitor { enabled: false, device: String::new(), volume: 1.0, error: false },
+        phones: vec![("a".into(), "Galaxy S20 FE".into()), ("b".into(), "Redmi Note 12".into())],
+        nearby: vec!["a".into()],
+        trying: None,
+        failed: None,
+        stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
+        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, experimental_window: false, accent: None, tray_red: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
+        version: "0.0.10",
+        pairing: None,
+    }
+}
+
+
+fn main() {
+    let dir = std::env::args().nth(1).unwrap_or_else(|| ".".into());
+    for (name, from, to) in [("connect", false, true), ("disconnect", true, false)] {
+        let mut cv = Canvas::new(DEFAULT_SIZE.0 as u32, DEFAULT_SIZE.1 as u32, 1.0).unwrap();
+        let mut ui = Ui::new(palette(Some([0x67, 0x50, 0xa4]), true), &PT);
+        let mut input = Input { mouse: (-10.0, -10.0), dt: 1.0 / 60.0, ..Input::default() };
+        let before = snapshot(from);
+        for _ in 0..30 {
+            input.now_ms += 16;
+            ui.frame(&mut cv, &before, &input);
+        }
+        let after = snapshot(to);
+        let marks = [0usize, 4, 8, 12, 18, 26, 40, 70];
+        let mut sheet = tiny_skia::Pixmap::new(marks.len() as u32 * 340, 340).unwrap();
+        let mut frame = 0;
+        for (k, mark) in marks.iter().enumerate() {
+            while frame <= *mark {
+                input.now_ms += 16;
+                ui.frame(&mut cv, &after, &input);
+                frame += 1;
+            }
+            let crop = cv.pixmap().clone_rect(tiny_skia::IntRect::from_xywh(16, 56, 340, 340).unwrap()).unwrap();
+            sheet.draw_pixmap(k as i32 * 340, 0, crop.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+        }
+        sheet.save_png(format!("{dir}/join-{name}.png")).unwrap();
+    }
+    let _ = Rect::new(0.0, 0.0, 0.0, 0.0);
+}

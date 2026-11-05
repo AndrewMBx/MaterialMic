@@ -25,7 +25,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::Media::Audio::PlaySoundW;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId};
 use windows_sys::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
 };
@@ -34,7 +34,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateIcon, DestroyIcon, SendMessageW, GetClassNameW, GetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
+    CallNextHookEx, CreateIcon, DestroyIcon, PeekMessageW, PostThreadMessageW, SendMessageW, GetClassNameW, GetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
     FindWindowW, GetCursorPos, GetMessageW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
     SetWindowsHookExW, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, MSLLHOOKSTRUCT, UpdateLayeredWindow, UpdateLayeredWindowIndirect, UPDATELAYEREDWINDOWINFO, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, WNDCLASSEXW,
@@ -296,12 +296,13 @@ struct Shell {
     beacon_at: Instant,
     /// The beacon timer runs at its fast pace (something is moving).
     beacon_fast: bool,
+    beacon_ms: u32,
     /// The tray icon we made last, and the picture it was made from (HICON as a number).
     tray_icon: isize,
     tray_pixels: Vec<u8>,
     /// The taskbar icons we set (large, small) and a number for the picture they show.
     window_icons: [isize; 2],
-    window_icon_key: u64,
+    window_pixels: [Vec<u8>; 2],
 }
 
 thread_local! {
@@ -447,10 +448,11 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 beacon: crate::beacon::Beacon::default(),
                 beacon_at: Instant::now(),
                 beacon_fast: false,
+                beacon_ms: 2000,
                 tray_icon: 0,
                 tray_pixels: Vec::new(),
                 window_icons: [0, 0],
-                window_icon_key: 0,
+                window_pixels: [Vec::new(), Vec::new()],
             });
         });
         add_tray_icon(tray, icon);
@@ -487,29 +489,69 @@ fn icon_size(small: bool) -> u32 {
 fn kick_beacon(sh: &mut Shell) {
     sh.beacon_at = Instant::now();
     sh.beacon_fast = true;
-    unsafe { SetTimer(sh.tray, TIMER_BEACON, 40, None) };
+    sh.beacon_ms = 33;
+    unsafe { SetTimer(sh.tray, TIMER_BEACON, 33, None) };
 }
 
-/// Fast while the icon moves, slow (just looking for changes) when it is still.
-fn set_beacon_pace(sh: &mut Shell, moving: bool) {
-    if moving != sh.beacon_fast {
-        sh.beacon_fast = moving;
-        unsafe { SetTimer(sh.tray, TIMER_BEACON, if moving { 80 } else { 2000 }, None) };
+/// How often the beacon timer fires: every 33 ms while the icon changes shape, every 80 ms while
+/// it only turns, every 2 s when it is still (just looking for changes).
+fn set_beacon_pace(sh: &mut Shell, motion: crate::beacon::Motion) {
+    use crate::beacon::Motion;
+    let (fast, ms) = match motion {
+        Motion::Changing => (true, 33),
+        Motion::Spinning => (true, 80),
+        Motion::Still => (false, 2000),
+    };
+    if ms != sh.beacon_ms {
+        sh.beacon_ms = ms;
+        sh.beacon_fast = fast;
+        unsafe { SetTimer(sh.tray, TIMER_BEACON, ms, None) };
     }
 }
 
-/// Brings the tray icon (which turns) and the taskbar icons (which only change) in line with the
-/// phone and the colors. Returns whether the tray icon is still moving.
-fn refresh_icons(sh: &mut Shell, dt: f32) -> bool {
-    let wish = beacon_wish(sh);
-    let moving = sh.beacon.step(dt, wish);
-    let accent = accent_now(sh);
-    let dark = effective_dark(sh);
-    let (pal, other) = (theme::palette(accent, dark), theme::palette(accent, !dark));
+/// True if another program fills the screen it is on (a game, a video).
+fn fullscreen_app_in_front() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() {
+            return false;
+        }
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(fg, class.as_mut_ptr(), 32).max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..n]);
+        if class == "Progman" || class == "WorkerW" || class == "Shell_TrayWnd" {
+            return false;
+        }
+        let mut r: RECT = std::mem::zeroed();
+        if GetWindowRect(fg, &mut r) == 0 {
+            return false;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(fg, 2), &mut info) == 0 {
+            return false;
+        }
+        let m = info.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+}
+
+/// Brings the tray icon and the taskbar icons in line with the phone and the colors: they turn
+/// and change shape together. Returns how much they are moving.
+fn refresh_icons(sh: &mut Shell, dt: f32) -> crate::beacon::Motion {
+    use crate::beacon::{Motion, Wish};
+    let mut wish = beacon_wish(sh);
+    // Under a game nothing is worth animating: the icons only take the new state.
+    let game = fullscreen_app_in_front();
+    if game {
+        wish = Wish { still: true, ..wish };
+    }
+    let motion = sh.beacon.step(dt, wish);
+    let pal = palette_now(sh);
     let red = sh.snap.prefs.tray_red;
     unsafe {
         let size = icon_size(true);
-        let rgba = sh.beacon.rgba(size, &pal, &other, red);
+        let rgba = sh.beacon.rgba(size, &pal, red);
         if rgba != sh.tray_pixels {
             let icon = make_icon_rgba(size, &rgba);
             if !icon.is_null() {
@@ -523,24 +565,29 @@ fn refresh_icons(sh: &mut Shell, dt: f32) -> bool {
             }
         }
         if let Some(hwnd) = sh.win.as_ref().map(|w| w.hwnd) {
-            let (look, pose, key) = sh.beacon.resting(wish, &pal, &other, red);
-            if key != sh.window_icon_key {
-                sh.window_icon_key = key;
-                for (which, small) in [(1usize, false), (0usize, true)] {
-                    let size = icon_size(small);
-                    let icon = make_icon_rgba(size, &crate::logo::rgba(size, size >= 64, &look, pose));
-                    if !icon.is_null() {
-                        SendMessageW(hwnd, WM_SETICON, which, icon as isize);
-                        let old = std::mem::replace(&mut sh.window_icons[which ^ 1], icon as isize);
-                        if old != 0 {
-                            DestroyIcon(old as *mut core::ffi::c_void);
-                        }
+            // The taskbar button shows the same picture (large and small), as it changes.
+            for (which, small) in [(1usize, false), (0usize, true)] {
+                let size = icon_size(small);
+                let rgba = sh.beacon.rgba(size, &pal, red);
+                if rgba == sh.window_pixels[which ^ 1] {
+                    continue;
+                }
+                let icon = make_icon_rgba(size, &rgba);
+                if !icon.is_null() {
+                    SendMessageW(hwnd, WM_SETICON, which, icon as isize);
+                    let old = std::mem::replace(&mut sh.window_icons[which ^ 1], icon as isize);
+                    if old != 0 {
+                        DestroyIcon(old as *mut core::ffi::c_void);
                     }
+                    sh.window_pixels[which ^ 1] = rgba;
                 }
             }
         }
     }
-    moving
+    if game && motion == Motion::Still {
+        return Motion::Still;
+    }
+    motion
 }
 
 fn tray_data(hwnd: HWND, icon: *mut core::ffi::c_void) -> NOTIFYICONDATAW {
@@ -640,6 +687,56 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
     CallNextHookEx(MOUSE_HOOK.load(Ordering::Relaxed) as _, code, wparam, lparam)
 }
 
+/// The thread that owns the mouse hook.
+static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+const WM_HOOK_ON: u32 = WM_APP + 20;
+const WM_HOOK_OFF: u32 = WM_APP + 21;
+
+/// Turns the mouse hook on or off. A low-level mouse hook is called by Windows for every mouse
+/// move and the mouse waits for the answer, so it must live on a thread that does nothing else:
+/// on the window's thread, any frame being drawn or icon being changed held the mouse back
+/// (felt as lag in games).
+fn set_mouse_hook(on: bool) {
+    let mut thread = HOOK_THREAD.load(Ordering::Relaxed);
+    if thread == 0 {
+        if !on {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || unsafe {
+            let mut msg: MSG = std::mem::zeroed();
+            // Looking at the queue creates it, so that messages can be posted to this thread.
+            PeekMessageW(&mut msg, null_mut(), 0, 0, 0);
+            let _ = tx.send(GetCurrentThreadId());
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                match msg.message {
+                    WM_HOOK_ON => {
+                        if MOUSE_HOOK.load(Ordering::Relaxed) == 0 {
+                            let h = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), GetModuleHandleW(null()), 0);
+                            MOUSE_HOOK.store(h as isize, Ordering::Relaxed);
+                        }
+                    }
+                    WM_HOOK_OFF => {
+                        let h = MOUSE_HOOK.swap(0, Ordering::Relaxed);
+                        if h != 0 {
+                            UnhookWindowsHookEx(h as _);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+        thread = rx.recv_timeout(Duration::from_secs(2)).unwrap_or(0);
+        HOOK_THREAD.store(thread, Ordering::Relaxed);
+        if thread == 0 {
+            return;
+        }
+    }
+    unsafe {
+        PostThreadMessageW(thread, if on { WM_HOOK_ON } else { WM_HOOK_OFF }, 0, 0);
+    }
+}
+
 /// Registers the shortcuts (and removes them all while the window is waiting for new keys).
 fn sync_hotkey(sh: &mut Shell) {
     let capturing = sh.win.as_ref().map(|w| w.ui.capturing()).unwrap_or(false);
@@ -661,10 +758,6 @@ fn sync_hotkey(sh: &mut Shell) {
         for i in 0..sh.hotkeys.len() {
             UnregisterHotKey(sh.tray, i as i32 + 1);
         }
-        let hook = MOUSE_HOOK.swap(0, Ordering::Relaxed);
-        if hook != 0 {
-            UnhookWindowsHookEx(hook as _);
-        }
         let mut mouse = Vec::new();
         for (i, (_, mods, key)) in wanted.iter().enumerate() {
             if is_mouse_key(*key) {
@@ -673,14 +766,12 @@ fn sync_hotkey(sh: &mut Shell) {
                 RegisterHotKey(sh.tray, i as i32 + 1, mods | MOD_NOREPEAT, *key);
             }
         }
-        if !mouse.is_empty() {
-            MOUSE_TARGET.store(sh.tray as isize, Ordering::Relaxed);
-            let h = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), GetModuleHandleW(null()), 0);
-            MOUSE_HOOK.store(h as isize, Ordering::Relaxed);
-        }
+        let any_mouse = !mouse.is_empty();
+        MOUSE_TARGET.store(sh.tray as isize, Ordering::Relaxed);
         if let Ok(mut keys) = MOUSE_KEYS.lock() {
             *keys = mouse;
         }
+        set_mouse_hook(any_mouse);
     }
     sh.hotkeys = wanted;
 }
@@ -722,8 +813,8 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                 let now = Instant::now();
                 let dt = now.duration_since(sh.beacon_at).as_secs_f32();
                 sh.beacon_at = now;
-                let moving = refresh_icons(sh, dt);
-                set_beacon_pace(sh, moving);
+                let motion = refresh_icons(sh, dt);
+                set_beacon_pace(sh, motion);
             });
             0
         }
@@ -1241,7 +1332,7 @@ fn show_window() {
         with_shell(|sh| {
             sh.shown_dark = effective_dark(sh);
             sh.shown_accent = accent_now(sh);
-            sh.window_icon_key = 0;
+            sh.window_pixels = [Vec::new(), Vec::new()];
             kick_beacon(sh);
             let mut win = win;
             win.input.reduce_motion = !sh.snap.prefs.animations;

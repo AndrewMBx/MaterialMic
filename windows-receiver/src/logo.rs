@@ -345,30 +345,31 @@ impl Spin {
 
 /// The logo in the colors of the theme (`muted`: 0 normal, 1 muted, in between while it changes).
 pub fn look(p: &Palette, muted: f32) -> Look {
-    plain(p).mix(red(p.dark), muted.clamp(0.0, 1.0))
+    tiles(p.logo, p.dark).mix(tiles(p.logo, !p.dark), muted.clamp(0.0, 1.0))
 }
 
-/// The same, for icons that are always on screen: muted is either red or, as the opposite theme
-/// (`other` is the palette of the other theme), the logo as it would look in the other mode.
-pub fn look_for_icon(p: &Palette, other: &Palette, muted: f32, red_when_muted: bool) -> Look {
+/// The same for icons that are always on screen. Muted is the logo as it looks in the other
+/// theme (the default) or, if `red_when_muted`, a red tile.
+pub fn look_for_icon(p: &Palette, muted: f32, red_when_muted: bool) -> Look {
+    let muted = muted.clamp(0.0, 1.0);
     if red_when_muted {
-        look(p, muted)
+        tiles(p.logo, p.dark).mix(red(p.dark), muted)
     } else {
-        plain(p).mix(plain(other), muted.clamp(0.0, 1.0))
+        look(p, muted)
     }
 }
 
-/// The logo in the colors of the theme.
-fn plain(p: &Palette) -> Look {
-    let [t30, t40, t80, t90] = p.logo;
-    if p.dark {
+/// The logo in the colors of a theme: tones 30, 40, 80 and 90 of the accent color.
+fn tiles(logo: [Color; 4], dark: bool) -> Look {
+    let [t30, t40, t80, t90] = logo;
+    if dark {
         Look { bg: t30, blob: t40, glyph: t90, detail: t30, slash: t90 }
     } else {
         Look { bg: t90, blob: t80, glyph: t30, detail: t90, slash: t30 }
     }
 }
 
-/// The logo when muted: a light red tile on a dark theme, a red one on a light theme.
+/// A red tile: light on a dark theme, strong on a light one.
 fn red(dark: bool) -> Look {
     let hex = |h: u32| [(h >> 16) as u8, (h >> 8) as u8, h as u8, 255];
     if dark {
@@ -457,10 +458,35 @@ fn mic_paths() -> Option<&'static MicPaths> {
         .as_ref()
 }
 
-/// The microphone icon centered at (cx, cy), `size` logical pixels tall, in `color`. `slash` is
-/// which part of the muting bar is drawn (see `span`). Small sizes use the bigger speaker and camera.
-/// The speaker and camera are cut out, so the icon works on any background.
+/// Which part of the microphone icon to draw.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MicPart {
+    Whole,
+    /// The phone (with its speaker, camera and the muting bar).
+    Phone,
+    /// The stand it sits in: the stem and the cradle.
+    Handler,
+}
+
+/// The whole microphone icon: see `draw_mic_part`.
 pub fn draw_mic(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32) {
+    draw_mic_part(cv, cx, cy, size, color, slash, MicPart::Whole);
+}
+
+/// How far above the icon's center the phone's center is, for an icon `size` tall.
+pub fn phone_rise(size: f32) -> f32 {
+    57.5 * size * 0.92 / 439.0
+}
+
+/// The phone alone, with its center at (px, py): it can travel apart from its stand.
+pub fn draw_phone_at(cv: &mut Canvas, px: f32, py: f32, size: f32, color: Color) {
+    draw_mic_part(cv, px, py + phone_rise(size), size, color, 0.0, MicPart::Phone);
+}
+
+/// The microphone icon (the phone on its stand, without the tile) centered at (cx, cy), `size`
+/// logical pixels tall, in `color`. `slash` says which part of the muting bar is drawn (see
+/// `span`). The speaker and camera are cut out, so the icon works on any background.
+pub fn draw_mic_part(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32, part: MicPart) {
     let Some(paths) = mic_paths() else { return };
     let side = (size * 1.25 * cv.scale).ceil().max(2.0) as u32;
     let Some(mut layer) = Pixmap::new(side, side) else { return };
@@ -470,23 +496,27 @@ pub fn draw_mic(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slas
     let t = Transform::from_translate(side as f32 / 2.0 - k * MID.0, side as f32 / 2.0 - k * MID.1).pre_scale(k, k);
     let solid = paint(color, BlendMode::SourceOver);
     let cut = paint([0, 0, 0, 255], BlendMode::Clear);
-    layer.fill_path(&paths.stem, &solid, FillRule::Winding, t, None);
-    let stroke = Stroke { width: 32.0, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
-    layer.stroke_path(&paths.cradle, &solid, &stroke, t, None);
-    if let Some(phone) = rrect(164.688, 71.0, 188.468, 323.936, 36.0) {
-        layer.fill_path(&phone, &solid, FillRule::Winding, t, None);
+    if part != MicPart::Phone {
+        layer.fill_path(&paths.stem, &solid, FillRule::Winding, t, None);
+        let stroke = Stroke { width: 32.0, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+        layer.stroke_path(&paths.cradle, &solid, &stroke, t, None);
     }
-    let small = size < 40.0;
-    let (bar, cam) = if small {
-        (rrect(219.525, 360.29, 78.795, 16.371, 8.18551), rrect(229.363, 86.19, 59.1187, 22.4417, 11.2209))
-    } else {
-        (rrect(228.76, 374.76, 60.0151, 12.4692, 6.23458), rrect(241.76, 81.81, 34.2512, 13.0019, 6.50096))
-    };
-    for p in [bar, cam].into_iter().flatten() {
-        layer.fill_path(&p, &cut, FillRule::Winding, t, None);
+    if part != MicPart::Handler {
+        if let Some(phone) = rrect(164.688, 71.0, 188.468, 323.936, 36.0) {
+            layer.fill_path(&phone, &solid, FillRule::Winding, t, None);
+        }
+        // Small sizes use the design's version with the bigger speaker and camera.
+        let (bar, cam) = if size < 64.0 {
+            (rrect(219.525, 360.29, 78.795, 16.371, 8.18551), rrect(229.363, 86.19, 59.1187, 22.4417, 11.2209))
+        } else {
+            (rrect(228.76, 374.76, 60.0151, 12.4692, 6.23458), rrect(241.76, 81.81, 34.2512, 13.0019, 6.50096))
+        };
+        for p in [bar, cam].into_iter().flatten() {
+            layer.fill_path(&p, &cut, FillRule::Winding, t, None);
+        }
     }
     let (from, to) = span(slash);
-    if to - from > 0.01 {
+    if part == MicPart::Whole && to - from > 0.01 {
         let mut pb = PathBuilder::new();
         pb.move_to(93.93 + (423.93 - 93.93) * from, 455.47 + (125.47 - 455.47) * from);
         pb.line_to(93.93 + (423.93 - 93.93) * to, 455.47 + (125.47 - 455.47) * to);
