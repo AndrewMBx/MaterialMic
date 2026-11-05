@@ -34,10 +34,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateIcon, GetClassNameW, GetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
+    CallNextHookEx, CreateIcon, DestroyIcon, SendMessageW, GetClassNameW, GetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetClientRect,
     FindWindowW, GetCursorPos, GetMessageW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, KillTimer, LoadCursorW, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-    SetWindowsHookExW, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, MSLLHOOKSTRUCT, UpdateLayeredWindow, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, WNDCLASSEXW,
+    SetWindowsHookExW, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, MSLLHOOKSTRUCT, UpdateLayeredWindow, UpdateLayeredWindowIndirect, UPDATELAYEREDWINDOWINFO, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, WNDCLASSEXW,
 };
 
 // Windows constants, written here so their types are never in doubt.
@@ -114,7 +114,11 @@ const SWP_NOSIZE: u32 = 0x0001;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_FRAMECHANGED: u32 = 0x0020;
 const NIM_ADD: u32 = 0;
+const NIM_MODIFY: u32 = 1;
 const NIM_DELETE: u32 = 2;
+const WM_SETICON: u32 = 0x0080;
+const SM_CXICON: i32 = 11;
+const SM_CXSMICON: i32 = 49;
 const NIF_MESSAGE: u32 = 1;
 const NIF_ICON: u32 = 2;
 const NIF_TIP: u32 = 4;
@@ -125,6 +129,8 @@ const TIMER_METER: usize = 3;
 const TIMER_MENU_WATCH: usize = 4;
 /// Frames for things that turn slowly (the logo): about 30 a second.
 const TIMER_LOGO: usize = 5;
+/// The tray window: moves the tray icon (about 12 frames a second while it turns, else every 2 s).
+const TIMER_BEACON: usize = 6;
 const TIMER_TRIM: usize = 10;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const MOD_NOREPEAT: u32 = 0x4000;
@@ -285,6 +291,17 @@ struct Shell {
     last_bg_paint: Instant,
     /// Something changed that the window has not drawn yet (it was not worth it in the background).
     stale: bool,
+    /// The icon of the tray and the taskbar: the logo following the phone and the colors.
+    beacon: crate::beacon::Beacon,
+    beacon_at: Instant,
+    /// The beacon timer runs at its fast pace (something is moving).
+    beacon_fast: bool,
+    /// The tray icon we made last, and the picture it was made from (HICON as a number).
+    tray_icon: isize,
+    tray_pixels: Vec<u8>,
+    /// The taskbar icons we set (large, small) and a number for the picture they show.
+    window_icons: [isize; 2],
+    window_icon_key: u64,
 }
 
 thread_local! {
@@ -306,8 +323,13 @@ fn effective_dark(sh: &Shell) -> bool {
     }
 }
 
+/// The accent color: the one chosen in the preferences, or else the one Windows uses.
+fn accent_now(sh: &Shell) -> Option<[u8; 3]> {
+    sh.snap.prefs.accent.or(sh.accent)
+}
+
 fn palette_now(sh: &Shell) -> Palette {
-    theme::palette(sh.accent, effective_dark(sh))
+    theme::palette(accent_now(sh), effective_dark(sh))
 }
 
 // ----- starting ----------------------------------------------------------------------------
@@ -337,7 +359,10 @@ fn user_language() -> String {
 
 /// Builds a Windows icon from the program's own drawing of it.
 fn make_icon(size: u32) -> *mut core::ffi::c_void {
-    let rgba = crate::icon::rgba(size);
+    make_icon_rgba(size, &crate::icon::rgba(size))
+}
+
+fn make_icon_rgba(size: u32, rgba: &[u8]) -> *mut core::ffi::c_void {
     let mut bgra = Vec::with_capacity(rgba.len());
     for px in rgba.chunks_exact(4) {
         bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
@@ -419,10 +444,18 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 last_theme_check: Instant::now(),
                 last_bg_paint: Instant::now(),
                 stale: false,
+                beacon: crate::beacon::Beacon::default(),
+                beacon_at: Instant::now(),
+                beacon_fast: false,
+                tray_icon: 0,
+                tray_pixels: Vec::new(),
+                window_icons: [0, 0],
+                window_icon_key: 0,
             });
         });
         add_tray_icon(tray, icon);
         with_shell(sync_hotkey);
+        with_shell(kick_beacon);
         // Give back the memory used while starting, now and once a minute while only the tray runs.
         SetTimer(tray, TIMER_TRIM, 3000, None);
         if show_now {
@@ -437,6 +470,77 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
         remove_tray_icon(tray);
     }
     std::process::exit(0)
+}
+
+/// What the icons should show, from what the phone last reported.
+fn beacon_wish(sh: &Shell) -> crate::beacon::Wish {
+    let shown = sh.app.server.controller.shown();
+    let muted = shown.as_ref().is_some_and(|s| s["muted"].as_bool().unwrap_or(false));
+    crate::beacon::Wish { live: shown.is_some() && !muted, muted, still: !sh.snap.prefs.animations }
+}
+
+fn icon_size(small: bool) -> u32 {
+    unsafe { GetSystemMetricsForDpi(if small { SM_CXSMICON } else { SM_CXICON }, GetDpiForSystem()).max(16) as u32 }
+}
+
+/// Starts the beacon timer at its fast pace: something may have changed, look at it soon.
+fn kick_beacon(sh: &mut Shell) {
+    sh.beacon_at = Instant::now();
+    sh.beacon_fast = true;
+    unsafe { SetTimer(sh.tray, TIMER_BEACON, 40, None) };
+}
+
+/// Fast while the icon moves, slow (just looking for changes) when it is still.
+fn set_beacon_pace(sh: &mut Shell, moving: bool) {
+    if moving != sh.beacon_fast {
+        sh.beacon_fast = moving;
+        unsafe { SetTimer(sh.tray, TIMER_BEACON, if moving { 80 } else { 2000 }, None) };
+    }
+}
+
+/// Brings the tray icon (which turns) and the taskbar icons (which only change) in line with the
+/// phone and the colors. Returns whether the tray icon is still moving.
+fn refresh_icons(sh: &mut Shell, dt: f32) -> bool {
+    let wish = beacon_wish(sh);
+    let moving = sh.beacon.step(dt, wish);
+    let accent = accent_now(sh);
+    let dark = effective_dark(sh);
+    let (pal, other) = (theme::palette(accent, dark), theme::palette(accent, !dark));
+    let red = sh.snap.prefs.tray_red;
+    unsafe {
+        let size = icon_size(true);
+        let rgba = sh.beacon.rgba(size, &pal, &other, red);
+        if rgba != sh.tray_pixels {
+            let icon = make_icon_rgba(size, &rgba);
+            if !icon.is_null() {
+                let nid = tray_data(sh.tray, icon);
+                Shell_NotifyIconW(NIM_MODIFY, &nid);
+                let old = std::mem::replace(&mut sh.tray_icon, icon as isize);
+                if old != 0 {
+                    DestroyIcon(old as *mut core::ffi::c_void);
+                }
+                sh.tray_pixels = rgba;
+            }
+        }
+        if let Some(hwnd) = sh.win.as_ref().map(|w| w.hwnd) {
+            let (look, pose, key) = sh.beacon.resting(wish, &pal, &other, red);
+            if key != sh.window_icon_key {
+                sh.window_icon_key = key;
+                for (which, small) in [(1usize, false), (0usize, true)] {
+                    let size = icon_size(small);
+                    let icon = make_icon_rgba(size, &crate::logo::rgba(size, size >= 64, &look, pose));
+                    if !icon.is_null() {
+                        SendMessageW(hwnd, WM_SETICON, which, icon as isize);
+                        let old = std::mem::replace(&mut sh.window_icons[which ^ 1], icon as isize);
+                        if old != 0 {
+                            DestroyIcon(old as *mut core::ffi::c_void);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    moving
 }
 
 fn tray_data(hwnd: HWND, icon: *mut core::ffi::c_void) -> NOTIFYICONDATAW {
@@ -608,7 +712,23 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             }
             0
         }
+        WM_TIMER if wparam == TIMER_BEACON => {
+            with_shell(|sh| {
+                if !sh.beacon_fast && sh.win.is_none() {
+                    // Only the tray is running: look for a change of theme or accent color ourselves.
+                    sh.dark = crate::accent::apps_use_dark();
+                    sh.accent = crate::accent::system_accent_rgb();
+                }
+                let now = Instant::now();
+                let dt = now.duration_since(sh.beacon_at).as_secs_f32();
+                sh.beacon_at = now;
+                let moving = refresh_icons(sh, dt);
+                set_beacon_pace(sh, moving);
+            });
+            0
+        }
         WM_MUTE_CHANGED => {
+            with_shell(kick_beacon);
             if let Some(s) = with_shell(|sh| sh.app.server.store.settings()) {
                 if s.mute_sound {
                     play_chime(wparam != 0, s.mute_vary);
@@ -630,6 +750,7 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             0
         }
         WM_LINK_CHANGED => {
+            with_shell(kick_beacon);
             if let Some(s) = with_shell(|sh| sh.app.server.store.settings()) {
                 if s.link_sound {
                     play_sound(crate::chime::link(wparam != 0, s.mute_vary));
@@ -645,7 +766,9 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             0
         }
         m if m == taskbar => {
-            add_tray_icon(hwnd, make_icon(16));
+            // The taskbar was rebuilt (Explorer restarted): put the icon back as it was.
+            let icon = with_shell(|sh| sh.tray_icon).filter(|i| *i != 0).map(|i| i as *mut core::ffi::c_void);
+            add_tray_icon(hwnd, icon.unwrap_or_else(|| make_icon(16)));
             0
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -1117,7 +1240,9 @@ fn show_window() {
         PAINT_QUEUED.store(false, Ordering::Relaxed);
         with_shell(|sh| {
             sh.shown_dark = effective_dark(sh);
-            sh.shown_accent = sh.accent;
+            sh.shown_accent = accent_now(sh);
+            sh.window_icon_key = 0;
+            kick_beacon(sh);
             let mut win = win;
             win.input.reduce_motion = !sh.snap.prefs.animations;
             win.input.rounded = win.layered;
@@ -1278,6 +1403,112 @@ fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     unsafe {
         SetDIBitsToDevice(hdc, 0, 0, w, h, 0, 0, 0, h, pixels.as_ptr() as *const _, &info, 0);
     }
+}
+
+/// Moves only the turning logo. When nothing else changed, drawing the whole window thirty times
+/// a second for a 32 pixel logo would be a waste: just its square is redrawn and handed to
+/// Windows. Returns false if the whole window has to be drawn instead.
+fn partial_logo(sh: &mut Shell) -> bool {
+    let Some(win) = sh.win.as_mut() else { return false };
+    if win.animating || win.closing.is_some() || (win.layered && !win.painted) {
+        return false;
+    }
+    let now = Instant::now();
+    let dt = now.duration_since(win.last_frame).as_secs_f32().clamp(0.001, 0.1);
+    let Some((x, y, side, bgra)) = win.ui.logo_patch(dt) else { return false };
+    win.last_frame = now;
+    // Keep the picture the window holds in step with what is on screen.
+    let (w, h) = (win.canvas.width() as usize, win.canvas.height() as usize);
+    let (x0, y0, n) = (x as usize, y as usize, side as usize);
+    if x < 0 || y < 0 || x0 + n > w || y0 + n > h || bgra.len() != n * n * 4 {
+        return false;
+    }
+    let pixels = win.canvas.pixels_mut();
+    for row in 0..n {
+        let at = ((y0 + row) * w + x0) * 4;
+        pixels[at..at + n * 4].copy_from_slice(&bgra[row * n * 4..(row + 1) * n * 4]);
+    }
+    let hwnd = win.hwnd;
+    unsafe {
+        if win.layered {
+            return push_layered_square(win, x, y, side as i32);
+        }
+        let hdc = GetDC(hwnd);
+        if hdc.is_null() {
+            return false;
+        }
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: n as i32,
+            biHeight: -(n as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: 0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        };
+        SetDIBitsToDevice(hdc, x, y, side, side, 0, 0, 0, side, bgra.as_ptr() as *const _, &info, 0);
+        ReleaseDC(hwnd, hdc);
+    }
+    true
+}
+
+/// The experimental window: hands Windows the picture again, telling it that only this square of
+/// it is new.
+unsafe fn push_layered_square(win: &mut Win, x: i32, y: i32, side: i32) -> bool {
+    let (w, h) = (win.canvas.width(), win.canvas.height());
+    let pixels = win.canvas.pixels_mut();
+    let screen = GetDC(null_mut());
+    let memory = CreateCompatibleDC(screen);
+    let mut info: BITMAPINFO = std::mem::zeroed();
+    info.bmiHeader = BITMAPINFOHEADER {
+        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: w as i32,
+        biHeight: -(h as i32),
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: 0,
+        biSizeImage: 0,
+        biXPelsPerMeter: 0,
+        biYPelsPerMeter: 0,
+        biClrUsed: 0,
+        biClrImportant: 0,
+    };
+    let mut bits: *mut core::ffi::c_void = null_mut();
+    let bitmap = CreateDIBSection(screen, &info, 0, &mut bits, null_mut(), 0);
+    let mut ok = false;
+    if !bitmap.is_null() && !bits.is_null() {
+        std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
+        let old = SelectObject(memory, bitmap);
+        let size = SIZE { cx: w as i32, cy: h as i32 };
+        let source = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
+        let dirty = RECT { left: x, top: y, right: x + side, bottom: y + side };
+        let update = UPDATELAYEREDWINDOWINFO {
+            cbSize: std::mem::size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: screen,
+            pptDst: null(),
+            psize: &size,
+            hdcSrc: memory,
+            pptSrc: &source,
+            crKey: 0,
+            pblend: &blend,
+            dwFlags: 2,
+            prcDirty: &dirty,
+        };
+        ok = UpdateLayeredWindowIndirect(win.hwnd, &update) != 0;
+        SelectObject(memory, old);
+    }
+    if !bitmap.is_null() {
+        DeleteObject(bitmap);
+    }
+    DeleteDC(memory);
+    ReleaseDC(null_mut(), screen);
+    ok
 }
 
 const WINDOW_RADIUS: f32 = 22.0;
@@ -1454,6 +1685,7 @@ fn poll(sh: &mut Shell) {
     let Some(hwnd) = sh.win.as_ref().map(|w| w.hwnd) else { return };
     let snap = sh.app.snapshot();
     let mut changed = snap != sh.snap;
+    let prefs_changed = snap.prefs != sh.snap.prefs;
     sh.snap = snap;
     sync_hotkey(sh);
     if sh.last_theme_check.elapsed() > Duration::from_secs(1) {
@@ -1461,10 +1693,14 @@ fn poll(sh: &mut Shell) {
         sh.dark = crate::accent::apps_use_dark();
         sh.accent = crate::accent::system_accent_rgb();
     }
-    let (dark, accent_changed) = (effective_dark(sh), sh.accent != sh.shown_accent);
+    let accent = accent_now(sh);
+    let (dark, accent_changed) = (effective_dark(sh), accent != sh.shown_accent);
+    if prefs_changed || dark != sh.shown_dark || accent_changed {
+        kick_beacon(sh);
+    }
     if dark != sh.shown_dark || accent_changed {
         sh.shown_dark = dark;
-        sh.shown_accent = sh.accent;
+        sh.shown_accent = accent;
         let pal = palette_now(sh);
         if let Some(win) = sh.win.as_mut() {
             win.ui.set_theme(pal);
@@ -1759,7 +1995,7 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 }
                 TIMER_LOGO => {
                     with_shell(|sh| {
-                        if unsafe { IsIconic(hwnd) } == 0 && paint_allowed(sh) {
+                        if unsafe { IsIconic(hwnd) } == 0 && paint_allowed(sh) && !partial_logo(sh) {
                             invalidate(hwnd);
                         }
                     });

@@ -180,6 +180,19 @@ impl Canvas {
         });
     }
 
+    /// True while a frame is only being measured (nothing is drawn).
+    pub fn is_dry(&self) -> bool {
+        self.dry
+    }
+
+    /// A copy of what is drawn so far in a square of real pixels (None if it is not inside).
+    pub fn copy_region(&self, x: i32, y: i32, side: u32) -> Option<Pixmap> {
+        if self.dry {
+            return None;
+        }
+        self.pm.clone_rect(tiny_skia::IntRect::from_xywh(x, y, side, side)?)
+    }
+
     /// Puts a ready-made picture on the canvas, its top left corner at (x, y) real pixels.
     pub fn composite(&mut self, layer: &Pixmap, x: i32, y: i32) {
         if self.dry {
@@ -290,25 +303,6 @@ impl Canvas {
                 p3.0,
                 p3.1,
             );
-        }
-    }
-
-    /// A microphone centered at (cx, cy), about `s` tall. With `off` it is crossed out; `gap` is
-    /// the color behind it, used to cut the slash cleanly.
-    pub fn icon_mic(&mut self, cx: f32, cy: f32, s: f32, c: Color, off: Option<Color>) {
-        self.fill_rrect(Rect::new(cx - 0.16 * s, cy - 0.42 * s, 0.32 * s, 0.52 * s), 0.16 * s, c);
-        let mut pb = PathBuilder::new();
-        Self::arc(&mut pb, cx, cy - 0.06 * s, 0.30 * s, 0.0, std::f32::consts::PI);
-        pb.move_to(cx, cy + 0.24 * s);
-        pb.line_to(cx, cy + 0.40 * s);
-        pb.move_to(cx - 0.14 * s, cy + 0.40 * s);
-        pb.line_to(cx + 0.14 * s, cy + 0.40 * s);
-        if let Some(p) = pb.finish() {
-            self.stroke(&p, 0.07 * s, c);
-        }
-        if let Some(gap) = off {
-            self.line(cx - 0.36 * s, cy - 0.40 * s, cx + 0.36 * s, cy + 0.40 * s, 0.20 * s, gap);
-            self.line(cx - 0.36 * s, cy - 0.40 * s, cx + 0.36 * s, cy + 0.40 * s, 0.08 * s, c);
         }
     }
 

@@ -44,9 +44,29 @@ pub struct Controller {
     held: Mutex<Option<(Instant, Value)>>,
     /// How much louder than the phone sent it the sound is made here (f32 bits, 1.0 or more).
     boost_bits: AtomicU32,
+    /// Counts the sessions; only the newest one counts (a phone that reconnects while its old
+    /// connection is still open must not be removed when the old one finally ends).
+    generation: AtomicU64,
+    /// The control connection of the newest session, to cut it off when a newer one starts.
+    live_conn: Mutex<Option<TcpStream>>,
 }
 
 impl Controller {
+    /// A new session starts: from now on it is the one that counts, and an older one that is
+    /// still open (its phone has dropped without the PC noticing yet) is cut off at once.
+    fn begin_session(&self, conn: &TcpStream) -> u64 {
+        let number = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let old = std::mem::replace(&mut *self.live_conn.lock().unwrap(), conn.try_clone().ok());
+        if let Some(old) = old {
+            let _ = old.shutdown(std::net::Shutdown::Both);
+        }
+        number
+    }
+
+    fn is_current(&self, number: u64) -> bool {
+        self.generation.load(Ordering::SeqCst) == number
+    }
+
     /// Asks the phone to change some settings, e.g. `{"muted": true}`.
     pub fn set(&self, fields: Value) -> bool {
         match self.sender.lock().unwrap().as_ref() {
@@ -320,6 +340,11 @@ impl Server {
         };
 
         let (set_tx, set_rx) = mpsc::channel::<Value>();
+        let number = self.controller.begin_session(&conn);
+        // The numbers on screen are about this connection, not the ones before it.
+        for counter in [&self.stats.packets, &self.stats.lost, &self.stats.rejected, &self.stats.jitter_ms10] {
+            counter.store(0, Ordering::Relaxed);
+        }
         *self.controller.sender.lock().unwrap() = Some(set_tx);
         *self.controller.phone_name.lock().unwrap() = phone_name.clone();
         self.store.rename_phone(phone_id, &phone_name);
@@ -346,6 +371,16 @@ impl Server {
         let result = self.control_loop(&mut conn, &mut seal, &event_rx, &set_rx);
 
         stop.store(true, Ordering::Relaxed);
+        if !self.controller.is_current(number) {
+            // A newer connection from the phone took over while this one was still open: it has
+            // nothing to clean up, and must not take the phone away from the new one.
+            let _ = conn.shutdown(std::net::Shutdown::Both);
+            let _ = audio.join();
+            let line = format!("{phone_name}: an older connection ended (a newer one took over).");
+            crate::store::connection_log(&line);
+            self.ui.log(&line);
+            return Ok(());
+        }
         // After a goodbye for good (or from the PC's own Disconnect) the phone is gone at once; after
         // a restart request or a link that just broke it may be right back.
         let quick = matches!(result, Ok(true)) || result.is_err();
@@ -354,6 +389,7 @@ impl Server {
             *self.controller.held.lock().unwrap() = Some((Instant::now(), last_state));
         }
         *self.controller.sender.lock().unwrap() = None;
+        *self.controller.live_conn.lock().unwrap() = None;
         self.controller.link_changed(false, quick);
         let _ = conn.shutdown(std::net::Shutdown::Both);
         let _ = audio.join();

@@ -6,7 +6,7 @@ use crate::theme::palette;
 /// RGBA pixels of a `size` x `size` icon.
 pub fn rgba(size: u32) -> Vec<u8> {
     // The default accent is the brand purple; a dark tile with the cookie behind the phone.
-    let look = look(&palette(None, true), 0.0, true);
+    let look = look(&palette(None, true), 0.0);
     logo_rgba(size, size >= 64, &look, Pose { morph: 0.0, angle: 0.0, slash: 0.0 })
 }
 

@@ -110,25 +110,79 @@ impl Frame<'_> {
         let prefs = self.snap.prefs.clone();
         let s = self.s;
         let p = self.pal;
-        self.text(s.theme, c.x, c.y + 10.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
+        self.text(s.theme, c.x, c.y + 8.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
         let labels = [s.theme_auto, s.theme_light, s.theme_dark];
-        if let Some(i) = self.segmented_n("theme", Rect::new(c.x, c.y + 28.0, c.w, 44.0), &labels, prefs.theme as usize) {
+        if let Some(i) = self.segmented_n("theme", Rect::new(c.x, c.y + 24.0, c.w, 40.0), &labels, prefs.theme as usize) {
             self.out.actions.push(Action::Theme(i as u8));
         }
-        let row = Rect::new(c.x, c.y + 88.0, c.w, 48.0);
+        self.text(s.accent, c.x, c.y + 76.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
+        self.accent_row(Rect::new(c.x, c.y + 92.0, c.w, 36.0), prefs.accent);
+        let row = Rect::new(c.x, c.y + 136.0, c.w, 48.0);
         if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
             self.out.actions.push(Action::Animations(v));
         }
-        self.text(s.logo_muted, c.x, c.y + 158.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
-        let choices = [s.logo_pink, s.logo_red];
-        if let Some(i) = self.segmented_n("logo-pink", Rect::new(c.x, c.y + 176.0, c.w, 44.0), &choices, if prefs.logo_pink { 0 } else { 1 }) {
-            self.out.actions.push(Action::LogoPink(i == 0));
+        self.text(s.tray_muted, c.x, c.y + 192.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
+        let choices = [s.tray_inverted, s.tray_red];
+        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, c.y + 208.0, c.w, 40.0), &choices, prefs.tray_red as usize) {
+            self.out.actions.push(Action::TrayRed(i == 1));
         }
-        let row = Rect::new(c.x, c.y + 236.0, c.w, 48.0);
+        let row = Rect::new(c.x, c.y + 256.0, c.w, 48.0);
         if let Some(v) = self.switch_row("exp-window", row, s.exp_window, prefs.experimental_window, true) {
             self.out.actions.push(Action::ExperimentalWindow(v));
         }
-        self.note(c, c.y + 236.0 + 48.0 + 12.0, s.exp_window_note);
+        self.note(c, c.y + 256.0 + 48.0 + 8.0, s.exp_window_note);
+    }
+
+    /// The accent color: "Windows" (the default) and a few colors to choose from.
+    fn accent_row(&mut self, r: Rect, chosen: Option<[u8; 3]>) {
+        const COLORS: [[u8; 3]; 8] = [
+            [0x67, 0x50, 0xa4], // the logo's purple
+            [0x1a, 0x73, 0xe8],
+            [0x00, 0x89, 0x7b],
+            [0x2e, 0x7d, 0x32],
+            [0xf5, 0x7c, 0x00],
+            [0xd3, 0x2f, 0x2f],
+            [0xd8, 0x1b, 0x60],
+            [0x60, 0x7d, 0x8b],
+        ];
+        let p = self.pal;
+        let dark = p.dark;
+        // The Windows button.
+        let wid = id("accent-windows");
+        let pill = Rect::new(r.x, r.y, 84.0, r.h);
+        let (hover, clicked) = self.click_area(wid, pill, true);
+        let t = self.anim(wid ^ 2, chosen.is_none() as u8 as f32);
+        self.cv.fill_rrect(pill, r.h / 2.0, lerp(p.secondary_container, p.primary, t));
+        if hover {
+            self.cv.fill_rrect(pill, r.h / 2.0, with_alpha(lerp(p.on_secondary_container, p.on_primary, t), 20));
+        }
+        let label = self.s.accent_windows;
+        self.text(label, pill.cx(), pill.cy(), 13.0, Weight::Semi, lerp(p.on_secondary_container, p.on_primary, t), Align::Center);
+        if clicked && chosen.is_some() {
+            self.out.actions.push(Action::Accent(None));
+        }
+        // The colors, each drawn as it will look in the app.
+        let mut x = pill.right() + 10.0;
+        for (i, seed) in COLORS.iter().enumerate() {
+            let swatch = Rect::new(x, r.y + 2.0, 32.0, 32.0);
+            let cid = id(&format!("accent{i}"));
+            let (hover, clicked) = self.click_area(cid, swatch, true);
+            let on = chosen == Some(*seed);
+            let t = self.anim(cid ^ 2, on as u8 as f32);
+            let pr = crate::theme::palette(Some(*seed), dark);
+            let grow = 1.0 + 0.12 * hover as u8 as f32;
+            let radius = 16.0 * grow;
+            self.cv.fill_circle(swatch.cx(), swatch.cy(), radius, pr.primary);
+            if t > 0.01 {
+                let a = (t * 255.0) as u8;
+                self.cv.stroke_rrect(Rect::new(swatch.cx() - 17.5, swatch.cy() - 17.5, 35.0, 35.0), 17.5, 2.0, with_alpha(p.on_surface, a));
+                self.cv.icon_check(swatch.cx(), swatch.cy(), 16.0, with_alpha(pr.on_primary, a));
+            }
+            if clicked && !on {
+                self.out.actions.push(Action::Accent(Some(*seed)));
+            }
+            x += 36.0;
+        }
     }
 
     fn page_sounds(&mut self, c: Rect) {
@@ -162,7 +216,7 @@ impl Frame<'_> {
         let p = self.pal;
         let s = self.s;
         let logo = Rect::new(c.x, c.y + 4.0, 64.0, 64.0);
-        self.draw_logo(logo, true);
+        self.draw_about_logo(logo);
         self.text(s.app, logo.right() + 18.0, c.y + 26.0, 20.0, Weight::Semi, p.on_surface, Align::Left);
         let version = format!("v{}", self.snap.version);
         self.text(&version, logo.right() + 18.0, c.y + 52.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);

@@ -83,9 +83,12 @@ pub struct Settings {
     /// A window with rounded corners and its own animation, drawn by us (experimental).
     #[serde(default)]
     pub experimental_window: bool,
-    /// The logo is pink (as designed) when muted in a dark theme; otherwise it is the Material red.
-    #[serde(default = "default_true")]
-    pub logo_pink: bool,
+    /// The accent color the person chose (None: the one Windows uses).
+    #[serde(default)]
+    pub accent: Option<[u8; 3]>,
+    /// The tray and taskbar icon turns red when muted (otherwise it takes the opposite theme).
+    #[serde(default)]
+    pub tray_red: bool,
     /// Play a small sound when the microphone is muted or unmuted.
     #[serde(default = "default_true")]
     pub mute_sound: bool,
@@ -134,7 +137,8 @@ impl Default for Settings {
             theme: 0,
             animations: true,
             experimental_window: false,
-            logo_pink: true,
+            accent: None,
+            tray_red: false,
             mute_sound: true,
             mute_vary: true,
             link_sound: true,

@@ -373,3 +373,22 @@ fn a_goodbye_for_good_removes_the_phone_at_once_but_a_plain_close_waits() {
         assert_eq!(rig.server.controller.shown().is_none(), expect_gone_at_once, "goodbye: {say_goodbye}");
     }
 }
+
+#[test]
+fn a_phone_that_reconnects_is_not_removed_when_its_old_connection_ends() {
+    let rig = start(true);
+    let (phone, _) = pair(rig.port, true).unwrap();
+    assert!(wait_until(|| rig.server.store.key_for(&phone.id).is_some()));
+    // The old connection stays open and silent (the phone's side died without telling anyone).
+    let mut old = connect(rig.port, &phone, "opus");
+    assert!(wait_until(|| rig.server.controller.connected()));
+    let new = connect(rig.port, &phone, "opus");
+    // The PC cuts the old one off at once...
+    old.conn.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    assert!(read_json(&mut old.conn, Some(&mut old.open)).is_err(), "the old connection was closed");
+    // ...and the phone stays connected, now and after the old session has been cleaned up.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(rig.server.controller.connected());
+    assert!(rig.server.controller.shown().is_some());
+    drop(new);
+}

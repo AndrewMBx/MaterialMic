@@ -322,7 +322,8 @@ fn the_logo_turns_while_live_and_rests_as_a_sun_when_muted_or_alone() {
     }
     assert!(out.slow_tick, "a live microphone turns the logo");
     let pose = screen.ui.logo_pose();
-    assert!(pose.morph < 0.05 && pose.slash < 0.01, "cookie, no bar: {pose:?}");
+    let bar = |p: materialmic::logo::Pose| { let (a, b) = materialmic::logo::span(p.slash); b - a };
+    assert!(pose.morph < 0.05 && bar(pose) < 0.01, "cookie, no bar: {pose:?}");
     assert!(pose.angle != 0.0, "it has turned");
 
     // Muted: it becomes the sun, the bar is drawn, and it stops asking for slow frames.
@@ -333,7 +334,7 @@ fn the_logo_turns_while_live_and_rests_as_a_sun_when_muted_or_alone() {
     }
     assert!(!out.slow_tick && !out.animating, "it has come to rest");
     let pose = screen.ui.logo_pose();
-    assert!(pose.morph > 0.95 && pose.slash > 0.95, "sun with the bar: {pose:?}");
+    assert!(pose.morph > 0.95 && bar(pose) > 0.95, "sun with the bar: {pose:?}");
     let rest = pose.angle / std::f32::consts::FRAC_PI_4;
     assert!((rest - rest.round()).abs() < 0.01, "it rests at a multiple of 45 degrees: {rest}");
 
@@ -344,7 +345,9 @@ fn the_logo_turns_while_live_and_rests_as_a_sun_when_muted_or_alone() {
         out_of(&mut screen, Input::default());
     }
     let pose = screen.ui.logo_pose();
-    assert!(pose.morph > 0.95 && pose.slash < 0.01, "{pose:?}");
+    assert!(pose.morph > 0.95 && bar(pose) < 0.01, "{pose:?}");
+    // Unmuting went on in the direction muting took: the phase went past 1 instead of back to 0.
+    assert!(pose.slash > 1.9, "{pose:?}");
 }
 
 #[test]

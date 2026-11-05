@@ -141,6 +141,8 @@ pub struct Ui {
     /// Parts of the title bar that are buttons (the rest drags the window).
     nodrag: Vec<Rect>,
     anim: HashMap<u32, f32>,
+    /// For each mute bar: the last mute state seen and how many changes it has counted.
+    phases: HashMap<u32, (bool, f32)>,
     /// How fast each animated value is moving (they are springs).
     anim_speed: HashMap<u32, f32>,
     holds: HashMap<u32, (f32, u64)>,
@@ -149,15 +151,24 @@ pub struct Ui {
     logo: LogoState,
 }
 
-#[derive(Clone, Copy)]
 struct LogoState {
-    angle: f32,
-    /// Radians per second.
-    vel: f32,
-    /// Where the shape is gliding to when it stops.
-    rest: Option<f32>,
+    spin: crate::logo::Spin,
+    /// The logo on the About page always turns, whatever the microphone does.
+    about: crate::logo::Spin,
     pose: crate::logo::Pose,
     look: crate::logo::Look,
+    /// The last picture drew it turning, with nothing else moving.
+    turning: bool,
+    /// The About page drew its own logo in the last picture.
+    about_shown: bool,
+    /// What was behind the title bar logo in the last picture, so that it alone can be redrawn.
+    patch: Option<LogoPatch>,
+}
+
+struct LogoPatch {
+    x: i32,
+    y: i32,
+    under: tiny_skia::Pixmap,
 }
 
 fn id(name: &str) -> u32 {
@@ -217,14 +228,17 @@ impl Ui {
             nodrag: Vec::new(),
             anim: HashMap::new(),
             anim_speed: HashMap::new(),
+            phases: HashMap::new(),
             holds: HashMap::new(),
             last_send: HashMap::new(),
             logo: LogoState {
-                angle: 0.0,
-                vel: 0.0,
-                rest: None,
+                spin: crate::logo::Spin::default(),
+                about: crate::logo::Spin::default(),
                 pose: crate::logo::Pose { morph: 1.0, angle: 0.0, slash: 0.0 },
-                look: crate::logo::look(&pal, 0.0, true),
+                look: crate::logo::look(&pal, 0.0),
+                turning: false,
+                about_shown: false,
+                patch: None,
             },
         }
     }
@@ -232,6 +246,21 @@ impl Ui {
     /// How the logo looks right now (for tests).
     pub fn logo_pose(&self) -> crate::logo::Pose {
         self.logo.pose
+    }
+
+    /// If the logo is the only thing that changed since the last picture: the part of the window it
+    /// is in, as (x, y, side, pixels as blue, green, red, alpha), after `dt` more seconds of turning.
+    /// Drawing the whole window thirty times a second for a 32 pixel logo would be a waste.
+    pub fn logo_patch(&mut self, dt: f32) -> Option<(i32, i32, u32, Vec<u8>)> {
+        let st = &mut self.logo;
+        let patch = st.patch.as_ref()?;
+        if !st.turning || st.about_shown {
+            return None;
+        }
+        st.spin.step(dt, true, false);
+        st.pose.angle = st.spin.angle;
+        let pixels = crate::logo::patch(&patch.under, &st.look, st.pose)?;
+        Some((patch.x, patch.y, patch.under.width(), pixels))
     }
 
     pub fn set_theme(&mut self, pal: Palette) {
@@ -278,6 +307,11 @@ impl Ui {
     }
 
     fn run_frame(&mut self, cv: &mut Canvas, snap: &Snapshot, input: &Input, menu: bool) -> FrameOut {
+        if !cv.is_dry() {
+            // Set again by whatever draws a logo in this picture.
+            self.logo.patch = None;
+            self.logo.about_shown = false;
+        }
         let size = (cv.width() as f32 / cv.scale, cv.height() as f32 / cv.scale);
         let mut f = Frame {
             pal: self.pal,
@@ -421,6 +455,19 @@ impl Frame<'_> {
         self.ui.anim.insert(wid, x);
         self.ui.anim_speed.insert(wid, speed);
         x
+    }
+
+    /// The phase of a mute bar (see `logo::span`): it counts every change, so that unmuting goes
+    /// on in the direction muting took instead of going back.
+    fn slash_phase(&mut self, name: &str, muted: bool, stiffness: f32) -> f32 {
+        let key = id(name);
+        let entry = self.ui.phases.entry(key).or_insert((muted, if muted { 1.0 } else { 0.0 }));
+        if entry.0 != muted {
+            entry.0 = muted;
+            entry.1 += 1.0;
+        }
+        let target = entry.1;
+        self.anim_with(key, target, stiffness)
     }
 
     fn held(&self, wid: u32, real: f32) -> f32 {
@@ -750,42 +797,18 @@ impl Frame<'_> {
         let live = phone.is_some_and(|p| !p.muted);
         let muted = phone.is_some_and(|p| p.muted);
         let morph = self.anim_with(id("logo-morph"), if live { 0.0 } else { 1.0 }, 60.0);
-        let slash = self.anim_with(id("logo-slash"), if muted { 1.0 } else { 0.0 }, 170.0);
+        let slash = self.slash_phase("logo-slash", muted, 170.0);
         let mute = self.anim_with(id("logo-mute"), if muted { 1.0 } else { 0.0 }, 120.0);
-        let dt = self.input.dt.clamp(0.0, 0.1);
-        const SPIN: f32 = 0.9; // radians per second: a turn in about seven seconds
-        const STEP: f32 = std::f32::consts::FRAC_PI_4; // the sun looks the same every 45 degrees
+        let dt = self.input.dt;
         let reduce = self.input.reduce_motion;
+        let slash_target = self.ui.phases.get(&id("logo-slash")).map(|p| p.1).unwrap_or(0.0);
+        let (live_morph, mute_target) = (if live { 0.0 } else { 1.0 }, if muted { 1.0 } else { 0.0 });
+        let settled = (morph - live_morph).abs() < 0.003 && (slash - slash_target).abs() < 0.003 && (mute - mute_target).abs() < 0.003;
         let st = &mut self.ui.logo;
-        let mut slow = false;
-        let mut moving = false;
-        if reduce {
-            *st = LogoState { angle: 0.0, vel: 0.0, rest: None, ..*st };
-        } else if live {
-            st.rest = None;
-            st.vel += (SPIN - st.vel) * (1.0 - (-3.0 * dt).exp());
-            st.angle = (st.angle + st.vel * dt).rem_euclid(std::f32::consts::TAU);
-            slow = true;
-        } else {
-            // Glide on to the next resting place, slowing down like a wheel.
-            let target = *st.rest.get_or_insert_with(|| ((st.angle + 0.25) / STEP).ceil() * STEP);
-            let (k, c) = (40.0f32, 2.0 * 40.0f32.sqrt());
-            if (target - st.angle).abs() < 0.002 && st.vel.abs() < 0.01 {
-                st.angle = target.rem_euclid(std::f32::consts::TAU);
-                st.vel = 0.0;
-                st.rest = Some(st.angle);
-            } else {
-                let steps = (dt * 240.0).ceil().clamp(1.0, 24.0) as u32;
-                let h = dt / steps as f32;
-                for _ in 0..steps {
-                    st.vel += (k * (target - st.angle) - c * st.vel) * h;
-                    st.angle += st.vel * h;
-                }
-                moving = true;
-            }
-        }
-        st.pose = crate::logo::Pose { morph, angle: st.angle, slash };
-        st.look = crate::logo::look(&self.pal, mute, self.snap.prefs.logo_pink);
+        let (slow, moving) = if self.cv.is_dry() { (st.turning, false) } else { st.spin.step(dt, live, reduce) };
+        st.turning = slow && settled;
+        st.pose = crate::logo::Pose { morph, angle: st.spin.angle, slash };
+        st.look = crate::logo::look(&self.pal, mute);
         if slow {
             self.out.slow_tick = true;
         }
@@ -794,10 +817,28 @@ impl Frame<'_> {
         }
     }
 
+    /// The logo of the About page: always the official one, turning, in the colors of the theme.
+    fn draw_about_logo(&mut self, r: Rect) {
+        let (dt, reduce) = (self.input.dt, self.input.reduce_motion);
+        let (slow, _) = if self.cv.is_dry() { (false, false) } else { self.ui.logo.about.step(dt, true, reduce) };
+        self.ui.logo.about_shown = true;
+        if slow {
+            self.out.slow_tick = true;
+        }
+        let pose = crate::logo::Pose { morph: 0.0, angle: self.ui.logo.about.angle, slash: 0.0 };
+        let look = crate::logo::look(&self.pal, 0.0);
+        crate::logo::draw(self.cv, r, true, &look, pose);
+    }
+
     /// Draws the logo (as `logo_tick` left it) in `r`.
-    fn draw_logo(&mut self, r: Rect, big: bool) {
+    fn draw_logo(&mut self, r: Rect) {
         let (look, pose) = (self.ui.logo.look, self.ui.logo.pose);
-        crate::logo::draw(self.cv, r, big, &look, pose);
+        if !self.cv.is_dry() && !self.modal {
+            let s = self.cv.scale;
+            let (x, y, side) = ((r.x * s).round() as i32, (r.y * s).round() as i32, (r.w * s).round() as u32);
+            self.ui.logo.patch = self.cv.copy_region(x, y, side).map(|under| LogoPatch { x, y, under });
+        }
+        crate::logo::draw(self.cv, r, false, &look, pose);
     }
 
     /// The title bar the window draws itself: logo and name, who is connected, paired phones,
@@ -812,7 +853,7 @@ impl Frame<'_> {
         let (left, right) = if edge > 0.0 { (13.0, 13.0) } else { (16.0, 14.0) };
         let logo = Rect::new(left, 10.0 + edge / 2.0, 32.0, 32.0);
         self.logo_tick();
-        self.draw_logo(logo, false);
+        self.draw_logo(logo);
         let tx = left + 44.0;
         self.text(self.s.app, tx, 19.0 + edge / 2.0, 15.0, Weight::Semi, with_alpha(p.on_surface, dim), Align::Left);
         let pc = self.cv.fit(&self.snap.pc_name, 130.0, 11.5, Weight::Regular);
@@ -1010,7 +1051,8 @@ impl Frame<'_> {
         let (bg, fg) = if muted { (p.error_container, p.on_error_container) } else { (p.primary, p.on_primary) };
         let radius = (18.0 + 12.0 * t) * (1.0 - 0.35 * press);
         self.cv.fill_rrect(btn, radius, bg);
-        self.cv.icon_mic(btn.cx(), btn.cy(), 30.0, fg, if muted { Some(bg) } else { None });
+        let slash = self.slash_phase("mute-slash", muted, 170.0);
+        crate::logo::draw_mic(self.cv, btn.cx(), btn.cy(), 32.0, fg, slash);
         if clicked {
             self.hold(mute_id, (!muted) as u8 as f32);
             self.out.actions.push(Action::Mute(!muted));
@@ -1470,7 +1512,8 @@ impl Frame<'_> {
         if hover {
             self.cv.fill_rrect(mute, radius, with_alpha(fg, 22));
         }
-        self.cv.icon_mic(mute.x + 30.0, mute.cy(), 24.0, with_alpha(fg, a), if muted { Some(bg) } else { None });
+        let phase = self.slash_phase("tray-mute-slash", muted, 170.0);
+        crate::logo::draw_mic(self.cv, mute.x + 30.0, mute.cy(), 26.0, with_alpha(fg, a), phase);
         let label = if muted { s.tray_unmute } else { s.tray_mute };
         self.text(label, mute.x + 54.0, mute.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
         let hk = self.snap.prefs.mute_keys();

@@ -3,6 +3,31 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.30] - 2026-11-04
+
+### Receiver (Windows)
+- Fixed: a phone that reconnected (which happens when its network link is cut and comes back)
+  could be shown as "waiting for the phone" while it was connected. The PC kept the old connection
+  open until 25 seconds of silence had passed, and when it finally ended it removed the phone that
+  had already come back. A newer connection from the same phone now takes over at once, and the
+  old one is closed without touching the new one. The packet counters start from zero for each
+  connection.
+- Muting and unmuting draw the bar in the same direction (muting grows it from one end, unmuting
+  takes it away through the other). The logo turns more slowly.
+- The microphone buttons (in the window and in the tray menu) use the design's microphone icon,
+  with the same bar.
+- The logo's muted colors are red in the window (the choice was made); the About page always shows
+  the official logo turning, in the colors of the theme.
+- The tray icon is now the logo and follows the phone: it turns while the microphone is live and
+  becomes the sun, with the bar, when muted or when nobody is connected. The taskbar icon follows
+  the state and the colors too. Both change at once when the theme or the accent color changes,
+  and they use the size Windows asks for (sharper at higher scaling).
+- The tray and taskbar icon when muted can be the opposite theme (default) or red; there is a
+  setting in Appearance to compare them.
+- Appearance: the accent color can be chosen (Windows' own stays the default).
+- Far less CPU while the logo turns: only the small square of the logo is redrawn and handed to
+  Windows, instead of the whole window thirty times a second.
+
 ## [0.0.29] - 2026-11-04
 
 ### Receiver (Windows)

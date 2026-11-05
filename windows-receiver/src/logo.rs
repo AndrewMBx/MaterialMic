@@ -18,6 +18,10 @@ const STEM_D: &str = "M137.345 370.957C145.546 362.756 158.842 362.756 167.043 3
 /// The cradle of the microphone (frame starts at x = 26).
 const CRADLE_D: &str = "M306.698 412.709L300.772 418.635C273.672 445.735 229.735 445.735 202.635 418.635L120.28 336.28C93.1803 309.18 93.1803 265.243 120.28 238.143L126.206 232.217";
 
+/// The same stem and cradle as in the design's microphone icon (its own copy of the drawing).
+const STEM_D_UP: &str = "M263.275 1644.18C263.275 1632.58 272.677 1623.18 284.275 1623.18V1623.18C295.873 1623.18 305.275 1632.58 305.275 1644.18V1692.34C305.275 1703.94 295.873 1713.34 284.275 1713.34V1713.34C272.677 1713.34 263.275 1703.94 263.275 1692.34V1644.18Z";
+const CRADLE_D_UP: &str = "M412.549 1553.95L412.549 1562.33C412.549 1600.65 381.481 1631.72 343.156 1631.72H226.688C188.364 1631.72 157.295 1600.65 157.295 1562.33L157.295 1553.95";
+
 /// Where the cookie and the sun sit in the 512 x 512 square.
 const CENTER: (f32, f32) = (128.0, 384.0);
 /// How far the tile's corners are rounded, as a share of its size.
@@ -254,6 +258,15 @@ pub struct Look {
     pub slash: Color,
 }
 
+/// The part of the muting bar that is drawn, as (from, to) along its length, for a phase that
+/// counts every change: 0 is none of it, 1 all of it, 2 none again, and so on. Muting grows it
+/// from one end and unmuting takes it away through the other end, so every change goes on in the
+/// direction of the one before.
+pub fn span(phase: f32) -> (f32, f32) {
+    let q = phase.rem_euclid(2.0);
+    if q <= 1.0 { (0.0, q) } else { (q - 1.0, 1.0) }
+}
+
 /// What the logo looks like right now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
@@ -261,7 +274,7 @@ pub struct Pose {
     pub morph: f32,
     /// How far the shape has turned (radians).
     pub angle: f32,
-    /// How much of the muting bar is drawn, 0 to 1.
+    /// Which part of the muting bar is drawn (see `span`).
     pub slash: f32,
 }
 
@@ -282,24 +295,87 @@ impl Look {
     }
 }
 
+/// How far the shape has turned: it spins up while the microphone is live, and when that stops it
+/// glides to the next resting place, slowing down like a wheel.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Spin {
+    pub angle: f32,
+    /// Radians per second.
+    vel: f32,
+    /// Where it is gliding to once it stops.
+    rest: Option<f32>,
+}
+
+impl Spin {
+    /// Radians per second at full speed: a turn in about ten seconds.
+    pub const SPEED: f32 = 0.6;
+    /// The sun looks the same every 45 degrees, so it can rest at any of these.
+    const STEP: f32 = std::f32::consts::FRAC_PI_4;
+
+    /// Moves by `dt` seconds. Returns (it needs more frames at a slow pace, it needs full frames).
+    pub fn step(&mut self, dt: f32, live: bool, reduce_motion: bool) -> (bool, bool) {
+        let dt = dt.clamp(0.0, 0.1);
+        if reduce_motion {
+            *self = Spin::default();
+            return (false, false);
+        }
+        if live {
+            self.rest = None;
+            self.vel += (Self::SPEED - self.vel) * (1.0 - (-3.0 * dt).exp());
+            self.angle = (self.angle + self.vel * dt).rem_euclid(std::f32::consts::TAU);
+            return (true, false);
+        }
+        let target = *self.rest.get_or_insert_with(|| ((self.angle + 0.25) / Self::STEP).ceil() * Self::STEP);
+        let (k, c) = (40.0f32, 2.0 * 40.0f32.sqrt());
+        if (target - self.angle).abs() < 0.002 && self.vel.abs() < 0.01 {
+            self.angle = target.rem_euclid(std::f32::consts::TAU);
+            self.vel = 0.0;
+            self.rest = Some(self.angle);
+            return (false, false);
+        }
+        let steps = (dt * 240.0).ceil().clamp(1.0, 24.0) as u32;
+        let h = dt / steps as f32;
+        for _ in 0..steps {
+            self.vel += (k * (target - self.angle) - c * self.vel) * h;
+            self.angle += self.vel * h;
+        }
+        (false, true)
+    }
+}
+
 /// The logo in the colors of the theme (`muted`: 0 normal, 1 muted, in between while it changes).
-/// `pink`: muted in a dark theme is pink, as designed; otherwise it is the Material red.
-pub fn look(p: &Palette, muted: f32, pink: bool) -> Look {
-    let [t30, t40, t80, t90] = p.logo;
-    let hex = |h: u32| [(h >> 16) as u8, (h >> 8) as u8, h as u8, 255];
-    let (normal, off) = if p.dark {
-        let light_red = if pink { (0xFFD8E4, 0xEFB8C8) } else { (0xF9DEDC, 0xF2B8B5) };
-        (
-            Look { bg: t30, blob: t40, glyph: t90, detail: t30, slash: t90 },
-            Look { bg: hex(light_red.0), blob: hex(light_red.1), glyph: hex(0x8C1D18), detail: hex(light_red.0), slash: hex(0x8C1D18) },
-        )
+pub fn look(p: &Palette, muted: f32) -> Look {
+    plain(p).mix(red(p.dark), muted.clamp(0.0, 1.0))
+}
+
+/// The same, for icons that are always on screen: muted is either red or, as the opposite theme
+/// (`other` is the palette of the other theme), the logo as it would look in the other mode.
+pub fn look_for_icon(p: &Palette, other: &Palette, muted: f32, red_when_muted: bool) -> Look {
+    if red_when_muted {
+        look(p, muted)
     } else {
-        (
-            Look { bg: t90, blob: t80, glyph: t30, detail: t90, slash: t30 },
-            Look { bg: hex(0xB3261E), blob: hex(0x852221), glyph: hex(0xFFD8E4), detail: hex(0xB3261E), slash: hex(0xFFD8E4) },
-        )
-    };
-    normal.mix(off, muted.clamp(0.0, 1.0))
+        plain(p).mix(plain(other), muted.clamp(0.0, 1.0))
+    }
+}
+
+/// The logo in the colors of the theme.
+fn plain(p: &Palette) -> Look {
+    let [t30, t40, t80, t90] = p.logo;
+    if p.dark {
+        Look { bg: t30, blob: t40, glyph: t90, detail: t30, slash: t90 }
+    } else {
+        Look { bg: t90, blob: t80, glyph: t30, detail: t90, slash: t30 }
+    }
+}
+
+/// The logo when muted: a light red tile on a dark theme, a red one on a light theme.
+fn red(dark: bool) -> Look {
+    let hex = |h: u32| [(h >> 16) as u8, (h >> 8) as u8, h as u8, 255];
+    if dark {
+        Look { bg: hex(0xF9DEDC), blob: hex(0xF2B8B5), glyph: hex(0x8C1D18), detail: hex(0xF9DEDC), slash: hex(0x8C1D18) }
+    } else {
+        Look { bg: hex(0xB3261E), blob: hex(0x852221), glyph: hex(0xFFD8E4), detail: hex(0xB3261E), slash: hex(0xFFD8E4) }
+    }
 }
 
 /// The logo as a square of `px` x `px` pixels (the corners are transparent). `big` is the version
@@ -337,27 +413,91 @@ pub fn render(px: u32, big: bool, look: &Look, pose: Pose) -> Option<Pixmap> {
     for p in [bar, cam].into_iter().flatten() {
         glyph.fill_path(&p, &solid(look.detail), FillRule::Winding, t, None);
     }
-    let slash = pose.slash.clamp(0.0, 1.0);
-    let line = |to: f32| {
+    let (from, to) = span(pose.slash);
+    let slash = to - from;
+    let line = || {
         let mut pb = PathBuilder::new();
-        pb.move_to(61.44, 245.76);
+        pb.move_to(61.44 + (455.68 - 61.44) * from, 245.76);
         pb.line_to(61.44 + (455.68 - 61.44) * to, 245.76);
         pb.finish()
     };
     if slash > 0.01 {
-        if let Some(l) = line(slash) {
+        if let Some(l) = line() {
             let gap = Stroke { width: 48.64, line_cap: LineCap::Round, ..Stroke::default() };
             glyph.stroke_path(&l, &paint([0, 0, 0, 255], BlendMode::Clear), &gap, t, None);
         }
     }
     pm.draw_pixmap(0, 0, glyph.as_ref(), &PixmapPaint::default(), Transform::identity(), Some(&mask));
     if slash > 0.01 {
-        if let Some(l) = line(slash) {
+        if let Some(l) = line() {
             let bar = Stroke { width: 25.6, line_cap: LineCap::Round, ..Stroke::default() };
             pm.stroke_path(&l, &solid(look.slash), &bar, t, Some(&mask));
         }
     }
     Some(pm)
+}
+
+// ----- the microphone icon (the phone on its cradle, without the tile) -------------------------
+
+/// Where the icon's drawing starts in the design file.
+const MIC_ORIGIN: (f32, f32) = (26.0, 1203.39);
+
+struct MicPaths {
+    stem: Path,
+    cradle: Path,
+}
+
+fn mic_paths() -> Option<&'static MicPaths> {
+    static PATHS: OnceLock<Option<MicPaths>> = OnceLock::new();
+    PATHS
+        .get_or_init(|| {
+            let (dx, dy) = (-MIC_ORIGIN.0, -MIC_ORIGIN.1);
+            Some(MicPaths { stem: to_path(&parse(STEM_D_UP, dx, dy))?, cradle: to_path(&parse(CRADLE_D_UP, dx, dy))? })
+        })
+        .as_ref()
+}
+
+/// The microphone icon centered at (cx, cy), `size` logical pixels tall, in `color`. `slash` is
+/// which part of the muting bar is drawn (see `span`). Small sizes use the bigger speaker and camera.
+/// The speaker and camera are cut out, so the icon works on any background.
+pub fn draw_mic(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f32) {
+    let Some(paths) = mic_paths() else { return };
+    let side = (size * 1.25 * cv.scale).ceil().max(2.0) as u32;
+    let Some(mut layer) = Pixmap::new(side, side) else { return };
+    // The drawing is 439 units tall (the phone's top to the bottom of the stem), centered here.
+    const MID: (f32, f32) = (258.9, 290.5);
+    let k = size * 0.92 * cv.scale / 439.0;
+    let t = Transform::from_translate(side as f32 / 2.0 - k * MID.0, side as f32 / 2.0 - k * MID.1).pre_scale(k, k);
+    let solid = paint(color, BlendMode::SourceOver);
+    let cut = paint([0, 0, 0, 255], BlendMode::Clear);
+    layer.fill_path(&paths.stem, &solid, FillRule::Winding, t, None);
+    let stroke = Stroke { width: 32.0, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+    layer.stroke_path(&paths.cradle, &solid, &stroke, t, None);
+    if let Some(phone) = rrect(164.688, 71.0, 188.468, 323.936, 36.0) {
+        layer.fill_path(&phone, &solid, FillRule::Winding, t, None);
+    }
+    let small = size < 40.0;
+    let (bar, cam) = if small {
+        (rrect(219.525, 360.29, 78.795, 16.371, 8.18551), rrect(229.363, 86.19, 59.1187, 22.4417, 11.2209))
+    } else {
+        (rrect(228.76, 374.76, 60.0151, 12.4692, 6.23458), rrect(241.76, 81.81, 34.2512, 13.0019, 6.50096))
+    };
+    for p in [bar, cam].into_iter().flatten() {
+        layer.fill_path(&p, &cut, FillRule::Winding, t, None);
+    }
+    let (from, to) = span(slash);
+    if to - from > 0.01 {
+        let mut pb = PathBuilder::new();
+        pb.move_to(93.93 + (423.93 - 93.93) * from, 455.47 + (125.47 - 455.47) * from);
+        pb.line_to(93.93 + (423.93 - 93.93) * to, 455.47 + (125.47 - 455.47) * to);
+        if let Some(l) = pb.finish() {
+            let gap = Stroke { width: 48.64, line_cap: LineCap::Round, ..Stroke::default() };
+            layer.stroke_path(&l, &cut, &gap, t, None);
+            let bar = Stroke { width: 25.6, line_cap: LineCap::Round, ..Stroke::default() };
+            layer.stroke_path(&l, &solid, &bar, t, None);
+        }
+    }
+    cv.composite(&layer, (cx * cv.scale - side as f32 / 2.0).round() as i32, (cy * cv.scale - side as f32 / 2.0).round() as i32);
 }
 
 /// Draws the logo inside `r` (logical pixels) of the canvas.
@@ -366,6 +506,19 @@ pub fn draw(cv: &mut Canvas, r: Rect, big: bool, look: &Look, pose: Pose) {
     if let Some(layer) = render(px, big, look, pose) {
         cv.composite(&layer, (r.x * cv.scale).round() as i32, (r.y * cv.scale).round() as i32);
     }
+}
+
+/// The small logo drawn over a copy of what was behind it: the pixels (blue, green, red, alpha)
+/// that replace that square of the window when only the logo changed.
+pub fn patch(under: &Pixmap, look: &Look, pose: Pose) -> Option<Vec<u8>> {
+    let layer = render(under.width(), false, look, pose)?;
+    let mut bg = under.clone();
+    bg.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    let mut out = bg.data().to_vec();
+    for px in out.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    Some(out)
 }
 
 /// The logo as straight (not premultiplied) RGBA pixels, for icons.
@@ -403,7 +556,7 @@ mod tests {
     #[test]
     fn the_logo_is_drawn_with_transparent_corners_and_a_solid_middle() {
         let pal = crate::theme::palette(None, true);
-        let l = look(&pal, 0.0, true);
+        let l = look(&pal, 0.0);
         let px = rgba(64, false, &l, Pose { morph: 0.0, angle: 0.0, slash: 0.0 });
         assert_eq!(px[3], 0, "corner");
         assert_eq!(px[((32 * 64 + 32) * 4 + 3) as usize], 255, "middle");
@@ -412,7 +565,7 @@ mod tests {
     #[test]
     fn the_muting_bar_changes_the_picture() {
         let pal = crate::theme::palette(None, false);
-        let l = look(&pal, 1.0, true);
+        let l = look(&pal, 1.0);
         let a = rgba(96, true, &l, Pose { morph: 1.0, angle: 0.0, slash: 0.0 });
         let b = rgba(96, true, &l, Pose { morph: 1.0, angle: 0.0, slash: 1.0 });
         assert_ne!(a, b);
