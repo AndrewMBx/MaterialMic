@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.36] - 2026-11-05
+
+### Receiver (Windows)
+- Much lighter on the processor: the level meter no longer makes the whole window redraw at the
+  screen's refresh rate (about 30 a second now, about 10 when another program has the focus), a
+  minimized window stops its frame clock, and the tray menu no longer redraws itself every time the
+  audio level changes.
+- The phone now turns into the plain rectangle of the list of phones gradually while it flies (the
+  speaker and camera fade, the corners and width change) instead of jumping at the end.
+- A phone that connects already muted shows it after it lands: the button changes color smoothly and
+  the bar comes in with the shake. Muting and unmuting also change the button's color smoothly.
+- Landing in the stand has a ring that spreads from the button and the button swells a little.
+- Pointing at "Connect" makes the phone in the list crouch as if to jump (more when pressed); a ring
+  goes around the phone's picture while it is being called.
+- The tray menu has a "Connect" button (for the paired phone that is near) while no phone is connected.
+- Buttons and menu rows fade their highlight in and out, and squeeze a little when pressed.
+- Preferences: darker side panel with an icon for each page, fades and rises when it opens and
+  closes, never covers the title bar buttons, and is about twice as fast to draw (the shadow only
+  paints where it shows), which also removes the lag of the title bar buttons while it is open.
+
 ## [0.0.35] - 2026-11-05
 
 ### Receiver (Windows)

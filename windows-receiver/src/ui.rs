@@ -86,6 +86,8 @@ pub struct FrameOut {
     pub hot: u32,
     /// Something is still moving, so another frame is needed soon.
     pub animating: bool,
+    /// Only something light moves (the level meter): about 30 frames a second are enough.
+    pub light: bool,
     /// Something turns slowly (the logo): about 30 frames a second are enough.
     pub slow_tick: bool,
     /// A control is being dragged or a list is open: every mouse move needs a repaint.
@@ -378,6 +380,10 @@ struct Frame<'a> {
     size: (f32, f32),
 }
 
+fn smooth(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
 impl Frame<'_> {
     // ----- small helpers ---------------------------------------------------------------
 
@@ -555,25 +561,27 @@ impl Frame<'_> {
         let wid = id(name);
         let (hover, clicked) = self.click_area(wid, r, true);
         let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        let glow = self.anim(wid ^ 2, hover as u8 as f32);
         let (bg, fg) = if filled {
             (self.pal.primary, self.pal.on_primary)
         } else {
             (self.pal.secondary_container, self.pal.on_secondary_container)
         };
+        // Pressing squeezes the button a little and makes its corners squarer.
+        let r = Rect::new(r.x + 1.5 * press, r.y + 1.0 * press, r.w - 3.0 * press, r.h - 2.0 * press);
         let radius = r.h / 2.0 - (r.h / 2.0 - 12.0) * press;
         self.cv.fill_rrect(r, radius, bg);
-        if hover {
-            self.cv.fill_rrect(r, radius, with_alpha(fg, 22));
-        }
+        self.cv.fill_rrect(r, radius, with_alpha(fg, (22.0 * glow) as u8));
         self.text(label, r.cx(), r.cy(), 13.5, Weight::Semi, fg, Align::Center);
         clicked
     }
 
     fn text_button(&mut self, name: &str, r: Rect, label: &str) -> bool {
-        let (hover, clicked) = self.click_area(id(name), r, true);
-        if hover {
-            self.cv.fill_rrect(r, r.h / 2.0, with_alpha(self.pal.primary, 30));
-        }
+        let wid = id(name);
+        let (hover, clicked) = self.click_area(wid, r, true);
+        let glow = self.anim(wid ^ 2, hover as u8 as f32);
+        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        self.cv.fill_rrect(r, r.h / 2.0, with_alpha(self.pal.primary, (30.0 * glow + 20.0 * press) as u8));
         let c = self.pal.primary;
         self.text(label, r.cx(), r.cy(), 13.5, Weight::Semi, c, Align::Center);
         clicked
@@ -584,13 +592,13 @@ impl Frame<'_> {
         let wid = id(name);
         let (hover, clicked) = self.click_area(wid, r, true);
         let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        let glow = self.anim(wid ^ 2, hover as u8 as f32);
         let p = self.pal;
         let radius = r.h / 2.0 - (r.h / 2.0 - 12.0) * press;
         self.cv.fill_rrect(r, radius, p.secondary_container);
-        if hover {
-            self.cv.fill_rrect(r, radius, with_alpha(p.on_secondary_container, 22));
-        }
-        icon(self.cv, r.cx(), r.cy(), r.h * 0.56, p.on_secondary_container);
+        self.cv.fill_rrect(r, radius, with_alpha(p.on_secondary_container, (22.0 * glow) as u8));
+        // The icon sinks a little when pressed and grows a little when the mouse is near.
+        icon(self.cv, r.cx(), r.cy(), r.h * 0.56 * (1.0 + 0.08 * glow - 0.14 * press), p.on_secondary_container);
         clicked
     }
 
@@ -750,7 +758,7 @@ impl Frame<'_> {
         let rate = if target > v { 60.0 } else { 9.0 };
         let next = if (target - v).abs() < 0.2 { target } else { v + (target - v) * (self.input.dt * rate).clamp(0.0, 1.0) };
         if next != target {
-            self.out.animating = true;
+            self.out.light = true;
         }
         self.ui.anim.insert(wid, next);
         next
@@ -1101,9 +1109,20 @@ impl Frame<'_> {
         let e = coil;
         let lift = -4.0 * join * (1.0 - join) * 16.0;
         let at = (from.0 + (end.0 - from.0) * e, from.1 + (end.1 - from.1) * e + lift);
-        // Its size goes from that of the little phone in the list to that in the icon.
+        // Its size goes from that of the little phone in the list to that in the icon, and its
+        // shape from the plain rectangle of the list to the phone with speaker and camera.
         let size = 29.2 + (MIC_ICON - 29.2) * e;
-        crate::logo::draw_phone_at(self.cv, at.0, at.1, size, lerp(from_color, fg, e));
+        let flat = 1.0 - smooth(((e - 0.05) / 0.5).clamp(0.0, 1.0));
+        crate::logo::draw_phone_at(self.cv, at.0, at.1, size, lerp(from_color, fg, e), flat);
+        // Landing: a ring spreads from the button.
+        if self.snap.phone.is_some() {
+            let t = ((join - 0.55) / 0.45).clamp(0.0, 1.0);
+            if t > 0.0 && t < 1.0 {
+                let rr = 32.0 + 22.0 * smooth(t);
+                let ring = Rect::new(btn.cx() - rr, btn.cy() - rr, 2.0 * rr, 2.0 * rr);
+                self.cv.stroke_rrect(ring, rr * 0.6, 2.5 * (1.0 - t) + 0.5, with_alpha(self.pal.primary, ((1.0 - t) * 150.0) as u8));
+            }
+        }
     }
 
     fn paired_card(&mut self, r: Rect) {
@@ -1117,15 +1136,30 @@ impl Frame<'_> {
             let failed = self.snap.failed.as_deref() == Some(pid.as_str());
             let nearby = self.snap.nearby.contains(pid);
             self.cv.fill_rrect(row, 20.0, p.card_high);
+            let button = Rect::new(row.right() - 8.0 - 92.0, row.cy() - 18.0, 92.0, 36.0);
+            let btn_id = id(&format!("connect{i}"));
+            // Anticipation: the phone crouches a little when the mouse is on "Connect", and more
+            // while it is pressed, as if to jump to its stand.
+            let (over, down) = (nearby && !trying && self.hover(button), self.pressed(btn_id));
+            let crouch = self.spring_with(btn_id ^ 0x77, if over && down { 1.0 } else if over { 0.45 } else { 0.0 }, 420.0, 0.45);
             let avatar = Rect::new(row.x + 8.0, row.y + 8.0, 40.0, 40.0);
             self.cv.fill_rrect(avatar, 20.0, if nearby { p.primary } else { p.secondary_container });
             let glyph = if nearby { p.on_primary } else { p.on_secondary_container };
+            let glyph_at = (avatar.cx(), avatar.cy() + 3.2 * crouch);
             if i == 0 {
-                self.ui.avatar = Some((avatar, glyph));
+                self.ui.avatar = Some((Rect::new(avatar.x, avatar.y + 3.2 * crouch, avatar.w, avatar.h), glyph));
             }
             // The first phone's picture is empty while that phone is away at its stand.
             if !(i == 0 && self.ui.joining) {
-                self.cv.icon_phone_small(avatar.cx(), avatar.cy(), 26.0, glyph);
+                let s = 26.0;
+                let (w, h) = (0.4 * s * (1.0 + 0.10 * crouch), 0.76 * s * (1.0 - 0.14 * crouch));
+                self.cv.fill_rrect(Rect::new(glyph_at.0 - w / 2.0, glyph_at.1 - h / 2.0, w, h), 0.08 * s, glyph);
+            }
+            if trying {
+                // Calling: a ring goes around the picture.
+                let turn = (self.input.now_ms % 1100) as f32 / 1100.0;
+                self.cv.icon_spinner(avatar.cx(), avatar.cy(), 22.5, turn, 2.5, p.primary);
+                self.out.animating = true;
             }
             let shown = self.cv.fit(name, row.w - 8.0 - 40.0 - 12.0 - 100.0 - 12.0, 14.0, Weight::Semi);
             self.text(&shown, row.x + 60.0, row.cy() - 9.0, 14.0, Weight::Semi, p.on_surface, Align::Left);
@@ -1139,7 +1173,6 @@ impl Frame<'_> {
                 (self.s.paired, p.on_surface_variant)
             };
             self.text(sub, row.x + 60.0, row.cy() + 10.0, 12.0, Weight::Regular, color, Align::Left);
-            let button = Rect::new(row.right() - 8.0 - 92.0, row.cy() - 18.0, 92.0, 36.0);
             if self.button(&format!("connect{i}"), button, self.s.connect_button, nearby && !trying) && !trying {
                 self.out.actions.push(Action::Connect(pid.clone()));
             }
@@ -1168,15 +1201,21 @@ impl Frame<'_> {
         // Mute button and what it says. It morphs from a rounded square to a rounder shape.
         let mute_id = id("mute");
         let muted = self.held(mute_id, phone.muted as u8 as f32) > 0.5;
+        // A phone that was already muted when it connected shows it after it has landed: the
+        // color changes and the bar comes in then, instead of being there from the first frame.
+        let shown_muted = muted && (!self.ui.joining || self.snap.phone.is_none());
         let btn = Rect::new(x, r.y + PAD + 4.0, 60.0, 60.0);
         let (hover, clicked) = self.click_area(mute_id, btn, true);
-        let t = self.anim(id("mute-shape"), (muted || hover) as u8 as f32);
+        let t = self.anim(id("mute-shape"), (shown_muted || hover) as u8 as f32);
         let press = self.anim(id("mute-press"), (hover && self.pressed(mute_id)) as u8 as f32);
-        let (bg, fg) = if muted { (p.error_container, p.on_error_container) } else { (p.primary, p.on_primary) };
+        let tm = self.anim_with(id("mute-color"), shown_muted as u8 as f32, 220.0);
+        let (bg, fg) = (lerp(p.primary, p.error_container, tm), lerp(p.on_primary, p.on_error_container, tm));
         let radius = (18.0 + 12.0 * t) * (1.0 - 0.35 * press);
-        self.cv.fill_rrect(btn, radius, bg);
+        // Landing: the button swells a little while the phone settles into the stand.
+        let swell = if self.ui.joining && self.snap.phone.is_some() { (self.ui.coil - 1.0).max(0.0) * 18.0 } else { 0.0 };
+        self.cv.fill_rrect(Rect::new(btn.x - swell, btn.y - swell, btn.w + 2.0 * swell, btn.h + 2.0 * swell), radius + swell, bg);
         self.ui.mic_btn = Some((btn, bg, fg, radius));
-        let (slash, tilt) = self.slash_and_tilt("mute-slash", muted, 170.0);
+        let (slash, tilt) = self.slash_and_tilt("mute-slash", shown_muted, 170.0);
         let join = self.ui.join;
         // Pressing squeezes the icon, and it springs back a little past its size on release. The
         // disconnect button, on the other side, loosens the phone from its stand.
@@ -1185,7 +1224,7 @@ impl Frame<'_> {
         let (bye_over, bye_down) = (self.hover(bye_rect), self.pressed(id("disconnect")));
         let loosen = self.spring_with(id("loosen"), if bye_over && bye_down { 1.0 } else if bye_over { 0.45 } else { 0.0 }, 380.0, 0.4);
         if !self.ui.joining {
-            let pose = crate::logo::MicPose { tilt, scale: squeeze, loosen };
+            let pose = crate::logo::MicPose { tilt, scale: squeeze, loosen, flat: 0.0 };
             crate::logo::draw_mic_posed(self.cv, btn.cx(), btn.cy(), MIC_ICON, fg, slash, pose);
         } else {
             // The stand is there; the phone is still on its way (see `join_overlay`).
@@ -1195,8 +1234,8 @@ impl Frame<'_> {
             self.hold(mute_id, (!muted) as u8 as f32);
             self.out.actions.push(Action::Mute(!muted));
         }
-        let title = if muted { self.s.mic_muted } else { self.s.mic_on };
-        let hint = if muted { self.s.tap_unmute } else { self.s.tap_mute };
+        let title = if shown_muted { self.s.mic_muted } else { self.s.mic_on };
+        let hint = if shown_muted { self.s.tap_unmute } else { self.s.tap_mute };
         self.text(title, x + 76.0, btn.y + 21.0, 16.0, Weight::Semi, p.on_surface, Align::Left);
         self.text(hint, x + 76.0, btn.y + 42.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
 
@@ -1524,7 +1563,8 @@ impl Frame<'_> {
         for k in 1..=7 {
             let k = k as f32;
             let grow = Rect::new(r.x - k, r.y - k + 2.0, r.w + 2.0 * k, r.h + 2.0 * k);
-            self.cv.fill_rrect(grow, radius + k, [0, 0, 0, if self.pal.dark { 5 } else { 3 }]);
+            // Only the ring around the card: what is under the card is covered anyway.
+            self.cv.fill_ring(grow, radius + k, r, radius, [0, 0, 0, if self.pal.dark { 5 } else { 3 }]);
         }
     }
 
@@ -1532,7 +1572,8 @@ impl Frame<'_> {
         let p = self.pal;
         let (sw, sh) = self.size;
         self.cv.fill_rrect(Rect::new(0.0, 0.0, sw, sh), 0.0, p.scrim);
-        let r = Rect::new((sw - w) / 2.0, ((sh - h) / 2.0).max(8.0), w, h);
+        // Never over the title bar (its buttons stay in view and work).
+        let r = Rect::new((sw - w) / 2.0, ((sh - h) / 2.0).max(TITLE_H + 6.0), w, h);
         self.shadow(r, 28.0);
         self.cv.fill_rrect(r, 28.0, p.card_high);
         r
@@ -1599,6 +1640,46 @@ impl Frame<'_> {
 
     // ----- the tray menu -----------------------------------------------------------------
 
+    /// The tray menu's big button while no phone is connected: connects the first paired phone
+    /// that is near (or shows that it is calling).
+    fn tray_connect_button(&mut self, r: Rect) {
+        let p = self.pal;
+        let near = self.snap.phones.iter().find(|(pid, _)| self.snap.nearby.contains(pid)).cloned();
+        let trying = self.snap.trying.is_some();
+        let wid = id("tray-connect");
+        let can = near.is_some() && !trying;
+        let (hover, clicked) = self.click_area(wid, r, can);
+        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        let glow = self.anim(wid ^ 4, hover as u8 as f32);
+        let a = self.dim(can || trying);
+        let radius = 22.0 - 8.0 * press;
+        let (bg, fg) = (p.primary, p.on_primary);
+        self.cv.fill_rrect(r, radius, with_alpha(bg, a));
+        self.cv.fill_rrect(r, radius, with_alpha(fg, (22.0 * glow) as u8));
+        // The phone crouches when the mouse is on the button, as on the main window.
+        let crouch = self.spring_with(wid ^ 0x77, if hover && self.pressed(wid) { 1.0 } else if hover { 0.45 } else { 0.0 }, 420.0, 0.45);
+        let (cx, cy) = (r.x + 30.0, r.cy() + 2.5 * crouch);
+        let (pw, ph) = (0.40 * 26.0 * (1.0 + 0.1 * crouch), 0.76 * 26.0 * (1.0 - 0.14 * crouch));
+        self.cv.fill_rrect(Rect::new(cx - pw / 2.0, cy - ph / 2.0, pw, ph), 2.1, with_alpha(fg, a));
+        if trying {
+            let turn = (self.input.now_ms % 1100) as f32 / 1100.0;
+            self.cv.icon_spinner(r.x + 30.0, r.cy(), 17.0, turn, 2.2, with_alpha(fg, a));
+            self.out.animating = true;
+        }
+        let label = match (&near, trying) {
+            (_, true) => self.s.calling.to_string(),
+            (Some((_, name)), _) => format!("{} {}", self.s.tray_connect, name),
+            _ => self.s.tray_connect.to_string(),
+        };
+        let shown = self.cv.fit(&label, r.w - 54.0 - 16.0, 14.5, Weight::Semi);
+        self.text(&shown, r.x + 54.0, r.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
+        if clicked {
+            if let Some((pid, _)) = near {
+                self.out.actions.push(Action::Connect(pid));
+            }
+        }
+    }
+
     fn menu_run(&mut self) {
         let p = self.pal;
         let s = self.s;
@@ -1637,8 +1718,13 @@ impl Frame<'_> {
         self.text(&sub, x + 60.0, y + 43.0, 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
         y += 64.0 + 4.0;
 
-        // Mute: the big button, with its shortcut.
+        // Mute: the big button, with its shortcut. With no phone connected it connects the one
+        // that is near instead (it would only be there, switched off).
         let mute = Rect::new(x, y, w, 52.0);
+        if !connected {
+            self.tray_connect_button(mute);
+            y += 52.0 + 8.0;
+        } else {
         let wid = id("tray-mute");
         let (hover, clicked) = self.click_area(wid, mute, connected);
         let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
@@ -1646,12 +1732,13 @@ impl Frame<'_> {
         let a = self.dim(connected);
         let (bg, fg) = (lerp(p.primary, p.error_container, t), lerp(p.on_primary, p.on_error_container, t));
         let radius = 22.0 - 8.0 * press;
+        let squeeze = self.spring_with(wid ^ 3, 1.0 - 0.12 * press, 520.0, 0.4);
         self.cv.fill_rrect(mute, radius, with_alpha(bg, a));
-        if hover {
-            self.cv.fill_rrect(mute, radius, with_alpha(fg, 22));
-        }
+        let glow = self.anim(wid ^ 4, hover as u8 as f32);
+        self.cv.fill_rrect(mute, radius, with_alpha(fg, (22.0 * glow) as u8));
         let (phase, tilt) = self.slash_and_tilt("tray-mute-slash", muted, 170.0);
-        crate::logo::draw_mic_tilted(self.cv, mute.x + 30.0, mute.cy(), TRAY_MIC_ICON, with_alpha(fg, a), phase, tilt);
+        let pose = crate::logo::MicPose { tilt, scale: squeeze, ..Default::default() };
+        crate::logo::draw_mic_posed(self.cv, mute.x + 30.0, mute.cy(), TRAY_MIC_ICON, with_alpha(fg, a), phase, pose);
         let label = if muted { s.tray_unmute } else { s.tray_mute };
         self.text(label, mute.x + 54.0, mute.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
         let hk = self.snap.prefs.mute_keys();
@@ -1664,6 +1751,7 @@ impl Frame<'_> {
             self.out.actions.push(Action::Mute(!muted));
         }
         y += 52.0 + 8.0;
+        }
 
         // Quick switches.
         let monitor_on = self.snap.monitor.enabled;
@@ -1675,9 +1763,8 @@ impl Frame<'_> {
         for (name, label, on, enabled, kind) in rows {
             let row = Rect::new(x, y, w, 44.0);
             let a = self.dim(enabled);
-            if enabled && self.hover(row) {
-                self.overlay(row, 16.0, 14);
-            }
+            let glow = self.anim(id(name) ^ 4, (enabled && self.hover(row)) as u8 as f32);
+            self.overlay(row, 16.0, (14.0 * glow) as u8);
             let icon_color = with_alpha(p.on_surface_variant, a);
             if kind == 0 {
                 self.cv.icon_speaker(row.x + 24.0, row.cy(), 22.0, icon_color);
@@ -1703,9 +1790,9 @@ impl Frame<'_> {
         for (k, (name, label, cmd)) in items.into_iter().enumerate() {
             let row = Rect::new(x, y, w, 44.0);
             let (hover, clicked) = self.click_area(id(name), row, true);
-            if hover {
-                self.overlay(row, 16.0, 14);
-            }
+            let glow = self.anim(id(name) ^ 4, hover as u8 as f32);
+            let press = self.anim(id(name) ^ 5, (hover && self.pressed(id(name))) as u8 as f32);
+            self.overlay(row, 16.0 - 6.0 * press, (14.0 * glow + 10.0 * press) as u8);
             let c = p.on_surface_variant;
             match k {
                 0 => self.cv.icon_window_max(row.x + 24.0, row.cy(), 20.0, c, false),

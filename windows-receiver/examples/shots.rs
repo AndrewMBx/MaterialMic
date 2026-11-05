@@ -56,8 +56,17 @@ fn shot(dir: &str, name: &str, snap: &Snapshot, accent: [u8; 3], dark: bool, sca
     let mut ui = Ui::new(palette(Some(accent), dark), strings);
     setup(&mut ui, &mut cv, snap);
     let t = std::time::Instant::now();
-    let input = Input { mouse: (-10.0, -10.0), rounded: name.contains("round"), ..Input::default() };
+    // Let everything that animates (a dialog opening) come to rest first.
+    let mut input = Input { mouse: (-10.0, -10.0), rounded: name.contains("round"), dt: 1.0 / 60.0, ..Input::default() };
+    if !name.contains("popup") {
+        for k in 0..90 {
+            input.now_ms = 20_000 + k * 16;
+            ui.frame(&mut cv, snap, &input);
+        }
+    }
+    let one = std::time::Instant::now();
     ui.frame(&mut cv, snap, &input);
+    println!("{name}: last frame {:?}", one.elapsed());
     if name.contains("round") {
         let (w, h) = (cv.width() as usize, cv.height() as usize);
         materialmic::gfx::round_corners(cv.pixels_mut(), w, h, (22.0 * scale) as usize);

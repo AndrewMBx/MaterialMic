@@ -208,7 +208,7 @@ struct Win {
     /// Menu only: set when it started to close (it fades out before it goes away).
     closing: Option<Instant>,
     /// The frame clock, while something is animating (see `drive`).
-    clock: Option<Arc<std::sync::atomic::AtomicBool>>,
+    clock: Option<(Arc<std::sync::atomic::AtomicBool>, Arc<std::sync::atomic::AtomicU32>)>,
     /// The main window only: the experimental kind, drawn by us with per-pixel transparency.
     layered: bool,
     /// The experimental window has shown a picture at least once.
@@ -219,8 +219,8 @@ struct Win {
 
 impl Drop for Win {
     fn drop(&mut self) {
-        if let Some(clock) = self.clock.take() {
-            clock.store(false, Ordering::Relaxed);
+        if let Some((run, _)) = self.clock.take() {
+            run.store(false, Ordering::Relaxed);
         }
     }
 }
@@ -228,28 +228,51 @@ impl Drop for Win {
 /// Starts or stops the frame clock of a window. While something moves, a helper thread waits for
 /// each screen refresh (so frames come at the display's pace, which a plain timer cannot do) and
 /// tells the window to draw the next step. When everything is still, nothing runs.
-fn drive(win: &mut Win, animating: bool) {
+fn drive(win: &mut Win, animating: bool, gap_ms: u32) {
     if animating {
-        if win.clock.is_some() {
+        if let Some((_, gap)) = &win.clock {
+            gap.store(gap_ms, Ordering::Relaxed);
             return;
         }
         let run = Arc::new(std::sync::atomic::AtomicBool::new(true));
-        win.clock = Some(run.clone());
+        let gap = Arc::new(std::sync::atomic::AtomicU32::new(gap_ms));
+        win.clock = Some((run.clone(), gap.clone()));
         let hwnd = win.hwnd as isize;
         std::thread::spawn(move || {
+            let mut last = Instant::now() - Duration::from_secs(1);
             while run.load(Ordering::Relaxed) {
                 unsafe {
                     if DwmFlush() != 0 {
                         std::thread::sleep(Duration::from_millis(16));
                     }
                     if run.load(Ordering::Relaxed) {
-                        PostMessageW(hwnd as HWND, WM_FRAME, 0, 0);
+                        // Slow animations (the level meter, a window nobody is looking at) skip
+                        // refreshes: no need to draw 144 times a second for them.
+                        let wait = gap.load(Ordering::Relaxed) as u128;
+                        if last.elapsed().as_millis() + 4 >= wait {
+                            last = Instant::now();
+                            PostMessageW(hwnd as HWND, WM_FRAME, 0, 0);
+                        }
                     }
                 }
             }
         });
-    } else if let Some(clock) = win.clock.take() {
-        clock.store(false, Ordering::Relaxed);
+    } else if let Some((run, _)) = win.clock.take() {
+        run.store(false, Ordering::Relaxed);
+    }
+}
+
+/// How the frame clock should run after a frame: whether at all, and the least time between
+/// frames. Real animation runs at the screen's pace (a little slower when another program has
+/// the focus); the level meter alone needs about 30 a second, and about 10 when unfocused.
+fn pace(win: &Win, out: &crate::ui::FrameOut, extra: bool) -> (bool, u32) {
+    let moving = out.animating || extra;
+    if moving {
+        (true, if win.input.unfocused { 33 } else { 0 })
+    } else if out.light {
+        (true, if win.input.unfocused { 100 } else { 33 })
+    } else {
+        (false, 0)
     }
 }
 
@@ -875,7 +898,7 @@ fn close_menu() {
             if menu.closing.is_none() {
                 menu.closing = Some(Instant::now());
                 menu.input.mouse = (-100.0, -100.0);
-                drive(menu, true);
+                drive(menu, true, 0);
             }
         }
     });
@@ -1083,7 +1106,7 @@ fn paint_menu(sh: &mut Shell) {
     win.animating = out.animating || open < 1.0 || leaving;
     win.hand = out.hand;
     let moving = win.animating;
-    drive(win, moving);
+    drive(win, moving, 0);
     let (w, h) = (win.canvas.width(), win.canvas.height());
     let pixels = win.canvas.pixels_mut();
     for px in pixels.chunks_exact_mut(4) {
@@ -1209,7 +1232,10 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                         // What the menu shows follows the phone (a mute from the shortcut or from
                         // the phone itself) without waiting for a click.
                         with_shell(|sh| {
-                            let snap = sh.app.snapshot();
+                            // The menu has no level meter: a change in the levels alone is no
+                            // reason to draw it again.
+                            let mut snap = sh.app.snapshot();
+                            snap.levels = sh.snap.levels;
                             if snap != sh.snap {
                                 sh.snap = snap;
                                 paint_menu(sh);
@@ -1469,7 +1495,8 @@ fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     let out = win.ui.frame(&mut win.canvas, &sh.snap, &win.input);
     win.animating = out.animating;
     win.hand = out.hand;
-    drive(win, out.animating);
+    let (run, gap) = pace(win, &out, false);
+    drive(win, run, gap);
     ticking(win, out.slow_tick);
     let (w, h) = (win.canvas.width(), win.canvas.height());
     // The canvas holds red, green, blue; Windows wants blue, green, red.
@@ -1638,8 +1665,8 @@ fn paint_layered(sh: &mut Shell) {
     }
     win.animating = out.animating || open < 1.0 || leaving;
     win.hand = out.hand;
-    let moving = win.animating;
-    drive(win, moving);
+    let (run, gap) = pace(win, &out, open < 1.0 || leaving);
+    drive(win, run, gap);
     ticking(win, out.slow_tick);
 
     let (w, h) = (win.canvas.width(), win.canvas.height());
@@ -1761,14 +1788,13 @@ fn covered_by_fullscreen(own: HWND) -> bool {
 /// full-screen program.
 fn paint_allowed(sh: &mut Shell) -> bool {
     let Some((hwnd, unfocused)) = sh.win.as_ref().map(|w| (w.hwnd, w.input.unfocused)) else { return false };
-    if !unfocused {
-        return true;
-    }
-    if sh.last_bg_paint.elapsed() < Duration::from_millis(100) {
+    // Small changes (the meter) are drawn about 30 times a second while the window is in use.
+    let every = if unfocused { 100 } else { 30 };
+    if sh.last_bg_paint.elapsed() < Duration::from_millis(every) {
         return false;
     }
     sh.last_bg_paint = Instant::now();
-    !covered_by_fullscreen(hwnd)
+    !unfocused || !covered_by_fullscreen(hwnd)
 }
 
 /// Every 100 ms: look for changes in the receiver, the theme and the accent color.
@@ -2059,7 +2085,17 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_FRAME => {
-            invalidate(hwnd);
+            // Minimized: nothing to draw, so the frame clock stops (it starts again with the
+            // next picture).
+            if IsIconic(hwnd) != 0 {
+                with_shell(|sh| {
+                    if let Some(win) = sh.win.as_mut() {
+                        drive(win, false, 0);
+                    }
+                });
+            } else {
+                invalidate(hwnd);
+            }
             0
         }
         WM_TIMER => {

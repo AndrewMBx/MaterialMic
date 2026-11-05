@@ -479,8 +479,8 @@ pub fn phone_rise(size: f32) -> f32 {
 }
 
 /// The phone alone, with its center at (px, py): it can travel apart from its stand.
-pub fn draw_phone_at(cv: &mut Canvas, px: f32, py: f32, size: f32, color: Color) {
-    draw_mic_part(cv, px, py + phone_rise(size), size, color, 0.0, MicPart::Phone);
+pub fn draw_phone_at(cv: &mut Canvas, px: f32, py: f32, size: f32, color: Color, flat: f32) {
+    mic_core(cv, px, py + phone_rise(size), size, color, 0.0, MicPart::Phone, MicPose { flat, ..MicPose::default() });
 }
 
 /// The microphone icon (the phone on its stand, without the tile) centered at (cx, cy), `size`
@@ -504,11 +504,14 @@ pub struct MicPose {
     pub scale: f32,
     /// 0 is the phone sitting in the stand; 1 is it lifted and leaning out a bit.
     pub loosen: f32,
+    /// 0 is the phone of the icon; 1 is the plain little rectangle of the list of phones (a
+    /// bit narrower, without speaker or camera), with every step between.
+    pub flat: f32,
 }
 
 impl Default for MicPose {
     fn default() -> Self {
-        MicPose { tilt: 0.0, scale: 1.0, loosen: 0.0 }
+        MicPose { tilt: 0.0, scale: 1.0, loosen: 0.0, flat: 0.0 }
     }
 }
 
@@ -548,7 +551,9 @@ fn mic_core(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f
         } else {
             t
         };
-        if let Some(phone) = rrect(164.688, 71.0, 188.468, 323.936, 36.0) {
+        // The plain phone of the list is a little narrower; its corners are about the same.
+        let (pw, pr) = (188.468 + (170.5 - 188.468) * pose.flat, 36.0 + (34.0 - 36.0) * pose.flat);
+        if let Some(phone) = rrect(258.9 - pw / 2.0, 71.0, pw, 323.936, pr) {
             layer.fill_path(&phone, &solid, FillRule::Winding, tp, None);
         }
         // Small sizes use the design's version with the bigger speaker and camera.
@@ -557,8 +562,10 @@ fn mic_core(cv: &mut Canvas, cx: f32, cy: f32, size: f32, color: Color, slash: f
         } else {
             (rrect(228.76, 374.76, 60.0151, 12.4692, 6.23458), rrect(241.76, 81.81, 34.2512, 13.0019, 6.50096))
         };
+        // The speaker and camera fade out as the phone turns into the plain one.
+        let cut_flat = paint([0, 0, 0, (255.0 * (1.0 - pose.flat)).round() as u8], BlendMode::DestinationOut);
         for p in [bar, cam].into_iter().flatten() {
-            layer.fill_path(&p, &cut, FillRule::Winding, tp, None);
+            layer.fill_path(&p, if pose.flat > 0.0 { &cut_flat } else { &cut }, FillRule::Winding, tp, None);
         }
     }
     let (from, to) = span(slash);

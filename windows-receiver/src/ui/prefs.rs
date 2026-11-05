@@ -32,28 +32,61 @@ fn action_label(s: &Strings, action: &str) -> &'static str {
 
 impl Frame<'_> {
     pub(super) fn prefs_dialog(&mut self) {
-        if !self.ui.prefs_open || self.snap.pairing.is_some() {
+        if self.snap.pairing.is_some() {
             return;
         }
+        let open = self.ui.prefs_open;
+        // The dialog fades and rises in, and does the same backwards when it closes.
+        let t = self.anim_with(id("prefs-open"), open as u8 as f32, 260.0);
+        if !open && t < 0.01 {
+            return;
+        }
+        let was_modal = self.modal;
+        if !open {
+            // Going away: nothing in it answers any more.
+            self.modal = true;
+        }
+        self.cv.set_alpha(t.clamp(0.0, 1.0));
+        self.cv.set_offset(0.0, (1.0 - t) * 18.0);
+        self.prefs_body();
+        self.cv.set_alpha(1.0);
+        self.cv.set_offset(0.0, 0.0);
+        self.modal = was_modal;
+    }
+
+    fn prefs_body(&mut self) {
         let p = self.pal;
         let s = self.s;
         let r = self.dialog_frame(DIALOG.0, DIALOG.1);
+        // The side list sits on a darker panel.
+        let side_bg = if p.dark { lerp(p.card_high, [0, 0, 0, 255], 0.38) } else { lerp(p.card_high, p.on_surface, 0.08) };
+        self.cv.fill_rrect4(Rect::new(r.x, r.y, SIDEBAR_W + 32.0, r.h), [28.0, 0.0, 0.0, 28.0], side_bg);
         self.text(s.prefs, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
 
-        // The categories.
+        // The categories, each with its icon.
         let names = [s.cat_system, s.cat_appearance, s.cat_shortcuts, s.cat_audio, s.cat_connection, s.cat_about];
+        let icons: [fn(&mut Canvas, f32, f32, f32, Color); 6] = [
+            Canvas::icon_computer,
+            Canvas::icon_palette,
+            Canvas::icon_keyboard,
+            Canvas::icon_speaker,
+            Canvas::icon_phone,
+            Canvas::icon_info,
+        ];
         for (i, name) in names.iter().enumerate() {
             let item = Rect::new(r.x + 16.0, r.y + 68.0 + i as f32 * 48.0, SIDEBAR_W, 44.0);
             let wid = id(&format!("prefs-page{i}"));
             let (hover, clicked) = self.click_area(wid, item, true);
             let selected = self.ui.prefs_page == i;
             let t = self.anim(wid, selected as u8 as f32);
-            self.cv.fill_rrect(item, 22.0, lerp(p.card_high, p.secondary_container, t));
-            if hover && !selected {
-                self.overlay(item, 22.0, 16);
-            }
+            let glow = self.anim(wid ^ 2, (hover && !selected) as u8 as f32);
+            let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+            let item = Rect::new(item.x + 1.5 * press, item.y + 1.0 * press, item.w - 3.0 * press, item.h - 2.0 * press);
+            self.cv.fill_rrect(item, 22.0, with_alpha(p.secondary_container, (255.0 * t) as u8));
+            self.cv.fill_rrect(item, 22.0, with_alpha(p.on_surface, (18.0 * glow) as u8));
             let fg = lerp(p.on_surface_variant, p.on_secondary_container, t);
-            self.text(name, item.x + 20.0, item.cy(), 14.0, if selected { Weight::Semi } else { Weight::Regular }, fg, Align::Left);
+            icons[i](self.cv, item.x + 26.0, item.cy(), 20.0 * (1.0 + 0.1 * glow), fg);
+            self.text(name, item.x + 48.0, item.cy(), 14.0, if selected { Weight::Semi } else { Weight::Regular }, fg, Align::Left);
             if clicked && !selected {
                 self.ui.prefs_page = i;
                 self.ui.capturing = None;

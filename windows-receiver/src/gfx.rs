@@ -267,6 +267,23 @@ impl Canvas {
         pb.finish()
     }
 
+    /// The ring between a rounded rectangle and a smaller one inside it (a shadow that only
+    /// paints where it shows, not under the thing that covers it).
+    pub fn fill_ring(&mut self, outer: Rect, outer_radius: f32, inner: Rect, inner_radius: f32, c: Color) {
+        let c = with_alpha(c, self.alpha);
+        if c[3] == 0 || self.dry {
+            return;
+        }
+        let (Some(a), Some(b)) = (Self::rrect_path(outer, [outer_radius; 4]), Self::rrect_path(inner, [inner_radius; 4])) else { return };
+        let mut pb = PathBuilder::new();
+        pb.push_path(&a);
+        pb.push_path(&b);
+        if let Some(path) = pb.finish() {
+            let t = self.transform();
+            self.pm.fill_path(&path, &Self::paint(c), FillRule::EvenOdd, t, self.mask.as_ref());
+        }
+    }
+
     pub fn fill_rrect(&mut self, r: Rect, radius: f32, c: Color) {
         self.fill_rrect4(r, [radius; 4], c);
     }
@@ -448,6 +465,42 @@ impl Canvas {
     }
 
     /// A small phone (portrait) for lists.
+    /// A painter's palette: a round board with a few dabs of color.
+    pub fn icon_palette(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let r = 0.42 * s;
+        self.stroke_rrect(Rect::new(cx - r, cy - r, 2.0 * r, 2.0 * r), r, 0.09 * s, c);
+        for (dx, dy) in [(-0.2, -0.12), (0.0, -0.24), (0.2, -0.12), (-0.18, 0.12)] {
+            self.fill_circle(cx + dx * s, cy + dy * s, 0.06 * s, c);
+        }
+    }
+
+    /// A keyboard: a rounded board with rows of keys.
+    pub fn icon_keyboard(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        self.stroke_rrect(Rect::new(cx - 0.45 * s, cy - 0.28 * s, 0.9 * s, 0.56 * s), 0.1 * s, 0.09 * s, c);
+        for k in 0..3 {
+            self.fill_circle(cx + (k as f32 - 1.0) * 0.22 * s, cy - 0.08 * s, 0.05 * s, c);
+        }
+        self.line(cx - 0.2 * s, cy + 0.12 * s, cx + 0.2 * s, cy + 0.12 * s, 0.09 * s, c);
+    }
+
+    /// A round "i".
+    pub fn icon_info(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let r = 0.42 * s;
+        self.stroke_rrect(Rect::new(cx - r, cy - r, 2.0 * r, 2.0 * r), r, 0.09 * s, c);
+        self.fill_circle(cx, cy - 0.16 * s, 0.055 * s, c);
+        self.line(cx, cy - 0.04 * s, cx, cy + 0.2 * s, 0.09 * s, c);
+    }
+
+    /// A small ring with a gap that goes around: "working on it". `turn` is in turns.
+    pub fn icon_spinner(&mut self, cx: f32, cy: f32, r: f32, turn: f32, width: f32, c: Color) {
+        let a0 = turn * std::f32::consts::TAU;
+        let mut pb = PathBuilder::new();
+        Self::arc(&mut pb, cx, cy, r, a0, a0 + 4.2);
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, width, c);
+        }
+    }
+
     pub fn icon_phone_small(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         self.fill_rrect(Rect::new(cx - 0.2 * s, cy - 0.38 * s, 0.4 * s, 0.76 * s), 0.08 * s, c);
     }
