@@ -17,7 +17,7 @@ object PairingClient {
         store: PairingStore,
         confirm: (pcName: String, code: String) -> Boolean,
     ): PairedPc {
-        Socket().use { socket ->
+        Lan.tcp().use { socket ->
             socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(host, port), 4_000)
             socket.soTimeout = 90_000

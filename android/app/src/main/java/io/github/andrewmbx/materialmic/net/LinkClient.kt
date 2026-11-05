@@ -133,7 +133,8 @@ class LinkClient(
         val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         "screen=${if (power?.isInteractive == true) "on" else "off"} doze=${power?.isDeviceIdleMode == true}" +
             " saver=${power?.isPowerSaveMode == true} unrestricted=${power?.isIgnoringBatteryOptimizations(context.packageName) == true}" +
-            " net=$net/${if (validated) "ok" else "unvalidated"} datasaver=${cm?.restrictBackgroundStatus}"
+            " net=$net/${if (validated) "ok" else "unvalidated"} datasaver=${cm?.restrictBackgroundStatus}" +
+            " lan=[${Lan.recent()}]"
     } catch (e: Exception) {
         "?"
     }
@@ -147,7 +148,13 @@ class LinkClient(
         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MaterialMic:link")
         ?.also { it.setReferenceCounted(false) }
 
+    private var lanHeld = false
+
     fun start() {
+        if (!lanHeld) {
+            lanHeld = true
+            Lan.acquire(context)
+        }
         try {
             cpuLock?.acquire()
         } catch (e: Exception) {
@@ -157,6 +164,10 @@ class LinkClient(
     }
 
     fun stop(restart: Boolean = false) {
+        if (lanHeld) {
+            lanHeld = false
+            Lan.release(context)
+        }
         try {
             if (cpuLock?.isHeld == true) cpuLock.release()
         } catch (e: Exception) {
@@ -254,7 +265,8 @@ class LinkClient(
             @Suppress("DEPRECATION")
             wifi?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MaterialMic:link-awake"),
         ).onEach { it.setReferenceCounted(false) }
-        Socket().use { socket ->
+        Lan.waitReady(1_500)
+        Lan.tcp().use { socket ->
             socket.tcpNoDelay = true
             socket.connect(address, CONNECT_MS)
             val input = socket.getInputStream()
@@ -286,6 +298,7 @@ class LinkClient(
             check(ready.optString("t") == "ready") { "no ready" }
 
             val udp = DatagramSocket()
+            Lan.bind(udp)
             udp.connect(InetAddress.getByName(address.hostString), ready.getInt("udp"))
             val conn = Connection(socket, output, seal, udp, ready.getInt("sid"), Crypto.AudioCipher(keys.audio), encoder)
             if (stopped) {

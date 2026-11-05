@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.31] - 2026-11-04
+
+### Phone
+- The phone now asks Android for the Wi-Fi network and sends its connection to the PC (control and
+  audio) over it, instead of over whatever network Android considers the default. The connection
+  log of a phone that kept reconnecting showed "Software caused connection abort" (Android
+  destroying the sockets of a network it stopped using) and, once, a connection attempt that left
+  through the mobile network and never reached the PC. Asking for Wi-Fi also tells Android the app
+  needs it. New permission: change network state (a normal one, no question is asked).
+- When a link ends, the note sent to the PC now includes what happened to the networks just before
+  (Wi-Fi up or lost, which network became the default), to see whether this was the cause.
+
 ## [0.0.30] - 2026-11-04
 
 ### Receiver (Windows)
