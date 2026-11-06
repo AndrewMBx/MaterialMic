@@ -70,10 +70,16 @@ fn main() {
         if name == "calling" {
             let mut calling = snapshot(false);
             calling.trying = Some("a".into());
-            for _ in 0..30 {
-                input.now_ms += 16;
-                ui.frame(&mut cv, &calling, &input);
+            let mut strip = tiny_skia::Pixmap::new(6 * 340, 200).unwrap();
+            for k in 0..6 {
+                for _ in 0..(if k == 0 { 2 } else { 24 }) {
+                    input.now_ms += 33;
+                    ui.frame(&mut cv, &calling, &input);
+                }
+                let crop = cv.pixmap().clone_rect(tiny_skia::IntRect::from_xywh(16, 56, 340, 200).unwrap()).unwrap();
+                strip.draw_pixmap(k * 340, 0, crop.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
             }
+            strip.save_png(format!("{dir}/join-calling-wait.png")).unwrap();
         }
         let marks = [0usize, 3, 6, 9, 12, 16, 22, 28, 34, 44];
         let mut sheet = tiny_skia::Pixmap::new(marks.len() as u32 * 340, 340).unwrap();

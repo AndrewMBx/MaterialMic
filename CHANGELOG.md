@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.39] - 2026-11-06
+
+### Receiver (Windows)
+- While a phone is being called, its little picture in the list (and in the tray menu) squeezes more
+  and more, like a spring being loaded; it springs back when the call ends.
+
 ## [0.0.38] - 2026-11-06
 
 ### Receiver (Windows)

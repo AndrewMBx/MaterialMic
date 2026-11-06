@@ -1199,7 +1199,9 @@ impl Frame<'_> {
             // Anticipation: the phone crouches a little when the mouse is on "Connect", and more
             // while it is pressed, as if to jump to its stand.
             let (over, down) = (nearby && !trying && self.hover(button), self.pressed(btn_id));
-            let crouch = self.spring_with(btn_id ^ 0x77, if over && down { 1.0 } else if over { 0.45 } else { 0.0 }, 420.0, 0.45);
+            let calling_row = trying && i == flying_call;
+            let target = if calling_row { self.call_charge() } else if over && down { 1.0 } else if over { 0.45 } else { 0.0 };
+            let crouch = self.spring_with(btn_id ^ 0x77, target, 420.0, 0.45);
             let avatar = Rect::new(row.x + 8.0, row.y + 8.0, 40.0, 40.0);
             self.cv.fill_rrect(avatar, 20.0, if nearby { p.primary } else { p.secondary_container });
             let glyph = if nearby { p.on_primary } else { p.on_secondary_container };
@@ -1701,6 +1703,18 @@ impl Frame<'_> {
 
     // ----- the tray menu -----------------------------------------------------------------
 
+    /// While a phone is being called its spring keeps loading: 0 at the start of the call, then
+    /// more and more compressed (a little past a full press), the longer it takes.
+    fn call_charge(&self) -> f32 {
+        match self.ui.trying_since {
+            Some(t) => {
+                let secs = self.input.now_ms.saturating_sub(t) as f32 / 1000.0;
+                0.6 + 1.4 * (1.0 - (-secs / 1.6).exp())
+            }
+            None => 0.0,
+        }
+    }
+
     /// A call to a phone has lasted long enough that it is worth showing a loading ring.
     fn call_is_slow(&self) -> bool {
         self.ui.trying_since.map(|t| self.input.now_ms.saturating_sub(t) > 450).unwrap_or(false)
@@ -1741,7 +1755,8 @@ impl Frame<'_> {
         self.cv.fill_rrect4(main, [outer, inner, inner, outer], with_alpha(fg, (22.0 * glow) as u8));
 
         // The icon: the little phone grows into the microphone, with its stand coming in.
-        let crouch = self.spring_with(wid ^ 0x77, if hover && !connected && self.pressed(wid) { 1.0 } else if hover && !connected { 0.45 } else { 0.0 }, 420.0, 0.45);
+        let target = if trying { self.call_charge() } else if hover && !connected && self.pressed(wid) { 1.0 } else if hover && !connected { 0.45 } else { 0.0 };
+        let crouch = self.spring_with(wid ^ 0x77, target, 420.0, 0.45);
         let (cx, cy) = (main.x + 30.0, main.cy());
         let squeeze = self.spring_with(wid ^ 3, 1.0 - 0.12 * press * connected as u8 as f32, 520.0, 0.4);
         let (phase, tilt) = self.slash_and_tilt("tray-mute-slash", shown_muted, 170.0);
@@ -1752,8 +1767,14 @@ impl Frame<'_> {
             let size = 29.2 + (TRAY_MIC_ICON - 29.2) * coil.clamp(0.0, 1.3);
             let rise = crate::logo::phone_rise(TRAY_MIC_ICON);
             let flat = 1.0 - smooth(((tj - 0.0) / 0.7).clamp(0.0, 1.0));
-            let py = cy - rise * coil + 2.5 * crouch * (1.0 - tj);
-            crate::logo::draw_phone_at(self.cv, cx, py, size, with_alpha(fg, a), flat);
+            let py = cy - rise * coil + 2.2 * crouch * (1.0 - tj);
+            if tj < 0.02 {
+                // Still the plain little phone: it can be squeezed like the one in the list.
+                let (w, h) = (0.4 * 26.0 * (1.0 + 0.10 * crouch), 0.76 * 26.0 * (1.0 - 0.14 * crouch));
+                self.cv.fill_rrect(Rect::new(cx - w / 2.0, py - h / 2.0, w, h), 0.08 * 26.0, with_alpha(fg, a));
+            } else {
+                crate::logo::draw_phone_at(self.cv, cx, py, size, with_alpha(fg, a), flat);
+            }
             let keep = self.cv.alpha();
             self.cv.set_alpha(keep * smooth(((tj - 0.35) / 0.65).clamp(0.0, 1.0)));
             crate::logo::draw_mic_part(self.cv, cx, cy, size, with_alpha(fg, a), 0.0, crate::logo::MicPart::Handler);
