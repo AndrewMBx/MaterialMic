@@ -159,6 +159,10 @@ pub struct Ui {
     joined_name: String,
     /// When the call to a phone started (None when no phone is being called).
     trying_since: Option<u64>,
+    /// When "Connect" was just pressed and the call has not shown up yet: the phone stays
+    /// squeezed meanwhile.
+    pressed_connect: Option<u64>,
+    pressed_row: usize,
     /// The phone is connected, or on its way (called).
     want: bool,
     /// The accent color picker: whether it is open, the hue and intensity last chosen in it, and
@@ -275,6 +279,8 @@ impl Ui {
             joining: false,
             joined_name: String::new(),
             trying_since: None,
+            pressed_connect: None,
+            pressed_row: 0,
             want: false,
             picker_open: false,
             tray_list: false,
@@ -1199,7 +1205,7 @@ impl Frame<'_> {
             // Anticipation: the phone crouches a little when the mouse is on "Connect", and more
             // while it is pressed, as if to jump to its stand.
             let (over, down) = (nearby && !trying && self.hover(button), self.pressed(btn_id));
-            let calling_row = trying && i == flying_call;
+            let calling_row = (trying && i == flying_call) || (!trying && self.just_pressed_connect() && self.ui.pressed_row == i);
             let target = if calling_row { self.call_charge() } else if over && down { 1.0 } else if over { 0.45 } else { 0.0 };
             let crouch = self.spring_with(btn_id ^ 0x77, target, 420.0, 0.45);
             let avatar = Rect::new(row.x + 8.0, row.y + 8.0, 40.0, 40.0);
@@ -1238,6 +1244,8 @@ impl Frame<'_> {
             self.text(sub, row.x + 60.0, row.cy() + 10.0, 12.0, Weight::Regular, color, Align::Left);
             if self.button(&format!("connect{i}"), button, self.s.connect_button, nearby && !trying) && !trying {
                 self.out.actions.push(Action::Connect(pid.clone()));
+                self.ui.pressed_connect = Some(self.input.now_ms);
+                self.ui.pressed_row = i;
             }
             y += 62.0;
         }
@@ -1706,13 +1714,22 @@ impl Frame<'_> {
     /// While a phone is being called its spring keeps loading: 0 at the start of the call, then
     /// more and more compressed (a little past a full press), the longer it takes.
     fn call_charge(&self) -> f32 {
+        if self.ui.trying_since.is_none() && self.just_pressed_connect() {
+            return 1.0;
+        }
         match self.ui.trying_since {
             Some(t) => {
                 let secs = self.input.now_ms.saturating_sub(t) as f32 / 1000.0;
-                0.6 + 1.4 * (1.0 - (-secs / 1.6).exp())
+                // Starts where a full press leaves it (1) so nothing bounces back up.
+                1.0 + 0.9 * (1.0 - (-secs / 1.6).exp())
             }
             None => 0.0,
         }
+    }
+
+    /// "Connect" was pressed a moment ago and the call has not started yet.
+    fn just_pressed_connect(&self) -> bool {
+        self.ui.pressed_connect.map(|t| self.input.now_ms.saturating_sub(t) < 900).unwrap_or(false)
     }
 
     /// A call to a phone has lasted long enough that it is worth showing a loading ring.
@@ -1755,7 +1772,7 @@ impl Frame<'_> {
         self.cv.fill_rrect4(main, [outer, inner, inner, outer], with_alpha(fg, (22.0 * glow) as u8));
 
         // The icon: the little phone grows into the microphone, with its stand coming in.
-        let target = if trying { self.call_charge() } else if hover && !connected && self.pressed(wid) { 1.0 } else if hover && !connected { 0.45 } else { 0.0 };
+        let target = if trying || (!connected && self.just_pressed_connect()) { self.call_charge() } else if hover && !connected && self.pressed(wid) { 1.0 } else if hover && !connected { 0.45 } else { 0.0 };
         let crouch = self.spring_with(wid ^ 0x77, target, 420.0, 0.45);
         let (cx, cy) = (main.x + 30.0, main.cy());
         let squeeze = self.spring_with(wid ^ 3, 1.0 - 0.12 * press * connected as u8 as f32, 520.0, 0.4);
@@ -1814,6 +1831,7 @@ impl Frame<'_> {
                 self.out.actions.push(Action::Mute(!muted));
             } else if let Some((pid, _)) = near {
                 self.out.actions.push(Action::Connect(pid));
+                self.ui.pressed_connect = Some(self.input.now_ms);
             }
         }
 

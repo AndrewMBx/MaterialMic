@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.40] - 2026-11-06
+
+### Receiver (Windows)
+- Pressing "Connect": the phone stays squeezed from the press until the call starts (no more growing
+  back for a moment and squeezing again before the animation).
+
 ## [0.0.39] - 2026-11-06
 
 ### Receiver (Windows)
