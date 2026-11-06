@@ -121,7 +121,12 @@ struct Popup {
 }
 
 pub struct Ui {
+    /// The colors drawn now: on their way from `pal_from` to `pal_to` after a change of theme.
     pal: Palette,
+    pal_from: Palette,
+    pal_to: Palette,
+    /// 0 to 1: how far the colors have come.
+    pal_t: f32,
     s: &'static Strings,
     active: Option<u32>,
     tip_id: u32,
@@ -150,6 +155,21 @@ pub struct Ui {
     coil: f32,
     /// The phone is joining or leaving its stand right now.
     joining: bool,
+    /// Name of the phone that is (or was last) connected: the picture it flies to or from.
+    joined_name: String,
+    /// A phone is being called: the phone already goes to its stand, and comes back if the call
+    /// fails.
+    pending: bool,
+    /// The phone is connected, or on its way (called).
+    want: bool,
+    /// The accent color picker: whether it is open, the hue and intensity last chosen in it, and
+    /// where the swatch that opens it is.
+    picker_open: bool,
+    /// The tray menu's list of phones is open (and where its button is).
+    tray_list: bool,
+    tray_side: Rect,
+    pick: (f32, f32),
+    picker_swatch: Rect,
     /// The last state the connected phone reported (to draw the microphone card while it leaves).
     last_phone: Option<crate::app::PhoneState>,
     /// Where the mute button was last drawn: its square, colors and corner radius.
@@ -231,6 +251,9 @@ impl Ui {
     pub fn new(pal: Palette, s: &'static Strings) -> Self {
         Self {
             pal,
+            pal_from: pal,
+            pal_to: pal,
+            pal_t: 1.0,
             s,
             active: None,
             tip_id: 0,
@@ -251,6 +274,14 @@ impl Ui {
             join: 1.0,
             coil: 1.0,
             joining: false,
+            joined_name: String::new(),
+            pending: false,
+            want: false,
+            picker_open: false,
+            tray_list: false,
+            tray_side: Rect::new(0.0, 0.0, 0.0, 0.0),
+            pick: (270.0, 0.5),
+            picker_swatch: Rect::new(0.0, 0.0, 0.0, 0.0),
             last_phone: None,
             mic_btn: None,
             avatar: None,
@@ -288,8 +319,11 @@ impl Ui {
         Some((patch.x, patch.y, patch.under.width(), pixels))
     }
 
+    /// New colors: the window changes to them gradually.
     pub fn set_theme(&mut self, pal: Palette) {
-        self.pal = pal;
+        self.pal_from = self.pal;
+        self.pal_to = pal;
+        self.pal_t = 0.0;
     }
 
     pub fn palette(&self) -> &Palette {
@@ -337,6 +371,14 @@ impl Ui {
             self.logo.patch = None;
             self.logo.about_shown = false;
         }
+        let mut changing = false;
+        if self.pal_t < 1.0 {
+            // The colors glide to the new theme (the dark and light window do not flash).
+            self.pal_t = if input.reduce_motion { 1.0 } else { (self.pal_t + input.dt / 0.3).min(1.0) };
+            let e = 1.0 - (1.0 - self.pal_t).powi(3);
+            self.pal = if self.pal_t >= 1.0 { self.pal_to } else { self.pal_from.blend(&self.pal_to, e) };
+            changing = self.pal_t < 1.0;
+        }
         let size = (cv.width() as f32 / cv.scale, cv.height() as f32 / cv.scale);
         let mut f = Frame {
             pal: self.pal,
@@ -357,6 +399,7 @@ impl Ui {
             f.run();
         }
         let mut out = f.out;
+        out.animating |= changing;
         out.busy = self.active.is_some() || self.popup.is_some();
         if input.released {
             self.active = None;
@@ -1038,7 +1081,18 @@ impl Frame<'_> {
     /// phone flies between the two, overshooting a little and settling like a coil.
     fn left_card(&mut self, a: Rect) {
         let connected = self.snap.phone.is_some();
-        let target = connected as u8 as f32;
+        // A phone being called already starts toward its stand, so the connection does not make
+        // the animation wait: if the call fails, it goes back.
+        let pending = !connected && self.snap.trying.is_some();
+        let want = connected || pending;
+        self.ui.pending = pending;
+        self.ui.want = want;
+        if let Some(tid) = self.snap.trying.as_ref().filter(|_| pending) {
+            if let Some((_, name)) = self.snap.phones.iter().find(|(pid, _)| pid == tid) {
+                self.ui.joined_name = name.clone();
+            }
+        }
+        let target = want as u8 as f32;
         // `join` goes smoothly from 0 to 1 and decides what is shown; `coil` goes the same way but
         // swings past and back, and gives the motion.
         let join = self.anim_with(id("join"), target, 420.0);
@@ -1047,6 +1101,9 @@ impl Frame<'_> {
         self.ui.coil = coil;
         if let Some(phone) = &self.snap.phone {
             self.ui.last_phone = Some(phone.clone());
+            if !self.snap.phone_name.is_empty() {
+                self.ui.joined_name = self.snap.phone_name.clone();
+            }
         }
         let coil_moving = {
             let key = id("coil");
@@ -1057,6 +1114,14 @@ impl Frame<'_> {
         if !self.ui.joining {
             match self.snap.phone.clone() {
                 Some(phone) => self.microphone_card(a, phone),
+                None if pending => {
+                    // Calling: the card of the microphone waits, unavailable until it answers.
+                    let was_modal = self.modal;
+                    self.modal = true;
+                    let phone = self.waiting_phone();
+                    self.microphone_card(a, phone);
+                    self.modal = was_modal;
+                }
                 None => self.empty_card(a),
             }
             return;
@@ -1069,20 +1134,28 @@ impl Frame<'_> {
         let (list, mic) = (1.0 - step(0.0, 0.4), step(0.3, 0.7));
         let was_modal = self.modal;
         // The one that is leaving cannot be clicked.
-        self.modal = was_modal || connected;
+        self.modal = was_modal || want;
         self.cv.set_alpha(list);
         self.cv.set_offset(0.0, coil * 20.0);
         self.empty_card(a);
-        self.modal = was_modal || !connected;
+        self.modal = was_modal || !want || pending;
         self.cv.set_alpha(mic);
         self.cv.set_offset(0.0, (1.0 - coil) * 20.0);
-        if let Some(phone) = self.snap.phone.clone().or_else(|| self.ui.last_phone.clone()) {
+        let shown = if pending { Some(self.waiting_phone()) } else { self.snap.phone.clone().or_else(|| self.ui.last_phone.clone()) };
+        if let Some(phone) = shown {
             self.microphone_card(a, phone);
         }
         self.modal = was_modal;
         self.cv.set_alpha(1.0);
         self.cv.set_offset(0.0, 0.0);
         self.join_overlay();
+    }
+
+    /// What the microphone card shows while a phone is being called: the usual, not muted.
+    fn waiting_phone(&self) -> crate::app::PhoneState {
+        let mut phone = self.ui.last_phone.clone().unwrap_or_else(|| crate::app::PhoneState { volume: 1.0, noise: true, ..Default::default() });
+        phone.muted = false;
+        phone
     }
 
     /// The stand of the microphone icon, fading in (and rising a little) as the phone joins it.
@@ -1115,7 +1188,7 @@ impl Frame<'_> {
         let flat = 1.0 - smooth(((e - 0.05) / 0.5).clamp(0.0, 1.0));
         crate::logo::draw_phone_at(self.cv, at.0, at.1, size, lerp(from_color, fg, e), flat);
         // Landing: a ring spreads from the button.
-        if self.snap.phone.is_some() {
+        if self.ui.want && !self.ui.pending {
             let t = ((join - 0.55) / 0.45).clamp(0.0, 1.0);
             if t > 0.0 && t < 1.0 {
                 let rr = 32.0 + 22.0 * smooth(t);
@@ -1129,6 +1202,8 @@ impl Frame<'_> {
         let p = self.pal;
         self.text(self.s.connect_title, r.x + 28.0, r.y + 34.0, 17.0, Weight::Semi, p.on_surface, Align::Left);
         let phones = self.snap.phones.clone();
+        // The row of the phone that connected (or is leaving): its picture is what flies.
+        let flying = phones.iter().take(3).position(|(_, n)| *n == self.ui.joined_name).unwrap_or(0);
         let mut y = r.y + 62.0;
         for (i, (pid, name)) in phones.iter().take(3).enumerate() {
             let row = Rect::new(r.x + 12.0, y, r.w - 24.0, 56.0);
@@ -1146,11 +1221,11 @@ impl Frame<'_> {
             self.cv.fill_rrect(avatar, 20.0, if nearby { p.primary } else { p.secondary_container });
             let glyph = if nearby { p.on_primary } else { p.on_secondary_container };
             let glyph_at = (avatar.cx(), avatar.cy() + 3.2 * crouch);
-            if i == 0 {
+            if i == flying {
                 self.ui.avatar = Some((Rect::new(avatar.x, avatar.y + 3.2 * crouch, avatar.w, avatar.h), glyph));
             }
             // The first phone's picture is empty while that phone is away at its stand.
-            if !(i == 0 && self.ui.joining) {
+            if !(i == flying && self.ui.joining) {
                 let s = 26.0;
                 let (w, h) = (0.4 * s * (1.0 + 0.10 * crouch), 0.76 * s * (1.0 - 0.14 * crouch));
                 self.cv.fill_rrect(Rect::new(glyph_at.0 - w / 2.0, glyph_at.1 - h / 2.0, w, h), 0.08 * s, glyph);
@@ -1203,7 +1278,7 @@ impl Frame<'_> {
         let muted = self.held(mute_id, phone.muted as u8 as f32) > 0.5;
         // A phone that was already muted when it connected shows it after it has landed: the
         // color changes and the bar comes in then, instead of being there from the first frame.
-        let shown_muted = muted && (!self.ui.joining || self.snap.phone.is_none());
+        let shown_muted = muted && !self.ui.pending && (!self.ui.joining || !self.ui.want);
         let btn = Rect::new(x, r.y + PAD + 4.0, 60.0, 60.0);
         let (hover, clicked) = self.click_area(mute_id, btn, true);
         let t = self.anim(id("mute-shape"), (shown_muted || hover) as u8 as f32);
@@ -1211,8 +1286,15 @@ impl Frame<'_> {
         let tm = self.anim_with(id("mute-color"), shown_muted as u8 as f32, 220.0);
         let (bg, fg) = (lerp(p.primary, p.error_container, tm), lerp(p.on_primary, p.on_error_container, tm));
         let radius = (18.0 + 12.0 * t) * (1.0 - 0.35 * press);
+        // Calling: a ring grows around the button and goes around until the phone answers.
+        let ring = self.anim_with(id("mic-calling"), (self.ui.pending && self.ui.join > 0.9) as u8 as f32, 500.0);
+        if ring > 0.01 {
+            let turn = (self.input.now_ms % 1100) as f32 / 1100.0;
+            self.cv.icon_spinner(btn.cx(), btn.cy(), 31.0 + 7.0 * ring, turn, 3.0 * ring, with_alpha(p.primary, (ring * 255.0) as u8));
+            self.out.animating = true;
+        }
         // Landing: the button swells a little while the phone settles into the stand.
-        let swell = if self.ui.joining && self.snap.phone.is_some() { (self.ui.coil - 1.0).max(0.0) * 18.0 } else { 0.0 };
+        let swell = if self.ui.joining && self.ui.want && !self.ui.pending { (self.ui.coil - 1.0).max(0.0) * 18.0 } else { 0.0 };
         self.cv.fill_rrect(Rect::new(btn.x - swell, btn.y - swell, btn.w + 2.0 * swell, btn.h + 2.0 * swell), radius + swell, bg);
         self.ui.mic_btn = Some((btn, bg, fg, radius));
         let (slash, tilt) = self.slash_and_tilt("mute-slash", shown_muted, 170.0);
@@ -1640,43 +1722,193 @@ impl Frame<'_> {
 
     // ----- the tray menu -----------------------------------------------------------------
 
-    /// The tray menu's big button while no phone is connected: connects the first paired phone
-    /// that is near (or shows that it is calling).
-    fn tray_connect_button(&mut self, r: Rect) {
+    /// The tray menu's main row: a split button. With no phone connected it connects the paired
+    /// phone that is near (and the part beside it opens the list of phones, or is a "+" to pair a
+    /// new one); with a phone connected it mutes, and the part beside it disconnects. The two
+    /// states turn into each other: the little phone becomes the microphone.
+    fn tray_action_row(&mut self, r: Rect, muted: bool, mute_hold: u32) {
         let p = self.pal;
-        let near = self.snap.phones.iter().find(|(pid, _)| self.snap.nearby.contains(pid)).cloned();
+        let s = self.s;
+        let phones = self.snap.phones.clone();
+        let connected = self.snap.phone.is_some();
         let trying = self.snap.trying.is_some();
-        let wid = id("tray-connect");
-        let can = near.is_some() && !trying;
-        let (hover, clicked) = self.click_area(wid, r, can);
+        let near = phones.iter().find(|(pid, _)| self.snap.nearby.contains(pid)).cloned();
+        let can_connect = near.is_some() && !trying;
+        let tj = self.anim_with(id("tray-join"), connected as u8 as f32, 420.0);
+        let coil = self.spring_with(id("tray-coil"), connected as u8 as f32, 330.0, 0.55);
+        let main = Rect::new(r.x, r.y, r.w - 56.0, r.h);
+        let side = Rect::new(r.right() - 52.0, r.y, 52.0, r.h);
+
+        // ----- the main part -----
+        let wid = id("tray-main");
+        let enabled = connected || can_connect;
+        let (hover, clicked) = self.click_area(wid, main, enabled);
         let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
         let glow = self.anim(wid ^ 4, hover as u8 as f32);
-        let a = self.dim(can || trying);
-        let radius = 22.0 - 8.0 * press;
-        let (bg, fg) = (p.primary, p.on_primary);
-        self.cv.fill_rrect(r, radius, with_alpha(bg, a));
-        self.cv.fill_rrect(r, radius, with_alpha(fg, (22.0 * glow) as u8));
-        // The phone crouches when the mouse is on the button, as on the main window.
-        let crouch = self.spring_with(wid ^ 0x77, if hover && self.pressed(wid) { 1.0 } else if hover { 0.45 } else { 0.0 }, 420.0, 0.45);
-        let (cx, cy) = (r.x + 30.0, r.cy() + 2.5 * crouch);
-        let (pw, ph) = (0.40 * 26.0 * (1.0 + 0.1 * crouch), 0.76 * 26.0 * (1.0 - 0.14 * crouch));
-        self.cv.fill_rrect(Rect::new(cx - pw / 2.0, cy - ph / 2.0, pw, ph), 2.1, with_alpha(fg, a));
-        if trying {
-            let turn = (self.input.now_ms % 1100) as f32 / 1100.0;
-            self.cv.icon_spinner(r.x + 30.0, r.cy(), 17.0, turn, 2.2, with_alpha(fg, a));
-            self.out.animating = true;
+        let shown_muted = muted && connected && tj > 0.95;
+        let tm = self.anim_with(wid ^ 2, shown_muted as u8 as f32, 220.0);
+        let a_on = self.anim_with(wid ^ 6, enabled as u8 as f32, 500.0);
+        let a = (90.0 + 165.0 * a_on) as u8;
+        let (bg, fg) = (lerp(p.primary, p.error_container, tm), lerp(p.on_primary, p.on_error_container, tm));
+        let inner = 8.0 - 3.0 * press;
+        let outer = 22.0 - 6.0 * press;
+        self.cv.fill_rrect4(main, [outer, inner, inner, outer], with_alpha(bg, a));
+        self.cv.fill_rrect4(main, [outer, inner, inner, outer], with_alpha(fg, (22.0 * glow) as u8));
+
+        // The icon: the little phone grows into the microphone, with its stand coming in.
+        let crouch = self.spring_with(wid ^ 0x77, if hover && !connected && self.pressed(wid) { 1.0 } else if hover && !connected { 0.45 } else { 0.0 }, 420.0, 0.45);
+        let (cx, cy) = (main.x + 30.0, main.cy());
+        let squeeze = self.spring_with(wid ^ 3, 1.0 - 0.12 * press * connected as u8 as f32, 520.0, 0.4);
+        let (phase, tilt) = self.slash_and_tilt("tray-mute-slash", shown_muted, 170.0);
+        if tj > 0.995 {
+            let pose = crate::logo::MicPose { tilt, scale: squeeze, ..Default::default() };
+            crate::logo::draw_mic_posed(self.cv, cx, cy, TRAY_MIC_ICON, with_alpha(fg, a), phase, pose);
+        } else {
+            let size = 29.2 + (TRAY_MIC_ICON - 29.2) * coil.clamp(0.0, 1.3);
+            let rise = crate::logo::phone_rise(TRAY_MIC_ICON);
+            let flat = 1.0 - smooth(((tj - 0.0) / 0.7).clamp(0.0, 1.0));
+            let py = cy - rise * coil + 2.5 * crouch * (1.0 - tj);
+            crate::logo::draw_phone_at(self.cv, cx, py, size, with_alpha(fg, a), flat);
+            let keep = self.cv.alpha();
+            self.cv.set_alpha(keep * smooth(((tj - 0.35) / 0.65).clamp(0.0, 1.0)));
+            crate::logo::draw_mic_part(self.cv, cx, cy, size, with_alpha(fg, a), 0.0, crate::logo::MicPart::Handler);
+            self.cv.set_alpha(keep);
+            if trying {
+                let turn = (self.input.now_ms % 1100) as f32 / 1100.0;
+                let grow = self.anim_with(wid ^ 9, 1.0, 600.0);
+                self.cv.icon_spinner(cx, cy, 17.0 * grow, turn, 2.2, with_alpha(fg, (a as f32 * grow) as u8));
+                self.out.animating = true;
+            }
         }
-        let label = match (&near, trying) {
-            (_, true) => self.s.calling.to_string(),
-            (Some((_, name)), _) => format!("{} {}", self.s.tray_connect, name),
-            _ => self.s.tray_connect.to_string(),
+        // The words: "Connect <phone>" leaves to the left as "Mute" comes in from the right.
+        let label_x = main.x + 54.0;
+        let off = self.cv.alpha();
+        let _ = off;
+        let connect_label = match (&near, trying) {
+            (_, true) => s.calling.to_string(),
+            (Some((_, name)), _) => format!("{} {}", s.tray_connect, name),
+            _ => s.tray_connect.to_string(),
         };
-        let shown = self.cv.fit(&label, r.w - 54.0 - 16.0, 14.5, Weight::Semi);
-        self.text(&shown, r.x + 54.0, r.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
+        let shown = self.cv.fit(&connect_label, main.w - 54.0 - 14.0, 14.5, Weight::Semi);
+        let keep = self.cv.alpha();
+        self.cv.set_alpha(keep * (1.0 - smooth((tj / 0.6).clamp(0.0, 1.0))));
+        self.text(&shown, label_x - 10.0 * tj, main.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
+        self.cv.set_alpha(keep * smooth(((tj - 0.3) / 0.7).clamp(0.0, 1.0)));
+        let label = if muted { s.tray_unmute } else { s.tray_mute };
+        self.text(label, label_x + 10.0 * (1.0 - tj), main.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
+        let hk = self.snap.prefs.mute_keys();
+        if hk.1 != 0 {
+            let text = hotkey_label(hk.0, hk.1);
+            self.text(&text, main.right() - 16.0, main.cy(), 11.5, Weight::Regular, with_alpha(fg, (a as f32 * 0.8) as u8), Align::Right);
+        }
+        self.cv.set_alpha(keep);
         if clicked {
-            if let Some((pid, _)) = near {
+            if connected {
+                self.hold(mute_hold, (!muted) as u8 as f32);
+                self.out.actions.push(Action::Mute(!muted));
+            } else if let Some((pid, _)) = near {
                 self.out.actions.push(Action::Connect(pid));
             }
+        }
+
+        // ----- the part beside it -----
+        let sid = id("tray-side");
+        let dropdown = !connected && phones.len() > 1;
+        let (shover, sclicked) = self.click_area(sid, side, !trying);
+        let spress = self.anim(sid ^ 1, (shover && self.pressed(sid)) as u8 as f32);
+        let sglow = self.anim(sid ^ 4, shover as u8 as f32);
+        let sinner = 8.0 - 3.0 * spress;
+        let souter = 22.0 - 6.0 * spress;
+        let tint = self.anim(sid ^ 2, (shover && connected) as u8 as f32);
+        let sbg = lerp(p.secondary_container, p.error_container, tint);
+        let sfg = lerp(p.on_secondary_container, p.on_error_container, tint);
+        let sa = (90.0 + 165.0 * self.anim_with(sid ^ 6, (!trying) as u8 as f32, 500.0)) as u8;
+        self.cv.fill_rrect4(side, [sinner, souter, souter, sinner], with_alpha(sbg, sa));
+        self.cv.fill_rrect4(side, [sinner, souter, souter, sinner], with_alpha(sfg, (22.0 * sglow) as u8));
+        let list_t = self.anim(sid ^ 3, (self.ui.tray_list && dropdown) as u8 as f32);
+        let hop = self.spring_with(sid ^ 8, shover as u8 as f32, 520.0, 0.35);
+        let size = 22.0 * (1.0 + 0.12 * hop - 0.12 * spress);
+        let keep = self.cv.alpha();
+        self.cv.set_alpha(keep * (1.0 - smooth((tj / 0.5).clamp(0.0, 1.0))));
+        if dropdown {
+            self.cv.icon_chevron_turn(side.cx(), side.cy(), size, with_alpha(sfg, sa), list_t);
+        } else {
+            self.cv.icon_plus(side.cx(), side.cy(), size, with_alpha(sfg, sa));
+        }
+        self.cv.set_alpha(keep * smooth(((tj - 0.5) / 0.5).clamp(0.0, 1.0)));
+        self.cv.icon_power(side.cx(), side.cy(), size, with_alpha(sfg, sa));
+        self.cv.set_alpha(keep);
+        if sclicked {
+            if connected {
+                self.out.actions.push(Action::Disconnect);
+            } else if dropdown {
+                self.ui.tray_list = !self.ui.tray_list;
+            } else {
+                self.out.menu = Some(MenuCmd::Open);
+            }
+        }
+        if connected || !dropdown {
+            self.ui.tray_list = false;
+        }
+        self.ui.tray_side = side;
+    }
+
+    /// The list of paired phones that drops from the split button (and "pair a new one").
+    fn tray_list(&mut self, below: Rect) {
+        let p = self.pal;
+        let s = self.s;
+        let open = self.ui.tray_list;
+        let t = self.anim_with(id("tray-list-t"), open as u8 as f32, 700.0);
+        if t < 0.01 {
+            return;
+        }
+        let phones: Vec<(String, String)> = self.snap.phones.iter().take(4).cloned().collect();
+        let rows = phones.len() + 1;
+        let panel = Rect::new(below.x, below.y, below.w, rows as f32 * 44.0 + 8.0);
+        let keep = self.cv.alpha();
+        self.cv.set_alpha(keep * t.clamp(0.0, 1.0));
+        self.cv.set_offset(0.0, -(1.0 - t) * 10.0);
+        if !open {
+            self.modal = true;
+        }
+        for k in 1..=6 {
+            let k = k as f32;
+            self.cv.fill_ring(Rect::new(panel.x - k, panel.y - k + 3.0, panel.w + 2.0 * k, panel.h + 2.0 * k), 22.0 + k, panel, 22.0, [0, 0, 0, if p.dark { 8 } else { 4 }]);
+        }
+        self.cv.fill_rrect(panel, 22.0, p.card_high);
+        self.cv.stroke_rrect(panel, 22.0, 1.0, with_alpha(p.outline, 90));
+        for (i, (pid, name)) in phones.iter().enumerate() {
+            let row = Rect::new(panel.x + 4.0, panel.y + 4.0 + i as f32 * 44.0, panel.w - 8.0, 44.0);
+            let near = self.snap.nearby.contains(pid);
+            let (hover, clicked) = self.click_area(id(&format!("tray-phone{i}")), row, near);
+            let glow = self.anim(id(&format!("tray-phone{i}")) ^ 4, hover as u8 as f32);
+            self.overlay(row, 18.0, (16.0 * glow) as u8);
+            let a = self.dim(near);
+            let dot = Rect::new(row.x + 8.0, row.cy() - 14.0, 28.0, 28.0);
+            self.cv.fill_rrect(dot, 14.0, with_alpha(if near { p.primary } else { p.secondary_container }, a));
+            self.cv.icon_phone_small(dot.cx(), dot.cy(), 18.0, with_alpha(if near { p.on_primary } else { p.on_secondary_container }, a));
+            let shown = self.cv.fit(name, row.w - 52.0 - 8.0, 14.0, Weight::Regular);
+            self.text(&shown, row.x + 48.0, row.cy(), 14.0, Weight::Regular, with_alpha(p.on_surface, a), Align::Left);
+            if clicked {
+                self.out.actions.push(Action::Connect(pid.clone()));
+                self.ui.tray_list = false;
+            }
+        }
+        let row = Rect::new(panel.x + 4.0, panel.y + 4.0 + phones.len() as f32 * 44.0, panel.w - 8.0, 44.0);
+        let (hover, clicked) = self.click_area(id("tray-pair-new"), row, true);
+        let glow = self.anim(id("tray-pair-new") ^ 4, hover as u8 as f32);
+        self.overlay(row, 18.0, (16.0 * glow) as u8);
+        self.cv.icon_plus(row.x + 22.0, row.cy(), 20.0, p.primary);
+        self.text(s.tray_pair_new, row.x + 48.0, row.cy(), 14.0, Weight::Regular, p.primary, Align::Left);
+        if clicked {
+            self.out.menu = Some(MenuCmd::Open);
+        }
+        self.cv.set_offset(0.0, 0.0);
+        self.cv.set_alpha(keep);
+        // A click anywhere else closes it.
+        let (mx, my) = self.input.mouse;
+        if open && self.input.pressed && !panel.contains(mx, my) && !self.ui.tray_side.contains(mx, my) {
+            self.ui.tray_list = false;
         }
     }
 
@@ -1718,40 +1950,14 @@ impl Frame<'_> {
         self.text(&sub, x + 60.0, y + 43.0, 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
         y += 64.0 + 4.0;
 
-        // Mute: the big button, with its shortcut. With no phone connected it connects the one
-        // that is near instead (it would only be there, switched off).
-        let mute = Rect::new(x, y, w, 52.0);
-        if !connected {
-            self.tray_connect_button(mute);
-            y += 52.0 + 8.0;
-        } else {
-        let wid = id("tray-mute");
-        let (hover, clicked) = self.click_area(wid, mute, connected);
-        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
-        let t = self.anim(wid ^ 2, muted as u8 as f32);
-        let a = self.dim(connected);
-        let (bg, fg) = (lerp(p.primary, p.error_container, t), lerp(p.on_primary, p.on_error_container, t));
-        let radius = 22.0 - 8.0 * press;
-        let squeeze = self.spring_with(wid ^ 3, 1.0 - 0.12 * press, 520.0, 0.4);
-        self.cv.fill_rrect(mute, radius, with_alpha(bg, a));
-        let glow = self.anim(wid ^ 4, hover as u8 as f32);
-        self.cv.fill_rrect(mute, radius, with_alpha(fg, (22.0 * glow) as u8));
-        let (phase, tilt) = self.slash_and_tilt("tray-mute-slash", muted, 170.0);
-        let pose = crate::logo::MicPose { tilt, scale: squeeze, ..Default::default() };
-        crate::logo::draw_mic_posed(self.cv, mute.x + 30.0, mute.cy(), TRAY_MIC_ICON, with_alpha(fg, a), phase, pose);
-        let label = if muted { s.tray_unmute } else { s.tray_mute };
-        self.text(label, mute.x + 54.0, mute.cy(), 14.5, Weight::Semi, with_alpha(fg, a), Align::Left);
-        let hk = self.snap.prefs.mute_keys();
-        if hk.1 != 0 {
-            let text = hotkey_label(hk.0, hk.1);
-            self.text(&text, mute.right() - 16.0, mute.cy(), 11.5, Weight::Regular, with_alpha(fg, (a as f32 * 0.8) as u8), Align::Right);
-        }
-        if clicked {
-            self.hold(mute_hold, (!muted) as u8 as f32);
-            self.out.actions.push(Action::Mute(!muted));
-        }
+        // The main row (connect or mute) and the part beside it (list, "+" or disconnect).
+        let row = Rect::new(x, y, w, 52.0);
+        let list_below = Rect::new(x, y + 52.0 + 6.0, w, 0.0);
+        self.tray_action_row(row, muted, mute_hold);
         y += 52.0 + 8.0;
-        }
+        // While the list of phones is open, the rest of the menu waits.
+        let list_open = self.ui.tray_list;
+        self.modal = list_open;
 
         // Quick switches.
         let monitor_on = self.snap.monitor.enabled;
@@ -1805,6 +2011,8 @@ impl Frame<'_> {
             }
             y += 44.0;
         }
+        self.modal = false;
+        self.tray_list(list_below);
         debug_assert!((y + 8.0 - card.y - MENU_H).abs() < 0.5, "menu height {}", y + 8.0 - card.y);
 
         // Switches (mute, listen, noise) leave the menu open so several can be changed; only

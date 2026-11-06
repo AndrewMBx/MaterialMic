@@ -25,6 +25,35 @@ pub struct Palette {
     pub logo: [Color; 4],
 }
 
+impl Palette {
+    /// A palette part of the way (`t` from 0 to 1) from `self` to `to`.
+    pub fn blend(&self, to: &Palette, t: f32) -> Palette {
+        let t = t.clamp(0.0, 1.0);
+        let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        let l = |a: Color, b: Color| [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2]), m(a[3], b[3])];
+        Palette {
+            dark: to.dark,
+            primary: l(self.primary, to.primary),
+            on_primary: l(self.on_primary, to.on_primary),
+            primary_container: l(self.primary_container, to.primary_container),
+            on_primary_container: l(self.on_primary_container, to.on_primary_container),
+            secondary_container: l(self.secondary_container, to.secondary_container),
+            on_secondary_container: l(self.on_secondary_container, to.on_secondary_container),
+            surface: l(self.surface, to.surface),
+            card: l(self.card, to.card),
+            card_high: l(self.card_high, to.card_high),
+            on_surface: l(self.on_surface, to.on_surface),
+            on_surface_variant: l(self.on_surface_variant, to.on_surface_variant),
+            outline: l(self.outline, to.outline),
+            error: l(self.error, to.error),
+            error_container: l(self.error_container, to.error_container),
+            on_error_container: l(self.on_error_container, to.on_error_container),
+            scrim: l(self.scrim, to.scrim),
+            logo: [l(self.logo[0], to.logo[0]), l(self.logo[1], to.logo[1]), l(self.logo[2], to.logo[2]), l(self.logo[3], to.logo[3])],
+        }
+    }
+}
+
 /// The accent color of Material Mic when Windows gives none: the logo's purple.
 pub const DEFAULT_ACCENT: [u8; 3] = [0x67, 0x50, 0xa4];
 

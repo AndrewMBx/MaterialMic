@@ -3,6 +3,25 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.37] - 2026-11-06
+
+### Receiver (Windows)
+- Tray menu: the big button is now split. With a phone connected it is "Mute" with a "disconnect"
+  button beside it; with none connected it is "Connect <phone>" with a button beside it that opens
+  the list of paired phones (or a "+" to pair a new one when there is only one). Going from one to
+  the other animates: the little phone turns into the microphone and its stand comes in.
+- Connecting no longer waits for the phone to answer: the phone starts flying to its stand as soon
+  as it is called, a ring grows around the button while it waits, and the phone comes back if the
+  call fails.
+- The animation of a phone connecting or leaving now uses the picture of that phone in the list,
+  not always the first.
+- Changing theme or accent color now glides from the old colors to the new ones.
+- Preferences: same margin on both sides, a title for each page and for each group of settings, thin
+  dividers, the side icons hop and grow when pointed at, and pages change on the press with a quick
+  fade. The last accent color is now a color picker (hue across, intensity up and down).
+- The minimize button keeps the taskbar button again (the "minimize to the tray" option starts off
+  for everybody).
+
 ## [0.0.36] - 2026-11-05
 
 ### Receiver (Windows)

@@ -68,8 +68,9 @@ pub struct Settings {
     pub shortcuts: Vec<Shortcut>,
     #[serde(default)]
     pub shortcuts_ready: bool,
-    /// The minimize button hides the window in the tray instead of the taskbar.
-    #[serde(default)]
+    /// The minimize button hides the window in the tray instead of the taskbar. (Renamed once so
+    /// that everybody starts again with the normal behavior: minimizing keeps the taskbar button.)
+    #[serde(default, rename = "minimize_goes_to_tray")]
     pub minimize_to_tray: bool,
     /// The name phones see for this computer; empty means the computer's own name.
     #[serde(default)]

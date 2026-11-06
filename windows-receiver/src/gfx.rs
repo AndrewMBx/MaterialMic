@@ -163,6 +163,14 @@ impl Canvas {
 
     /// A dry canvas draws nothing but still measures text: used to find what is under the mouse.
     /// Everything drawn from now on is this opaque (0 to 1), until set back to 1.
+    pub fn alpha(&self) -> f32 {
+        self.alpha as f32 / 255.0
+    }
+
+    pub fn offset(&self) -> (f32, f32) {
+        self.offset
+    }
+
     pub fn set_alpha(&mut self, alpha: f32) {
         self.alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
@@ -342,6 +350,18 @@ impl Canvas {
         }
     }
 
+    /// Like `arc`, for a path that is already at the start of the arc.
+    fn arc_to(pb: &mut PathBuilder, cx: f32, cy: f32, r: f32, a0: f32, a1: f32) {
+        let n = ((a1 - a0).abs() / (std::f32::consts::PI / 2.0)).ceil().max(1.0) as usize;
+        let step = (a1 - a0) / n as f32;
+        for i in 0..n {
+            let (t0, t1) = (a0 + step * i as f32, a0 + step * (i + 1) as f32);
+            let k = 4.0 / 3.0 * ((t1 - t0) / 4.0).tan();
+            let (p0, p3) = ((cx + r * t0.cos(), cy + r * t0.sin()), (cx + r * t1.cos(), cy + r * t1.sin()));
+            pb.cubic_to(p0.0 - k * r * t0.sin(), p0.1 + k * r * t0.cos(), p3.0 + k * r * t1.sin(), p3.1 - k * r * t1.cos(), p3.0, p3.1);
+        }
+    }
+
     /// A heart, filled.
     pub fn icon_heart(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let mut pb = PathBuilder::new();
@@ -355,6 +375,12 @@ impl Canvas {
     }
 
     /// The power symbol: a ring with a gap at the top and a bar going into it.
+    /// A plus sign.
+    pub fn icon_plus(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        self.line(cx - 0.3 * s, cy, cx + 0.3 * s, cy, 0.1 * s, c);
+        self.line(cx, cy - 0.3 * s, cx, cy + 0.3 * s, 0.1 * s, c);
+    }
+
     pub fn icon_power(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let mut pb = PathBuilder::new();
         let gap = 0.75;
@@ -489,6 +515,22 @@ impl Canvas {
         self.stroke_rrect(Rect::new(cx - r, cy - r, 2.0 * r, 2.0 * r), r, 0.09 * s, c);
         self.fill_circle(cx, cy - 0.16 * s, 0.055 * s, c);
         self.line(cx, cy - 0.04 * s, cx, cy + 0.2 * s, 0.09 * s, c);
+    }
+
+    /// A disc of all the hues (a color wheel).
+    pub fn fill_wheel(&mut self, cx: f32, cy: f32, r: f32) {
+        let n = 24;
+        for k in 0..n {
+            let (a0, a1) = (k as f32 / n as f32 * std::f32::consts::TAU, (k + 1) as f32 / n as f32 * std::f32::consts::TAU + 0.02);
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx, cy);
+            pb.line_to(cx + r * a0.cos(), cy + r * a0.sin());
+            Self::arc_to(&mut pb, cx, cy, r, a0, a1);
+            pb.close();
+            if let Some(p) = pb.finish() {
+                self.fill(&p, hsv((k as f32 + 0.5) / n as f32 * 360.0, 0.78, 0.95));
+            }
+        }
     }
 
     /// A small ring with a gap that goes around: "working on it". `turn` is in turns.
@@ -777,4 +819,37 @@ pub fn round_corners(pixels: &mut [u8], w: usize, h: usize, radius: usize) {
             }
         }
     }
+}
+
+/// A color from hue (degrees), saturation and value (both 0 to 1).
+pub fn hsv(h: f32, s: f32, v: f32) -> Color {
+    let h = h.rem_euclid(360.0) / 60.0;
+    let (i, f) = (h.floor(), h - h.floor());
+    let (p, q, t) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)));
+    let (r, g, b) = match i as u32 {
+        0 => (v, t, p),
+        1 => (q, v, p),
+        2 => (p, v, t),
+        3 => (p, q, v),
+        4 => (t, p, v),
+        _ => (v, p, q),
+    };
+    [(r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8, 255]
+}
+
+/// Hue (degrees) and saturation (0 to 1) of a color.
+pub fn hue_sat(c: Color) -> (f32, f32) {
+    let (r, g, b) = (c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let d = mx - mn;
+    let h = if d == 0.0 {
+        0.0
+    } else if mx == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if mx == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    (h, if mx == 0.0 { 0.0 } else { d / mx })
 }

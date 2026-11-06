@@ -115,6 +115,12 @@ fn main() {
             click(ui, cv, snap, (96.0, y));
         });
     }
+    shot(&dir, "prefs-picker-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| {
+        click(ui, cv, snap, (562.0, 26.0));
+        click(ui, cv, snap, (96.0, 134.0 + 48.0));
+        click(ui, cv, snap, (629.0, 229.0));
+        click(ui, cv, snap, (420.0, 290.0));
+    });
     shot(&dir, "prefs-keys-popup-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| {
         click(ui, cv, snap, (562.0, 26.0));
         click(ui, cv, snap, (96.0, 230.0));

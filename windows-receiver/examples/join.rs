@@ -5,7 +5,7 @@ use materialmic::gfx::{Canvas, Rect};
 use materialmic::store::Shortcut;
 use materialmic::strings::PT;
 use materialmic::theme::palette;
-use materialmic::ui::{Input, Ui, DEFAULT_SIZE};
+use materialmic::ui::{Input, Ui, DEFAULT_SIZE, MENU_H, MENU_SHADOW, MENU_W};
 
 fn phone(stereo: bool) -> PhoneState {
     PhoneState {
@@ -50,8 +50,10 @@ fn snapshot(connected: bool) -> Snapshot {
 
 
 fn main() {
+    let dir0 = std::env::args().nth(1).unwrap_or_else(|| ".".into());
+    menu_strip(&dir0);
     let dir = std::env::args().nth(1).unwrap_or_else(|| ".".into());
-    for (name, from, to, muted) in [("connect", false, true, false), ("disconnect", true, false, false), ("connect-muted", false, true, true)] {
+    for (name, from, to, muted) in [("connect", false, true, false), ("disconnect", true, false, false), ("connect-muted", false, true, true), ("calling", false, true, false)] {
         let mut cv = Canvas::new(DEFAULT_SIZE.0 as u32, DEFAULT_SIZE.1 as u32, 1.0).unwrap();
         let mut ui = Ui::new(palette(Some([0x67, 0x50, 0xa4]), true), &PT);
         let mut input = Input { mouse: (-10.0, -10.0), dt: 1.0 / 60.0, ..Input::default() };
@@ -63,6 +65,15 @@ fn main() {
         let mut after = snapshot(to);
         if let Some(p) = after.phone.as_mut() {
             p.muted = muted;
+        }
+        // "calling": the phone is called for half a second before it answers.
+        if name == "calling" {
+            let mut calling = snapshot(false);
+            calling.trying = Some("a".into());
+            for _ in 0..30 {
+                input.now_ms += 16;
+                ui.frame(&mut cv, &calling, &input);
+            }
         }
         let marks = [0usize, 3, 6, 9, 12, 16, 22, 28, 34, 44];
         let mut sheet = tiny_skia::Pixmap::new(marks.len() as u32 * 340, 340).unwrap();
@@ -117,4 +128,43 @@ fn main() {
     }
     sheet.save_png(format!("{dir}/join-unmute.png")).unwrap();
     let _ = Rect::new(0.0, 0.0, 0.0, 0.0);
+}
+
+/// The tray menu while a phone connects and disconnects, and its list of phones.
+#[allow(dead_code)]
+pub fn menu_strip(dir: &str) {
+    let (w, h) = ((MENU_W + 2.0 * MENU_SHADOW) as u32, (MENU_H + 2.0 * MENU_SHADOW) as u32);
+    let mut cv = Canvas::new(w, h, 1.0).unwrap();
+    let mut ui = Ui::new(palette(Some([0x67, 0x50, 0xa4]), true), &PT);
+    let mut input = Input { mouse: (-10.0, -10.0), dt: 1.0 / 60.0, ..Input::default() };
+    let off = snapshot(false);
+    let on = snapshot(true);
+    for _ in 0..40 {
+        input.now_ms += 16;
+        ui.menu_frame(&mut cv, &off, &input);
+    }
+    let marks = [0usize, 3, 6, 9, 12, 16, 24, 40];
+    let mut sheet = tiny_skia::Pixmap::new(marks.len() as u32 * w, h).unwrap();
+    let mut frame = 0usize;
+    for (k, mark) in marks.iter().enumerate() {
+        while frame <= *mark {
+            input.now_ms += 16;
+            ui.menu_frame(&mut cv, &on, &input);
+            frame += 1;
+        }
+        sheet.draw_pixmap((k as u32 * w) as i32, 0, cv.pixmap().as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    }
+    sheet.save_png(format!("{dir}/menu-connect.png")).unwrap();
+    // Disconnect and the open list.
+    let mut sheet = tiny_skia::Pixmap::new(marks.len() as u32 * w, h).unwrap();
+    frame = 0;
+    for (k, mark) in marks.iter().enumerate() {
+        while frame <= *mark {
+            input.now_ms += 16;
+            ui.menu_frame(&mut cv, &off, &input);
+            frame += 1;
+        }
+        sheet.draw_pixmap((k as u32 * w) as i32, 0, cv.pixmap().as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    }
+    sheet.save_png(format!("{dir}/menu-disconnect.png")).unwrap();
 }

@@ -59,11 +59,12 @@ impl Frame<'_> {
         let s = self.s;
         let r = self.dialog_frame(DIALOG.0, DIALOG.1);
         // The side list sits on a darker panel.
+        let side_w = SIDEBAR_W + 32.0;
         let side_bg = if p.dark { lerp(p.card_high, [0, 0, 0, 255], 0.38) } else { lerp(p.card_high, p.on_surface, 0.08) };
-        self.cv.fill_rrect4(Rect::new(r.x, r.y, SIDEBAR_W + 32.0, r.h), [28.0, 0.0, 0.0, 28.0], side_bg);
+        self.cv.fill_rrect4(Rect::new(r.x, r.y, side_w, r.h), [28.0, 0.0, 0.0, 28.0], side_bg);
         self.text(s.prefs, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
 
-        // The categories, each with its icon.
+        // The categories, each with its icon. They answer on the press, not on the release.
         let names = [s.cat_system, s.cat_appearance, s.cat_shortcuts, s.cat_audio, s.cat_connection, s.cat_about];
         let icons: [fn(&mut Canvas, f32, f32, f32, Color); 6] = [
             Canvas::icon_computer,
@@ -76,26 +77,46 @@ impl Frame<'_> {
         for (i, name) in names.iter().enumerate() {
             let item = Rect::new(r.x + 16.0, r.y + 68.0 + i as f32 * 48.0, SIDEBAR_W, 44.0);
             let wid = id(&format!("prefs-page{i}"));
-            let (hover, clicked) = self.click_area(wid, item, true);
+            let (hover, _) = self.click_area(wid, item, true);
             let selected = self.ui.prefs_page == i;
-            let t = self.anim(wid, selected as u8 as f32);
-            let glow = self.anim(wid ^ 2, (hover && !selected) as u8 as f32);
+            let t = self.anim_with(wid, selected as u8 as f32, 1500.0);
+            let glow = self.anim_with(wid ^ 2, (hover && !selected) as u8 as f32, 1500.0);
             let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+            // The icon hops up and grows when the mouse comes, and tips a little.
+            let hop = self.spring_with(wid ^ 8, hover as u8 as f32, 520.0, 0.35);
             let item = Rect::new(item.x + 1.5 * press, item.y + 1.0 * press, item.w - 3.0 * press, item.h - 2.0 * press);
             self.cv.fill_rrect(item, 22.0, with_alpha(p.secondary_container, (255.0 * t) as u8));
             self.cv.fill_rrect(item, 22.0, with_alpha(p.on_surface, (18.0 * glow) as u8));
             let fg = lerp(p.on_surface_variant, p.on_secondary_container, t);
-            icons[i](self.cv, item.x + 26.0, item.cy(), 20.0 * (1.0 + 0.1 * glow), fg);
-            self.text(name, item.x + 48.0, item.cy(), 14.0, if selected { Weight::Semi } else { Weight::Regular }, fg, Align::Left);
-            if clicked && !selected {
+            icons[i](self.cv, item.x + 26.0 + 2.5 * hop, item.cy() - 2.0 * hop, 20.0 * (1.0 + 0.28 * hop), fg);
+            self.text(name, item.x + 48.0 + 2.0 * hop, item.cy(), 14.0, if selected { Weight::Semi } else { Weight::Regular }, fg, Align::Left);
+            if self.input.pressed && hover && !selected {
                 self.ui.prefs_page = i;
                 self.ui.capturing = None;
                 self.ui.editing = None;
                 self.ui.popup = None;
+                self.ui.picker_open = false;
+                // The new page comes in with a quick fade and rise.
+                self.ui.anim.insert(id("prefs-page-t"), 0.0);
+                self.ui.anim_speed.insert(id("prefs-page-t"), 0.0);
             }
         }
+        let close = Rect::new(r.x + 16.0, r.bottom() - 20.0 - 40.0, SIDEBAR_W, 40.0);
+        if self.button("close-prefs", close, s.close, false) {
+            self.ui.prefs_open = false;
+            self.ui.capturing = None;
+            self.ui.editing = None;
+            self.ui.picker_open = false;
+        }
 
-        let c = Rect::new(r.x + 16.0 + SIDEBAR_W + 24.0, r.y + 68.0, r.w - SIDEBAR_W - 16.0 - 24.0 - 28.0, DIALOG.1 - 68.0 - 84.0);
+        // The page: the same margin (28) from the side panel, from the right edge and from the top.
+        let page_t = self.anim_with(id("prefs-page-t"), 1.0, 1500.0);
+        let open_t = self.ui.anim.get(&id("prefs-open")).copied().unwrap_or(1.0).clamp(0.0, 1.0);
+        self.cv.set_alpha(page_t.clamp(0.0, 1.0) * open_t);
+        self.cv.set_offset(0.0, (1.0 - open_t) * 18.0 + (1.0 - page_t) * 8.0);
+        let c0 = Rect::new(r.x + side_w + 28.0, r.y + 28.0, r.w - side_w - 56.0, r.h - 56.0);
+        self.text(names[self.ui.prefs_page.min(5)], c0.x, c0.y + 14.0, 20.0, Weight::Semi, p.on_surface, Align::Left);
+        let c = Rect::new(c0.x, c0.y + 46.0, c0.w, c0.h - 46.0);
         match self.ui.prefs_page {
             0 => self.page_system(c),
             1 => self.page_appearance(c),
@@ -104,13 +125,20 @@ impl Frame<'_> {
             4 => self.page_connection(c),
             _ => self.page_about(c),
         }
+    }
 
-        let close = Rect::new(r.right() - 24.0 - 96.0, r.bottom() - 20.0 - 40.0, 96.0, 40.0);
-        if self.button("close-prefs", close, s.close, false) {
-            self.ui.prefs_open = false;
-            self.ui.capturing = None;
-            self.ui.editing = None;
-        }
+    /// The small colored title of a group of settings; returns where the group's rows start.
+    fn section(&mut self, c: Rect, y: f32, title: &str) -> f32 {
+        let color = self.pal.primary;
+        self.text(title, c.x, y + 9.0, 12.5, Weight::Semi, color, Align::Left);
+        y + 26.0
+    }
+
+    /// A thin line between groups; returns where the next group starts.
+    fn divider(&mut self, c: Rect, y: f32) -> f32 {
+        let color = with_alpha(self.pal.outline, 70);
+        self.cv.fill_rrect(Rect::new(c.x, y + 6.0, c.w, 1.0), 0.5, color);
+        y + 18.0
     }
 
     fn note(&mut self, c: Rect, y: f32, text: &str) -> f32 {
@@ -125,50 +153,135 @@ impl Frame<'_> {
     fn page_system(&mut self, c: Rect) {
         let prefs = self.snap.prefs.clone();
         let s = self.s;
-        let mut y = c.y;
+        let mut y = self.section(c, c.y, s.sec_startup);
         let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("autostart", row, s.autostart, prefs.autostart, true) {
             self.out.actions.push(Action::Autostart(v));
         }
-        y += ROW;
+        y = self.divider(c, y + 48.0 + 10.0);
+        y = self.section(c, y, s.sec_window);
         let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("min-tray", row, s.minimize_tray, prefs.minimize_to_tray, true) {
             self.out.actions.push(Action::MinimizeToTray(v));
         }
-        y += ROW;
-        self.note(c, y + 8.0, s.close_note);
+        self.note(c, y + 48.0 + 8.0, s.close_note);
     }
 
     fn page_appearance(&mut self, c: Rect) {
         let prefs = self.snap.prefs.clone();
         let s = self.s;
-        let p = self.pal;
-        self.text(s.theme, c.x, c.y + 8.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
+        let mut y = self.section(c, c.y, s.sec_colors);
         let labels = [s.theme_auto, s.theme_light, s.theme_dark];
-        if let Some(i) = self.segmented_n("theme", Rect::new(c.x, c.y + 24.0, c.w, 40.0), &labels, prefs.theme as usize) {
+        if let Some(i) = self.segmented_n("theme", Rect::new(c.x, y, c.w, 40.0), &labels, prefs.theme as usize) {
             self.out.actions.push(Action::Theme(i as u8));
         }
-        self.text(s.accent, c.x, c.y + 76.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
-        self.accent_row(Rect::new(c.x, c.y + 92.0, c.w, 36.0), prefs.accent);
-        let row = Rect::new(c.x, c.y + 136.0, c.w, 48.0);
+        y += 40.0 + 12.0;
+        self.accent_row(Rect::new(c.x, y, c.w, 36.0), prefs.accent);
+        let accent_bottom = y + 36.0;
+        y = self.divider(c, accent_bottom + 10.0);
+        y = self.section(c, y, s.sec_motion);
+        let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
             self.out.actions.push(Action::Animations(v));
         }
-        self.text(s.tray_muted, c.x, c.y + 192.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
-        let choices = [s.tray_inverted, s.tray_red];
-        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, c.y + 208.0, c.w, 40.0), &choices, prefs.tray_red as usize) {
-            self.out.actions.push(Action::TrayRed(i == 1));
-        }
-        let row = Rect::new(c.x, c.y + 256.0, c.w, 48.0);
+        y += 48.0;
+        let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("exp-window", row, s.exp_window, prefs.experimental_window, true) {
             self.out.actions.push(Action::ExperimentalWindow(v));
         }
-        self.note(c, c.y + 256.0 + 48.0 + 8.0, s.exp_window_note);
+        y = self.note(c, y + 48.0 + 4.0, s.exp_window_note);
+        y = self.divider(c, y + 6.0);
+        y = self.section(c, y, s.tray_muted);
+        let choices = [s.tray_inverted, s.tray_red];
+        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, y, c.w, 40.0), &choices, prefs.tray_red as usize) {
+            self.out.actions.push(Action::TrayRed(i == 1));
+        }
+        // The color picker floats over the page, below the row of colors.
+        let open = self.ui.picker_open;
+        let t = self.anim_with(id("picker-t"), open as u8 as f32, 900.0);
+        if t > 0.01 {
+            // It grows out of the row of colors.
+            let (alpha, offset) = (self.cv.alpha(), self.cv.offset());
+            self.cv.set_alpha(alpha * t.clamp(0.0, 1.0));
+            self.cv.set_offset(offset.0, offset.1 - (1.0 - t) * 10.0);
+            if !open {
+                self.modal = true;
+            }
+            self.color_picker(Rect::new(c.x, accent_bottom + 8.0, c.w, 112.0), prefs.accent);
+            self.cv.set_alpha(alpha);
+            self.cv.set_offset(offset.0, offset.1);
+        }
+    }
+
+    /// A square of hues (across) and intensities (up and down): what the accent color is made
+    /// from. Dragging in it changes the accent as it goes.
+    fn color_picker(&mut self, r: Rect, chosen: Option<[u8; 3]>) {
+        let p = self.pal;
+        self.shadow(r, 20.0);
+        self.cv.fill_rrect(r, 20.0, p.card);
+        self.cv.stroke_rrect(r, 20.0, 1.0, with_alpha(p.outline, 90));
+        let sq = Rect::new(r.x + 10.0, r.y + 10.0, r.w - 20.0, r.h - 36.0);
+        // The picture of all the colors, with rounded corners.
+        let scale = self.cv.scale;
+        let (w, h) = ((sq.w * scale).round() as u32, (sq.h * scale).round() as u32);
+        if let Some(mut pm) = tiny_skia::Pixmap::new(w.max(1), h.max(1)) {
+            let radius = 14.0 * scale;
+            for y in 0..h {
+                for x in 0..w {
+                    let col = crate::gfx::hsv(x as f32 / w as f32 * 360.0, 1.0 - y as f32 / h as f32, 0.9);
+                    // How far inside the rounded corners this pixel is (a soft edge).
+                    let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let (dx, dy) = ((radius - fx).max(fx - (w as f32 - radius)).max(0.0), (radius - fy).max(fy - (h as f32 - radius)).max(0.0));
+                    let inside = (radius - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+                    let px = &mut pm.data_mut()[((y * w + x) * 4) as usize..][..4];
+                    px[0] = (col[0] as f32 * inside) as u8;
+                    px[1] = (col[1] as f32 * inside) as u8;
+                    px[2] = (col[2] as f32 * inside) as u8;
+                    px[3] = (255.0 * inside) as u8;
+                }
+            }
+            self.cv.composite(&pm, (sq.x * scale).round() as i32, (sq.y * scale).round() as i32);
+        }
+        let wid = id("picker-square");
+        let dragging = self.active_start == Some(wid) && self.input.down;
+        let hover = self.hover(sq);
+        let mut new = None;
+        let from_mouse = |(x, y): (f32, f32)| (((x - sq.x) / sq.w).clamp(0.0, 1.0) * 360.0, 1.0 - ((y - sq.y) / sq.h).clamp(0.0, 1.0));
+        if hover {
+            self.out.hand = true;
+            self.out.hot = wid;
+            if self.input.pressed {
+                self.ui.active = Some(wid);
+                new = Some(from_mouse(self.input.mouse));
+            }
+        }
+        if dragging {
+            new = Some(from_mouse(self.input.mouse));
+        }
+        if let Some((h, s)) = new {
+            self.ui.pick = (h, s);
+            let last = self.ui.last_send.get(&wid).copied().unwrap_or(0);
+            if self.input.now_ms.saturating_sub(last) >= 60 || self.input.released {
+                self.ui.last_send.insert(wid, self.input.now_ms);
+                self.out.actions.push(Action::Accent(Some(crate::gfx::hsv(h, s, 0.9)[..3].try_into().unwrap_or([0x67, 0x50, 0xa4]))));
+            }
+        }
+        let (h, s) = if chosen.is_some() || new.is_some() { self.ui.pick } else { (270.0, 0.5) };
+        let (mx, my) = (sq.x + h / 360.0 * sq.w, sq.y + (1.0 - s) * sq.h);
+        let press = self.anim(wid ^ 1, dragging as u8 as f32);
+        self.cv.fill_circle(mx, my, 10.0 + 3.0 * press, [255, 255, 255, 255]);
+        self.cv.fill_circle(mx, my, 7.0 + 3.0 * press, crate::gfx::hsv(h, s, 0.9));
+        self.text(self.s.pick_hint, r.x + 14.0, r.bottom() - 13.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Left);
+        // A click outside the picker closes it.
+        let (px, py) = self.input.mouse;
+        if self.input.pressed && !r.contains(px, py) && !self.ui.picker_swatch.contains(px, py) {
+            self.ui.picker_open = false;
+        }
     }
 
     /// The accent color: "Windows" (the default) and a few colors to choose from.
     fn accent_row(&mut self, r: Rect, chosen: Option<[u8; 3]>) {
-        const COLORS: [[u8; 3]; 8] = [
+        const COLORS: [[u8; 3]; 7] = [
             [0x67, 0x50, 0xa4], // the logo's purple
             [0x1a, 0x73, 0xe8],
             [0x00, 0x89, 0x7b],
@@ -176,7 +289,6 @@ impl Frame<'_> {
             [0xf5, 0x7c, 0x00],
             [0xd3, 0x2f, 0x2f],
             [0xd8, 0x1b, 0x60],
-            [0x60, 0x7d, 0x8b],
         ];
         let p = self.pal;
         let dark = p.dark;
@@ -216,20 +328,49 @@ impl Frame<'_> {
             }
             x += 36.0;
         }
+        // The last one opens the color picker (it shows the color when a custom one is chosen).
+        let swatch = Rect::new(x, r.y + 2.0, 32.0, 32.0);
+        self.ui.picker_swatch = swatch;
+        let cid = id("accent-custom");
+        let (hover, clicked) = self.click_area(cid, swatch, true);
+        let custom = chosen.filter(|c| !COLORS.contains(c));
+        let t = self.anim(cid ^ 2, custom.is_some() as u8 as f32);
+        let open = self.anim(cid ^ 3, self.ui.picker_open as u8 as f32);
+        let grow = 1.0 + 0.12 * hover as u8 as f32 + 0.06 * open;
+        match custom {
+            Some(rgb) => {
+                let pr = crate::theme::palette(Some(rgb), dark);
+                self.cv.fill_circle(swatch.cx(), swatch.cy(), 16.0 * grow, pr.primary);
+                self.cv.stroke_rrect(Rect::new(swatch.cx() - 17.5, swatch.cy() - 17.5, 35.0, 35.0), 17.5, 2.0, with_alpha(p.on_surface, (t * 255.0) as u8));
+                self.cv.icon_check(swatch.cx(), swatch.cy(), 16.0, with_alpha(pr.on_primary, (t * 255.0) as u8));
+            }
+            None => self.cv.fill_wheel(swatch.cx(), swatch.cy(), 16.0 * grow),
+        }
+        if clicked {
+            self.ui.picker_open = !self.ui.picker_open;
+            if self.ui.picker_open {
+                if let Some(c) = chosen {
+                    self.ui.pick = crate::gfx::hue_sat([c[0], c[1], c[2], 255]);
+                }
+            }
+        }
     }
 
     fn page_sounds(&mut self, c: Rect) {
         let prefs = self.snap.prefs.clone();
         let s = self.s;
-        let row = Rect::new(c.x, c.y, c.w, 48.0);
+        let mut y = self.section(c, c.y, s.sec_alerts);
+        let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("mute-sound", row, s.mute_sound, prefs.mute_sound, true) {
             self.out.actions.push(Action::MuteSound(v));
         }
-        let row = Rect::new(c.x, c.y + ROW, c.w, 48.0);
+        y += ROW;
+        let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("link-sound", row, s.link_sound, prefs.link_sound, true) {
             self.out.actions.push(Action::LinkSound(v));
         }
-        let row = Rect::new(c.x, c.y + 2.0 * ROW, c.w, 48.0);
+        y = self.divider(c, y + ROW);
+        let row = Rect::new(c.x, y, c.w, 48.0);
         let any = prefs.mute_sound || prefs.link_sound;
         if let Some(v) = self.switch_row("mute-vary", row, s.mute_vary, prefs.mute_vary, any) {
             self.out.actions.push(Action::MuteVary(v));
@@ -238,11 +379,12 @@ impl Frame<'_> {
 
     fn page_connection(&mut self, c: Rect) {
         let s = self.s;
+        let y = self.section(c, c.y, s.sec_computer);
         let shown = if self.snap.prefs.pc_name.is_empty() { self.snap.pc_name.clone() } else { self.snap.prefs.pc_name.clone() };
-        if let Some(name) = self.text_field("pc-name", Rect::new(c.x, c.y, c.w, 56.0), s.pc_name_label, &shown) {
+        if let Some(name) = self.text_field("pc-name", Rect::new(c.x, y, c.w, 56.0), s.pc_name_label, &shown) {
             self.out.actions.push(Action::PcName(name));
         }
-        self.note(c, c.y + 78.0, s.pc_name_note);
+        self.note(c, y + 56.0 + 16.0, s.pc_name_note);
     }
 
     fn page_about(&mut self, c: Rect) {
@@ -327,7 +469,7 @@ impl Frame<'_> {
             self.modal = saved_modal || !list.contains(mx, my);
 
             // What it does.
-            let act = Rect::new(c.x, top + 6.0, 168.0, 44.0);
+            let act = Rect::new(c.x, top + 6.0, 150.0, 44.0);
             let aid = id(&format!("sc-act{i}"));
             let (hover, clicked) = self.click_area(aid, act, item.enabled || true);
             let a = self.dim(item.enabled);
@@ -356,7 +498,7 @@ impl Frame<'_> {
             }
 
             // Its keys.
-            let key = Rect::new(act.right() + 8.0, top + 6.0, 118.0, 44.0);
+            let key = Rect::new(act.right() + 8.0, top + 6.0, 108.0, 44.0);
             let capturing = self.ui.capturing == Some(i);
             let text = if capturing {
                 s.shortcut_press.to_string()
