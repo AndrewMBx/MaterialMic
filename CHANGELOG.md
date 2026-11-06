@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.42] - 2026-11-06
+
+### Receiver (Windows)
+- New switch in Appearance, "Color only on buttons": the window, cards and text stay gray and only
+  the buttons, switches and other marks of the accent have its color.
+- The tray icon choice (inverted or red when muted) moved to the System page to make room.
+
 ## [0.0.41] - 2026-11-06
 
 ### Receiver (Windows)

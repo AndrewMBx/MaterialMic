@@ -116,6 +116,12 @@ pub fn oklch(l: f32, c: f32, h: f32) -> Color {
 const NEUTRAL_CHROMA: f32 = 0.02;
 
 pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
+    palette_with(accent, dark, false)
+}
+
+/// The palette; with `plain` only the buttons and other marks of the accent have its color, and
+/// the surfaces and the text are gray.
+pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette {
     let seed = accent.unwrap_or(DEFAULT_ACCENT);
     let (h, c0) = hue_chroma(seed);
     // A gray accent makes a gray app: how light the gray was chosen decides how light the main
@@ -125,7 +131,9 @@ pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
     let gray = (seed[0] as f32 + seed[1] as f32 + seed[2] as f32) / 765.0;
     let c = if neutral { 0.0 } else { c0.clamp(0.06, 0.15) };
     let t = |l: f32, k: f32| oklch(l, c * k, h);
-    let n = |l: f32, chroma: f32| oklch(l, if neutral { 0.0 } else { chroma }, h);
+    let n = |l: f32, chroma: f32| oklch(l, if neutral || plain { 0.0 } else { chroma }, h);
+    // The soft fills behind selected and idle buttons: gray too when the surfaces are plain.
+    let soft = |l: f32, k: f32| if plain { oklch(l, 0.0, h) } else { t(l, k) };
     let primary_l = match (neutral, dark) {
         (false, true) => 0.80,
         (false, false) => 0.50,
@@ -143,8 +151,8 @@ pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
             on_primary: on_main(t(0.27, 0.8)),
             primary_container: t(0.38, 0.8),
             on_primary_container: t(0.92, 0.4),
-            secondary_container: t(0.36, 0.25),
-            on_secondary_container: t(0.90, 0.2),
+            secondary_container: soft(0.36, 0.25),
+            on_secondary_container: soft(0.90, 0.2),
             surface: n(0.19, 0.012),
             card: n(0.235, 0.015),
             card_high: n(0.285, 0.017),
@@ -164,8 +172,8 @@ pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
             on_primary: on_main(n(0.99, 0.005)),
             primary_container: t(0.90, 0.55),
             on_primary_container: t(0.28, 0.9),
-            secondary_container: t(0.91, 0.22),
-            on_secondary_container: t(0.30, 0.3),
+            secondary_container: soft(0.91, 0.22),
+            on_secondary_container: soft(0.30, 0.3),
             surface: n(0.985, 0.006),
             card: n(0.95, 0.012),
             card_high: n(0.92, 0.015),
@@ -209,6 +217,20 @@ mod tests {
         assert!(lum(palette(Some([0, 0, 0]), true).primary) > lum(palette(Some([0, 0, 0]), false).primary));
         // A color keeps its color.
         assert!(!gray(palette(Some([0x1a, 0x73, 0xe8]), false).primary));
+    }
+
+    #[test]
+    fn plain_surfaces_are_gray_and_the_accent_stays_on_the_buttons() {
+        let gray = |c: Color| c[0] == c[1] && c[1] == c[2];
+        for dark in [false, true] {
+            let tinted = palette_with(Some([0x1a, 0x73, 0xe8]), dark, false);
+            let plain = palette_with(Some([0x1a, 0x73, 0xe8]), dark, true);
+            assert!(!gray(tinted.card) && !gray(tinted.secondary_container));
+            for c in [plain.surface, plain.card, plain.card_high, plain.on_surface, plain.outline, plain.secondary_container] {
+                assert!(gray(c), "{c:?}");
+            }
+            assert!(!gray(plain.primary) && plain.primary == tinted.primary);
+        }
     }
 
     #[test]

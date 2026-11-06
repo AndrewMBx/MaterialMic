@@ -164,7 +164,13 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("min-tray", row, s.minimize_tray, prefs.minimize_to_tray, true) {
             self.out.actions.push(Action::MinimizeToTray(v));
         }
-        self.note(c, y + 48.0 + 8.0, s.close_note);
+        y = self.note(c, y + 48.0 + 8.0, s.close_note);
+        y = self.divider(c, y + 6.0);
+        y = self.section(c, y, s.tray_muted);
+        let choices = [s.tray_inverted, s.tray_red];
+        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, y, c.w, 40.0), &choices, prefs.tray_red as usize) {
+            self.out.actions.push(Action::TrayRed(i == 1));
+        }
     }
 
     fn page_appearance(&mut self, c: Rect) {
@@ -178,7 +184,11 @@ impl Frame<'_> {
         y += 40.0 + 12.0;
         self.accent_row(Rect::new(c.x, y, c.w, 36.0), prefs.accent);
         let accent_bottom = y + 36.0;
-        y = self.divider(c, accent_bottom + 10.0);
+        let row = Rect::new(c.x, accent_bottom + 6.0, c.w, 48.0);
+        if let Some(v) = self.switch_row("plain-surfaces", row, s.plain_surfaces, prefs.plain_surfaces, true) {
+            self.out.actions.push(Action::PlainSurfaces(v));
+        }
+        y = self.divider(c, accent_bottom + 6.0 + 48.0 + 4.0);
         y = self.section(c, y, s.sec_motion);
         let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
@@ -189,13 +199,7 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("exp-window", row, s.exp_window, prefs.experimental_window, true) {
             self.out.actions.push(Action::ExperimentalWindow(v));
         }
-        y = self.note(c, y + 48.0 + 4.0, s.exp_window_note);
-        y = self.divider(c, y + 6.0);
-        y = self.section(c, y, s.tray_muted);
-        let choices = [s.tray_inverted, s.tray_red];
-        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, y, c.w, 40.0), &choices, prefs.tray_red as usize) {
-            self.out.actions.push(Action::TrayRed(i == 1));
-        }
+        self.note(c, y + 48.0 + 4.0, s.exp_window_note);
         // The color picker floats over the page, below the row of colors.
         let open = self.ui.picker_open;
         let t = self.anim_with(id("picker-t"), open as u8 as f32, 900.0);

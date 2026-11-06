@@ -87,6 +87,9 @@ pub struct Settings {
     /// The accent color the person chose (None: the one Windows uses).
     #[serde(default)]
     pub accent: Option<[u8; 3]>,
+    /// Only the buttons (and other marks) have the accent color; the rest of the window is gray.
+    #[serde(default)]
+    pub plain_surfaces: bool,
     /// The tray and taskbar icon turns red when muted (otherwise it takes the opposite theme).
     #[serde(default)]
     pub tray_red: bool,
@@ -139,6 +142,7 @@ impl Default for Settings {
             animations: true,
             experimental_window: false,
             accent: None,
+            plain_surfaces: false,
             tray_red: false,
             mute_sound: true,
             mute_vary: true,

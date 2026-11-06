@@ -144,6 +144,8 @@ pub struct Prefs {
     pub experimental_window: bool,
     /// The accent color chosen in the preferences (None: Windows').
     pub accent: Option<[u8; 3]>,
+    /// Only the buttons have the accent color; the rest is gray.
+    pub plain_surfaces: bool,
     /// The tray and taskbar icon turns red when muted.
     pub tray_red: bool,
     pub mute_sound: bool,
@@ -221,6 +223,7 @@ pub enum Action {
     Accent(Option<[u8; 3]>),
     /// The accent while it is being dragged: shown at once, saved when the drag ends.
     AccentLive([u8; 3]),
+    PlainSurfaces(bool),
     TrayRed(bool),
     PcName(String),
     OpenUrl(String),
@@ -417,7 +420,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, experimental_window: settings.experimental_window, accent: settings.accent, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, experimental_window: settings.experimental_window, accent: settings.accent, plain_surfaces: settings.plain_surfaces, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -505,6 +508,9 @@ impl App {
             }
             Action::AccentLive(color) => {
                 self.server.store.change_settings_unsaved(|s| s.accent = Some(color));
+            }
+            Action::PlainSurfaces(v) => {
+                let _ = self.server.store.update_settings(|s| s.plain_surfaces = v);
             }
             Action::TrayRed(v) => {
                 let _ = self.server.store.update_settings(|s| s.tray_red = v);

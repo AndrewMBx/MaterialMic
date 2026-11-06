@@ -43,7 +43,7 @@ fn snapshot(connected: bool) -> Snapshot {
         trying: None,
         failed: None,
         stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
-        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, experimental_window: false, accent: None, tray_red: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
+        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, experimental_window: false, accent: None, plain_surfaces: false, tray_red: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
         version: "0.0.10",
         pairing: None,
     }
@@ -53,7 +53,7 @@ fn shot(dir: &str, name: &str, snap: &Snapshot, accent: [u8; 3], dark: bool, sca
     let strings = if name.starts_with("en") { &EN } else { &PT };
     let mut cv = Canvas::new((size.0 * scale) as u32, (size.1 * scale) as u32, scale).unwrap();
     cv.set_lcd(!name.contains("gray"));
-    let mut ui = Ui::new(palette(Some(accent), dark), strings);
+    let mut ui = Ui::new(materialmic::theme::palette_with(Some(accent), dark, snap.prefs.plain_surfaces), strings);
     setup(&mut ui, &mut cv, snap);
     let t = std::time::Instant::now();
     // Let everything that animates (a dialog opening) come to rest first.
@@ -123,6 +123,14 @@ fn main() {
     });
     for (name, dark, gray) in [("dark-black", true, [0x10, 0x10, 0x10]), ("dark-white", true, [0xf0, 0xf0, 0xf0]), ("light-black", false, [0x10, 0x10, 0x10]), ("light-white", false, [0xf0, 0xf0, 0xf0])] {
         shot(&dir, &format!("prefs-gray-{name}"), &snapshot(true), gray, dark, 1.0, size, |ui, cv, snap| {
+            click(ui, cv, snap, (562.0, 26.0));
+            click(ui, cv, snap, (96.0, 134.0 + 48.0));
+        });
+    }
+    for (name, dark) in [("dark", true), ("light", false)] {
+        let mut plain = snapshot(true);
+        plain.prefs.plain_surfaces = true;
+        shot(&dir, &format!("prefs-plain-{name}"), &plain, blue, dark, 1.0, size, |ui, cv, snap| {
             click(ui, cv, snap, (562.0, 26.0));
             click(ui, cv, snap, (96.0, 134.0 + 48.0));
         });

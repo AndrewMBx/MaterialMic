@@ -306,6 +306,7 @@ struct Shell {
     /// The darkness the open window was last painted with.
     shown_dark: bool,
     shown_accent: Option<[u8; 3]>,
+    shown_plain: bool,
     accent: Option<[u8; 3]>,
     start: Instant,
     last_theme_check: Instant,
@@ -353,7 +354,7 @@ fn accent_now(sh: &Shell) -> Option<[u8; 3]> {
 }
 
 fn palette_now(sh: &Shell) -> Palette {
-    theme::palette(accent_now(sh), effective_dark(sh))
+    theme::palette_with(accent_now(sh), effective_dark(sh), sh.snap.prefs.plain_surfaces)
 }
 
 // ----- starting ----------------------------------------------------------------------------
@@ -463,6 +464,7 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 dark: crate::accent::apps_use_dark(),
                 shown_dark: false,
                 shown_accent: None,
+                shown_plain: false,
                 accent: crate::accent::system_accent_rgb(),
                 start: Instant::now(),
                 last_theme_check: Instant::now(),
@@ -1358,6 +1360,7 @@ fn show_window() {
         with_shell(|sh| {
             sh.shown_dark = effective_dark(sh);
             sh.shown_accent = accent_now(sh);
+            sh.shown_plain = sh.snap.prefs.plain_surfaces;
             sh.window_pixels = [Vec::new(), Vec::new()];
             kick_beacon(sh);
             let mut win = win;
@@ -1803,7 +1806,8 @@ fn paint_allowed(sh: &mut Shell) -> bool {
 /// to the new colors. Returns whether they changed.
 fn refresh_theme(sh: &mut Shell, prefs_changed: bool) -> bool {
     let accent = accent_now(sh);
-    let (dark, accent_changed) = (effective_dark(sh), accent != sh.shown_accent);
+    let plain = sh.snap.prefs.plain_surfaces;
+    let (dark, accent_changed) = (effective_dark(sh), accent != sh.shown_accent || plain != sh.shown_plain);
     if prefs_changed || dark != sh.shown_dark || accent_changed {
         kick_beacon(sh);
     }
@@ -1812,6 +1816,7 @@ fn refresh_theme(sh: &mut Shell, prefs_changed: bool) -> bool {
     }
     sh.shown_dark = dark;
     sh.shown_accent = accent;
+    sh.shown_plain = plain;
     let pal = palette_now(sh);
     if let Some(win) = sh.win.as_mut() {
         win.ui.set_theme(pal);
