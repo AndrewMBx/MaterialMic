@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.38] - 2026-11-06
+
+### Receiver (Windows)
+- Tray menu: the disconnect button moved up to the corner of the header (next to the phone's name);
+  with a phone connected, "Mute" takes the whole row.
+- Connecting: the phone no longer starts flying before it has answered (that made the animation
+  play twice and showed an empty microphone card while waiting). The list stays as it is and, only
+  if the call takes more than about half a second, a ring grows around the phone's picture; a quick
+  connection never shows it.
+
 ## [0.0.37] - 2026-11-06
 
 ### Receiver (Windows)

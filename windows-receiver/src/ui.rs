@@ -157,9 +157,8 @@ pub struct Ui {
     joining: bool,
     /// Name of the phone that is (or was last) connected: the picture it flies to or from.
     joined_name: String,
-    /// A phone is being called: the phone already goes to its stand, and comes back if the call
-    /// fails.
-    pending: bool,
+    /// When the call to a phone started (None when no phone is being called).
+    trying_since: Option<u64>,
     /// The phone is connected, or on its way (called).
     want: bool,
     /// The accent color picker: whether it is open, the hue and intensity last chosen in it, and
@@ -275,7 +274,7 @@ impl Ui {
             coil: 1.0,
             joining: false,
             joined_name: String::new(),
-            pending: false,
+            trying_since: None,
             want: false,
             picker_open: false,
             tray_list: false,
@@ -1081,16 +1080,13 @@ impl Frame<'_> {
     /// phone flies between the two, overshooting a little and settling like a coil.
     fn left_card(&mut self, a: Rect) {
         let connected = self.snap.phone.is_some();
-        // A phone being called already starts toward its stand, so the connection does not make
-        // the animation wait: if the call fails, it goes back.
-        let pending = !connected && self.snap.trying.is_some();
-        let want = connected || pending;
-        self.ui.pending = pending;
+        let want = connected;
         self.ui.want = want;
-        if let Some(tid) = self.snap.trying.as_ref().filter(|_| pending) {
-            if let Some((_, name)) = self.snap.phones.iter().find(|(pid, _)| pid == tid) {
-                self.ui.joined_name = name.clone();
-            }
+        // How long the call has lasted (a loading ring only shows when it takes a while).
+        if self.snap.trying.is_some() {
+            self.ui.trying_since.get_or_insert(self.input.now_ms);
+        } else {
+            self.ui.trying_since = None;
         }
         let target = want as u8 as f32;
         // `join` goes smoothly from 0 to 1 and decides what is shown; `coil` goes the same way but
@@ -1114,14 +1110,6 @@ impl Frame<'_> {
         if !self.ui.joining {
             match self.snap.phone.clone() {
                 Some(phone) => self.microphone_card(a, phone),
-                None if pending => {
-                    // Calling: the card of the microphone waits, unavailable until it answers.
-                    let was_modal = self.modal;
-                    self.modal = true;
-                    let phone = self.waiting_phone();
-                    self.microphone_card(a, phone);
-                    self.modal = was_modal;
-                }
                 None => self.empty_card(a),
             }
             return;
@@ -1138,10 +1126,10 @@ impl Frame<'_> {
         self.cv.set_alpha(list);
         self.cv.set_offset(0.0, coil * 20.0);
         self.empty_card(a);
-        self.modal = was_modal || !want || pending;
+        self.modal = was_modal || !want;
         self.cv.set_alpha(mic);
         self.cv.set_offset(0.0, (1.0 - coil) * 20.0);
-        let shown = if pending { Some(self.waiting_phone()) } else { self.snap.phone.clone().or_else(|| self.ui.last_phone.clone()) };
+        let shown = self.snap.phone.clone().or_else(|| self.ui.last_phone.clone());
         if let Some(phone) = shown {
             self.microphone_card(a, phone);
         }
@@ -1149,13 +1137,6 @@ impl Frame<'_> {
         self.cv.set_alpha(1.0);
         self.cv.set_offset(0.0, 0.0);
         self.join_overlay();
-    }
-
-    /// What the microphone card shows while a phone is being called: the usual, not muted.
-    fn waiting_phone(&self) -> crate::app::PhoneState {
-        let mut phone = self.ui.last_phone.clone().unwrap_or_else(|| crate::app::PhoneState { volume: 1.0, noise: true, ..Default::default() });
-        phone.muted = false;
-        phone
     }
 
     /// The stand of the microphone icon, fading in (and rising a little) as the phone joins it.
@@ -1188,7 +1169,7 @@ impl Frame<'_> {
         let flat = 1.0 - smooth(((e - 0.05) / 0.5).clamp(0.0, 1.0));
         crate::logo::draw_phone_at(self.cv, at.0, at.1, size, lerp(from_color, fg, e), flat);
         // Landing: a ring spreads from the button.
-        if self.ui.want && !self.ui.pending {
+        if self.ui.want {
             let t = ((join - 0.55) / 0.45).clamp(0.0, 1.0);
             if t > 0.0 && t < 1.0 {
                 let rr = 32.0 + 22.0 * smooth(t);
@@ -1204,6 +1185,8 @@ impl Frame<'_> {
         let phones = self.snap.phones.clone();
         // The row of the phone that connected (or is leaving): its picture is what flies.
         let flying = phones.iter().take(3).position(|(_, n)| *n == self.ui.joined_name).unwrap_or(0);
+        // The row of the phone being called.
+        let flying_call = self.snap.trying.as_ref().and_then(|t| phones.iter().take(3).position(|(pid, _)| pid == t)).unwrap_or(usize::MAX);
         let mut y = r.y + 62.0;
         for (i, (pid, name)) in phones.iter().take(3).enumerate() {
             let row = Rect::new(r.x + 12.0, y, r.w - 24.0, 56.0);
@@ -1230,10 +1213,13 @@ impl Frame<'_> {
                 let (w, h) = (0.4 * s * (1.0 + 0.10 * crouch), 0.76 * s * (1.0 - 0.14 * crouch));
                 self.cv.fill_rrect(Rect::new(glyph_at.0 - w / 2.0, glyph_at.1 - h / 2.0, w, h), 0.08 * s, glyph);
             }
-            if trying {
-                // Calling: a ring goes around the picture.
+            // Calling: if it takes a while, a ring grows around the picture and goes around. A quick
+            // connection never shows it.
+            let slow = trying && i == flying_call && self.call_is_slow();
+            let ring = self.anim_with(id(&format!("calling{i}")), slow as u8 as f32, 500.0);
+            if ring > 0.01 {
                 let turn = (self.input.now_ms % 1100) as f32 / 1100.0;
-                self.cv.icon_spinner(avatar.cx(), avatar.cy(), 22.5, turn, 2.5, p.primary);
+                self.cv.icon_spinner(avatar.cx(), avatar.cy(), 16.0 + 6.5 * ring, turn, 2.6 * ring, with_alpha(p.primary, (ring * 255.0) as u8));
                 self.out.animating = true;
             }
             let shown = self.cv.fit(name, row.w - 8.0 - 40.0 - 12.0 - 100.0 - 12.0, 14.0, Weight::Semi);
@@ -1278,7 +1264,7 @@ impl Frame<'_> {
         let muted = self.held(mute_id, phone.muted as u8 as f32) > 0.5;
         // A phone that was already muted when it connected shows it after it has landed: the
         // color changes and the bar comes in then, instead of being there from the first frame.
-        let shown_muted = muted && !self.ui.pending && (!self.ui.joining || !self.ui.want);
+        let shown_muted = muted && (!self.ui.joining || !self.ui.want);
         let btn = Rect::new(x, r.y + PAD + 4.0, 60.0, 60.0);
         let (hover, clicked) = self.click_area(mute_id, btn, true);
         let t = self.anim(id("mute-shape"), (shown_muted || hover) as u8 as f32);
@@ -1286,15 +1272,8 @@ impl Frame<'_> {
         let tm = self.anim_with(id("mute-color"), shown_muted as u8 as f32, 220.0);
         let (bg, fg) = (lerp(p.primary, p.error_container, tm), lerp(p.on_primary, p.on_error_container, tm));
         let radius = (18.0 + 12.0 * t) * (1.0 - 0.35 * press);
-        // Calling: a ring grows around the button and goes around until the phone answers.
-        let ring = self.anim_with(id("mic-calling"), (self.ui.pending && self.ui.join > 0.9) as u8 as f32, 500.0);
-        if ring > 0.01 {
-            let turn = (self.input.now_ms % 1100) as f32 / 1100.0;
-            self.cv.icon_spinner(btn.cx(), btn.cy(), 31.0 + 7.0 * ring, turn, 3.0 * ring, with_alpha(p.primary, (ring * 255.0) as u8));
-            self.out.animating = true;
-        }
         // Landing: the button swells a little while the phone settles into the stand.
-        let swell = if self.ui.joining && self.ui.want && !self.ui.pending { (self.ui.coil - 1.0).max(0.0) * 18.0 } else { 0.0 };
+        let swell = if self.ui.joining && self.ui.want { (self.ui.coil - 1.0).max(0.0) * 18.0 } else { 0.0 };
         self.cv.fill_rrect(Rect::new(btn.x - swell, btn.y - swell, btn.w + 2.0 * swell, btn.h + 2.0 * swell), radius + swell, bg);
         self.ui.mic_btn = Some((btn, bg, fg, radius));
         let (slash, tilt) = self.slash_and_tilt("mute-slash", shown_muted, 170.0);
@@ -1722,6 +1701,11 @@ impl Frame<'_> {
 
     // ----- the tray menu -----------------------------------------------------------------
 
+    /// A call to a phone has lasted long enough that it is worth showing a loading ring.
+    fn call_is_slow(&self) -> bool {
+        self.ui.trying_since.map(|t| self.input.now_ms.saturating_sub(t) > 450).unwrap_or(false)
+    }
+
     /// The tray menu's main row: a split button. With no phone connected it connects the paired
     /// phone that is near (and the part beside it opens the list of phones, or is a "+" to pair a
     /// new one); with a phone connected it mutes, and the part beside it disconnects. The two
@@ -1736,7 +1720,8 @@ impl Frame<'_> {
         let can_connect = near.is_some() && !trying;
         let tj = self.anim_with(id("tray-join"), connected as u8 as f32, 420.0);
         let coil = self.spring_with(id("tray-coil"), connected as u8 as f32, 330.0, 0.55);
-        let main = Rect::new(r.x, r.y, r.w - 56.0, r.h);
+        // Connected, the main part takes the whole row (the disconnect button is up in the header).
+        let main = Rect::new(r.x, r.y, r.w - 56.0 * (1.0 - tj), r.h);
         let side = Rect::new(r.right() - 52.0, r.y, 52.0, r.h);
 
         // ----- the main part -----
@@ -1750,7 +1735,7 @@ impl Frame<'_> {
         let a_on = self.anim_with(wid ^ 6, enabled as u8 as f32, 500.0);
         let a = (90.0 + 165.0 * a_on) as u8;
         let (bg, fg) = (lerp(p.primary, p.error_container, tm), lerp(p.on_primary, p.on_error_container, tm));
-        let inner = 8.0 - 3.0 * press;
+        let inner = (8.0 + 14.0 * tj) - 3.0 * press;
         let outer = 22.0 - 6.0 * press;
         self.cv.fill_rrect4(main, [outer, inner, inner, outer], with_alpha(bg, a));
         self.cv.fill_rrect4(main, [outer, inner, inner, outer], with_alpha(fg, (22.0 * glow) as u8));
@@ -1773,10 +1758,10 @@ impl Frame<'_> {
             self.cv.set_alpha(keep * smooth(((tj - 0.35) / 0.65).clamp(0.0, 1.0)));
             crate::logo::draw_mic_part(self.cv, cx, cy, size, with_alpha(fg, a), 0.0, crate::logo::MicPart::Handler);
             self.cv.set_alpha(keep);
-            if trying {
+            let grow = self.anim_with(wid ^ 9, (trying && self.call_is_slow()) as u8 as f32, 500.0);
+            if grow > 0.01 {
                 let turn = (self.input.now_ms % 1100) as f32 / 1100.0;
-                let grow = self.anim_with(wid ^ 9, 1.0, 600.0);
-                self.cv.icon_spinner(cx, cy, 17.0 * grow, turn, 2.2, with_alpha(fg, (a as f32 * grow) as u8));
+                self.cv.icon_spinner(cx, cy, 11.0 + 6.0 * grow, turn, 2.2 * grow, with_alpha(fg, (a as f32 * grow) as u8));
                 self.out.animating = true;
             }
         }
@@ -1811,37 +1796,27 @@ impl Frame<'_> {
             }
         }
 
-        // ----- the part beside it -----
+        // ----- the part beside it (it goes away when the phone connects) -----
         let sid = id("tray-side");
         let dropdown = !connected && phones.len() > 1;
-        let (shover, sclicked) = self.click_area(sid, side, !trying);
+        let (shover, sclicked) = self.click_area(sid, side, !trying && !connected);
         let spress = self.anim(sid ^ 1, (shover && self.pressed(sid)) as u8 as f32);
         let sglow = self.anim(sid ^ 4, shover as u8 as f32);
         let sinner = 8.0 - 3.0 * spress;
         let souter = 22.0 - 6.0 * spress;
-        let tint = self.anim(sid ^ 2, (shover && connected) as u8 as f32);
-        let sbg = lerp(p.secondary_container, p.error_container, tint);
-        let sfg = lerp(p.on_secondary_container, p.on_error_container, tint);
-        let sa = (90.0 + 165.0 * self.anim_with(sid ^ 6, (!trying) as u8 as f32, 500.0)) as u8;
-        self.cv.fill_rrect4(side, [sinner, souter, souter, sinner], with_alpha(sbg, sa));
-        self.cv.fill_rrect4(side, [sinner, souter, souter, sinner], with_alpha(sfg, (22.0 * sglow) as u8));
+        let sa = ((90.0 + 165.0 * self.anim_with(sid ^ 6, (!trying) as u8 as f32, 500.0)) * (1.0 - smooth((tj / 0.6).clamp(0.0, 1.0)))) as u8;
+        self.cv.fill_rrect4(side, [sinner, souter, souter, sinner], with_alpha(p.secondary_container, sa));
+        self.cv.fill_rrect4(side, [sinner, souter, souter, sinner], with_alpha(p.on_secondary_container, (22.0 * sglow * (sa as f32 / 255.0)) as u8));
         let list_t = self.anim(sid ^ 3, (self.ui.tray_list && dropdown) as u8 as f32);
         let hop = self.spring_with(sid ^ 8, shover as u8 as f32, 520.0, 0.35);
         let size = 22.0 * (1.0 + 0.12 * hop - 0.12 * spress);
-        let keep = self.cv.alpha();
-        self.cv.set_alpha(keep * (1.0 - smooth((tj / 0.5).clamp(0.0, 1.0))));
         if dropdown {
-            self.cv.icon_chevron_turn(side.cx(), side.cy(), size, with_alpha(sfg, sa), list_t);
+            self.cv.icon_chevron_turn(side.cx(), side.cy(), size, with_alpha(p.on_secondary_container, sa), list_t);
         } else {
-            self.cv.icon_plus(side.cx(), side.cy(), size, with_alpha(sfg, sa));
+            self.cv.icon_plus(side.cx(), side.cy(), size, with_alpha(p.on_secondary_container, sa));
         }
-        self.cv.set_alpha(keep * smooth(((tj - 0.5) / 0.5).clamp(0.0, 1.0)));
-        self.cv.icon_power(side.cx(), side.cy(), size, with_alpha(sfg, sa));
-        self.cv.set_alpha(keep);
         if sclicked {
-            if connected {
-                self.out.actions.push(Action::Disconnect);
-            } else if dropdown {
+            if dropdown {
                 self.ui.tray_list = !self.ui.tray_list;
             } else {
                 self.out.menu = Some(MenuCmd::Open);
@@ -1944,8 +1919,30 @@ impl Frame<'_> {
         } else {
             (s.waiting.to_string(), self.snap.pc_name.clone())
         };
-        let title = self.cv.fit(&title, w - 76.0, 15.0, Weight::Semi);
-        let sub = self.cv.fit(&sub, w - 76.0, 12.0, Weight::Regular);
+        // The disconnect button, in the corner, grows in when a phone is connected.
+        let bye_t = self.anim_with(id("tray-bye-t"), connected as u8 as f32, 500.0);
+        let room = 52.0 * bye_t;
+        let title = self.cv.fit(&title, w - 76.0 - room, 15.0, Weight::Semi);
+        let sub = self.cv.fit(&sub, w - 76.0 - room, 12.0, Weight::Regular);
+        if bye_t > 0.01 {
+            let bye = Rect::new(x + w - 48.0, y + 12.0, 40.0, 40.0);
+            let bid = id("tray-bye");
+            let (bhover, bclicked) = self.click_area(bid, bye, connected);
+            let bt = self.anim(bid ^ 2, bhover as u8 as f32);
+            let bpress = self.anim(bid ^ 1, (bhover && self.pressed(bid)) as u8 as f32);
+            let hop = self.spring_with(bid ^ 8, bhover as u8 as f32, 520.0, 0.35);
+            let sc = (0.6 + 0.4 * bye_t.min(1.0)) * (1.0 - 0.1 * bpress);
+            let keep = self.cv.alpha();
+            self.cv.set_alpha(keep * bye_t.clamp(0.0, 1.0));
+            let rad = 20.0 * sc - 8.0 * bpress;
+            let box_ = Rect::new(bye.cx() - 20.0 * sc, bye.cy() - 20.0 * sc, 40.0 * sc, 40.0 * sc);
+            self.cv.fill_rrect(box_, rad, lerp(p.secondary_container, p.error_container, bt));
+            self.cv.icon_power(bye.cx(), bye.cy(), 22.0 * sc * (1.0 + 0.1 * hop), lerp(p.on_secondary_container, p.on_error_container, bt));
+            self.cv.set_alpha(keep);
+            if bclicked {
+                self.out.actions.push(Action::Disconnect);
+            }
+        }
         self.text(&title, x + 60.0, y + 24.0, 15.0, Weight::Semi, p.on_surface, Align::Left);
         self.text(&sub, x + 60.0, y + 43.0, 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
         y += 64.0 + 4.0;
