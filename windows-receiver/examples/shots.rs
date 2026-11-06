@@ -121,7 +121,13 @@ fn main() {
         click(ui, cv, snap, (629.0, 229.0));
         click(ui, cv, snap, (420.0, 290.0));
     });
-    shot(&dir, "prefs-keys-popup-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| {
+    for (name, dark, gray) in [("dark-black", true, [0x10, 0x10, 0x10]), ("dark-white", true, [0xf0, 0xf0, 0xf0]), ("light-black", false, [0x10, 0x10, 0x10]), ("light-white", false, [0xf0, 0xf0, 0xf0])] {
+        shot(&dir, &format!("prefs-gray-{name}"), &snapshot(true), gray, dark, 1.0, size, |ui, cv, snap| {
+            click(ui, cv, snap, (562.0, 26.0));
+            click(ui, cv, snap, (96.0, 134.0 + 48.0));
+        });
+    }
+    shot(&dir, "prefs-keys-popup-dark",&snapshot(true), blue, true, 1.0, size, |ui, cv, snap| {
         click(ui, cv, snap, (562.0, 26.0));
         click(ui, cv, snap, (96.0, 230.0));
         click(ui, cv, snap, (330.0, 140.0));

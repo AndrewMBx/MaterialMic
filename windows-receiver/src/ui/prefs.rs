@@ -207,70 +207,112 @@ impl Frame<'_> {
             if !open {
                 self.modal = true;
             }
-            self.color_picker(Rect::new(c.x, accent_bottom + 8.0, c.w, 112.0), prefs.accent);
+            self.color_picker(Rect::new(c.x, accent_bottom + 8.0, c.w, 134.0), prefs.accent);
             self.cv.set_alpha(alpha);
             self.cv.set_offset(offset.0, offset.1);
         }
     }
 
-    /// A square of hues (across) and intensities (up and down): what the accent color is made
-    /// from. Dragging in it changes the accent as it goes.
+    /// What the accent color is made from: a square of hues (across) and intensities (up and
+    /// down), and under it a strip of grays (black to white, for an app without color). Dragging
+    /// changes the accent as it goes; it is written to disk when the drag ends.
     fn color_picker(&mut self, r: Rect, chosen: Option<[u8; 3]>) {
         let p = self.pal;
         self.shadow(r, 20.0);
         self.cv.fill_rrect(r, 20.0, p.card);
         self.cv.stroke_rrect(r, 20.0, 1.0, with_alpha(p.outline, 90));
-        let sq = Rect::new(r.x + 10.0, r.y + 10.0, r.w - 20.0, r.h - 36.0);
-        // The picture of all the colors, with rounded corners.
+        let sq = Rect::new(r.x + 10.0, r.y + 10.0, r.w - 20.0, 72.0);
+        let strip = Rect::new(sq.x, sq.bottom() + 8.0, sq.w, 16.0);
+        // The pictures of the colors: made once (they only depend on the size).
         let scale = self.cv.scale;
-        let (w, h) = ((sq.w * scale).round() as u32, (sq.h * scale).round() as u32);
-        if let Some(mut pm) = tiny_skia::Pixmap::new(w.max(1), h.max(1)) {
-            let radius = 14.0 * scale;
-            for y in 0..h {
-                for x in 0..w {
-                    let col = crate::gfx::hsv(x as f32 / w as f32 * 360.0, 1.0 - y as f32 / h as f32, 0.9);
-                    // How far inside the rounded corners this pixel is (a soft edge).
-                    let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-                    let (dx, dy) = ((radius - fx).max(fx - (w as f32 - radius)).max(0.0), (radius - fy).max(fy - (h as f32 - radius)).max(0.0));
-                    let inside = (radius - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
-                    let px = &mut pm.data_mut()[((y * w + x) * 4) as usize..][..4];
-                    px[0] = (col[0] as f32 * inside) as u8;
-                    px[1] = (col[1] as f32 * inside) as u8;
-                    px[2] = (col[2] as f32 * inside) as u8;
-                    px[3] = (255.0 * inside) as u8;
-                }
-            }
-            self.cv.composite(&pm, (sq.x * scale).round() as i32, (sq.y * scale).round() as i32);
+        let px = |v: f32| (v * scale).round().max(1.0) as u32;
+        let key = (px(sq.w), px(sq.h), px(strip.w), px(strip.h));
+        if self.ui.picker_img.as_ref().map(|i| i.key) != Some(key) {
+            let square = rounded_picture(key.0, key.1, 14.0 * scale, |fx, fy| crate::gfx::hsv(fx * 360.0, 1.0 - fy, 0.9));
+            let gray = rounded_picture(key.2, key.3, key.3 as f32 / 2.0, |fx, _| {
+                let v = (fx * 255.0).round() as u8;
+                [v, v, v, 255]
+            });
+            self.ui.picker_img = square.zip(gray).map(|(square, strip)| super::PickerImg { key, square, strip });
         }
-        let wid = id("picker-square");
-        let dragging = self.active_start == Some(wid) && self.input.down;
-        let hover = self.hover(sq);
-        let mut new = None;
-        let from_mouse = |(x, y): (f32, f32)| (((x - sq.x) / sq.w).clamp(0.0, 1.0) * 360.0, 1.0 - ((y - sq.y) / sq.h).clamp(0.0, 1.0));
-        if hover {
+        if let Some(img) = self.ui.picker_img.take() {
+            self.cv.composite(&img.square, (sq.x * scale).round() as i32, (sq.y * scale).round() as i32);
+            self.cv.composite(&img.strip, (strip.x * scale).round() as i32, (strip.y * scale).round() as i32);
+            self.ui.picker_img = Some(img);
+        }
+        let (sid, gid) = (id("picker-square"), id("picker-gray"));
+        let sq_drag = self.active_start == Some(sid) && self.input.down;
+        let gray_drag = self.active_start == Some(gid) && self.input.down;
+        self.ui.picker_drag = sq_drag || gray_drag;
+        let mut new_square = None;
+        let mut new_gray = None;
+        let at = |(x, y): (f32, f32), r: Rect| (((x - r.x) / r.w).clamp(0.0, 1.0), ((y - r.y) / r.h).clamp(0.0, 1.0));
+        if self.hover(sq) {
             self.out.hand = true;
-            self.out.hot = wid;
+            self.out.hot = sid;
             if self.input.pressed {
-                self.ui.active = Some(wid);
-                new = Some(from_mouse(self.input.mouse));
+                self.ui.active = Some(sid);
+                new_square = Some(at(self.input.mouse, sq));
             }
         }
-        if dragging {
-            new = Some(from_mouse(self.input.mouse));
-        }
-        if let Some((h, s)) = new {
-            self.ui.pick = (h, s);
-            let last = self.ui.last_send.get(&wid).copied().unwrap_or(0);
-            if self.input.now_ms.saturating_sub(last) >= 60 || self.input.released {
-                self.ui.last_send.insert(wid, self.input.now_ms);
-                self.out.actions.push(Action::Accent(Some(crate::gfx::hsv(h, s, 0.9)[..3].try_into().unwrap_or([0x67, 0x50, 0xa4]))));
+        if self.hover(strip) {
+            self.out.hand = true;
+            self.out.hot = gid;
+            if self.input.pressed {
+                self.ui.active = Some(gid);
+                new_gray = Some(at(self.input.mouse, strip).0);
             }
         }
-        let (h, s) = if chosen.is_some() || new.is_some() { self.ui.pick } else { (270.0, 0.5) };
-        let (mx, my) = (sq.x + h / 360.0 * sq.w, sq.y + (1.0 - s) * sq.h);
-        let press = self.anim(wid ^ 1, dragging as u8 as f32);
-        self.cv.fill_circle(mx, my, 10.0 + 3.0 * press, [255, 255, 255, 255]);
-        self.cv.fill_circle(mx, my, 7.0 + 3.0 * press, crate::gfx::hsv(h, s, 0.9));
+        if sq_drag {
+            new_square = Some(at(self.input.mouse, sq));
+        }
+        if gray_drag {
+            new_gray = Some(at(self.input.mouse, strip).0);
+        }
+        let rgb = match (new_square, new_gray) {
+            (Some((fx, fy)), _) => {
+                self.ui.pick = (fx * 360.0, 1.0 - fy);
+                self.ui.pick_gray = None;
+                let c = crate::gfx::hsv(fx * 360.0, 1.0 - fy, 0.9);
+                Some([c[0], c[1], c[2]])
+            }
+            (_, Some(g)) => {
+                self.ui.pick_gray = Some(g);
+                let v = (g * 255.0).round() as u8;
+                Some([v, v, v])
+            }
+            _ => None,
+        };
+        if let Some(rgb) = rgb {
+            // The window follows right away (at most 30 times a second); the file is written later.
+            self.ui.picker_dirty = Some(rgb);
+            let last = self.ui.last_send.get(&sid).copied().unwrap_or(0);
+            if self.input.now_ms.saturating_sub(last) >= 33 {
+                self.ui.last_send.insert(sid, self.input.now_ms);
+                self.out.actions.push(Action::AccentLive(rgb));
+            }
+        } else if !self.input.down {
+            if let Some(rgb) = self.ui.picker_dirty.take() {
+                self.out.actions.push(Action::Accent(Some(rgb)));
+            }
+        }
+        // Where the chosen color is: a dot in the square, or on the strip when it is a gray.
+        let press = self.anim(sid ^ 1, self.ui.picker_drag as u8 as f32);
+        let gray = self.ui.pick_gray.filter(|_| chosen.is_some() || new_gray.is_some());
+        match gray {
+            Some(g) => {
+                let v = (g * 255.0).round() as u8;
+                let (mx, my) = (strip.x + 8.0 + g * (strip.w - 16.0), strip.cy());
+                self.cv.fill_circle(mx, my, 9.0 + 2.0 * press, [255, 255, 255, 255]);
+                self.cv.fill_circle(mx, my, 6.0 + 2.0 * press, [v, v, v, 255]);
+            }
+            None => {
+                let (h, s) = if chosen.is_some() || new_square.is_some() { self.ui.pick } else { (270.0, 0.5) };
+                let (mx, my) = (sq.x + h / 360.0 * sq.w, sq.y + (1.0 - s) * sq.h);
+                self.cv.fill_circle(mx, my, 10.0 + 3.0 * press, [255, 255, 255, 255]);
+                self.cv.fill_circle(mx, my, 7.0 + 3.0 * press, crate::gfx::hsv(h, s, 0.9));
+            }
+        }
         self.text(self.s.pick_hint, r.x + 14.0, r.bottom() - 13.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Left);
         // A click outside the picker closes it.
         let (px, py) = self.input.mouse;
@@ -350,7 +392,11 @@ impl Frame<'_> {
             self.ui.picker_open = !self.ui.picker_open;
             if self.ui.picker_open {
                 if let Some(c) = chosen {
-                    self.ui.pick = crate::gfx::hue_sat([c[0], c[1], c[2], 255]);
+                    let (h, s) = crate::gfx::hue_sat([c[0], c[1], c[2], 255]);
+                    // A gray has no hue: it goes on the strip of grays.
+                    let gray = c[0] == c[1] && c[1] == c[2];
+                    self.ui.pick = (h, s);
+                    self.ui.pick_gray = gray.then_some(c[0] as f32 / 255.0);
                 }
             }
         }
@@ -653,4 +699,28 @@ impl Frame<'_> {
         }
         done.filter(|text| text.trim() != value.trim())
     }
+}
+
+/// A picture of `w` by `h` pixels with rounded corners (of radius `radius`) whose color at each
+/// point is `color(x, y)` with x and y from 0 to 1.
+fn rounded_picture(w: u32, h: u32, radius: f32, color: impl Fn(f32, f32) -> crate::gfx::Color) -> Option<tiny_skia::Pixmap> {
+    let mut pm = tiny_skia::Pixmap::new(w, h)?;
+    let (wf, hf) = (w as f32, h as f32);
+    let data = pm.data_mut();
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            // How far inside the rounded corners this pixel is (a soft edge).
+            let dx = (radius - fx).max(fx - (wf - radius)).max(0.0);
+            let dy = (radius - fy).max(fy - (hf - radius)).max(0.0);
+            let inside = (radius - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+            let c = color(fx / wf, fy / hf);
+            let o = ((y * w + x) * 4) as usize;
+            data[o] = (c[0] as f32 * inside) as u8;
+            data[o + 1] = (c[1] as f32 * inside) as u8;
+            data[o + 2] = (c[2] as f32 * inside) as u8;
+            data[o + 3] = (255.0 * inside) as u8;
+        }
+    }
+    Some(pm)
 }

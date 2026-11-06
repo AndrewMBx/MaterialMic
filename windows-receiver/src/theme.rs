@@ -100,6 +100,10 @@ pub fn oklch(l: f32, c: f32, h: f32) -> Color {
         c *= 0.9;
         rgb = oklch_to_linear(l, c, h);
     }
+    if c <= 0.0 {
+        // No color: the three channels are the same (no rounding error making it faintly tinted).
+        rgb = [rgb[1]; 3];
+    }
     let enc = |v: f32| {
         let v = v.clamp(0.0, 1.0);
         let s = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
@@ -108,18 +112,35 @@ pub fn oklch(l: f32, c: f32, h: f32) -> Color {
     [enc(rgb[0]), enc(rgb[1]), enc(rgb[2]), 255]
 }
 
+/// Below this chroma an accent has no color of its own: it is a gray (or black, or white).
+const NEUTRAL_CHROMA: f32 = 0.02;
+
 pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
-    let (h, c0) = hue_chroma(accent.unwrap_or(DEFAULT_ACCENT));
-    let c = c0.clamp(0.06, 0.15);
+    let seed = accent.unwrap_or(DEFAULT_ACCENT);
+    let (h, c0) = hue_chroma(seed);
+    // A gray accent makes a gray app: how light the gray was chosen decides how light the main
+    // color is, within what reads well on the theme (a "black" is dark gray on the dark theme
+    // and a "white" is light gray on the light one).
+    let neutral = c0 < NEUTRAL_CHROMA;
+    let gray = (seed[0] as f32 + seed[1] as f32 + seed[2] as f32) / 765.0;
+    let c = if neutral { 0.0 } else { c0.clamp(0.06, 0.15) };
     let t = |l: f32, k: f32| oklch(l, c * k, h);
-    let n = |l: f32, chroma: f32| oklch(l, chroma, h);
+    let n = |l: f32, chroma: f32| oklch(l, if neutral { 0.0 } else { chroma }, h);
+    let primary_l = match (neutral, dark) {
+        (false, true) => 0.80,
+        (false, false) => 0.50,
+        (true, true) => 0.58 + 0.39 * gray,
+        (true, false) => 0.18 + 0.40 * gray,
+    };
+    // Text on the main color: dark on a light one, light on a dark one.
+    let on_main = |normal: Color| if neutral { oklch(if primary_l > 0.62 { 0.20 } else { 0.99 }, 0.0, h) } else { normal };
     // Lightness and color of the logo's purples (tones 30, 40, 80, 90), as in the design.
     let logo = [t(0.41, 1.03), t(0.496, 1.0), t(0.835, 0.73), t(0.918, 0.37)];
     if dark {
         Palette {
             dark,
-            primary: t(0.80, 1.0),
-            on_primary: t(0.27, 0.8),
+            primary: t(primary_l, 1.0),
+            on_primary: on_main(t(0.27, 0.8)),
             primary_container: t(0.38, 0.8),
             on_primary_container: t(0.92, 0.4),
             secondary_container: t(0.36, 0.25),
@@ -139,8 +160,8 @@ pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
     } else {
         Palette {
             dark,
-            primary: t(0.50, 1.0),
-            on_primary: n(0.99, 0.005),
+            primary: t(primary_l, 1.0),
+            on_primary: on_main(n(0.99, 0.005)),
             primary_container: t(0.90, 0.55),
             on_primary_container: t(0.28, 0.9),
             secondary_container: t(0.91, 0.22),
@@ -169,6 +190,25 @@ mod tests {
         let (h, c) = hue_chroma([0x00, 0x78, 0xd4]);
         assert!((240.0..275.0).contains(&h), "hue {h}");
         assert!(c > 0.1);
+    }
+
+    #[test]
+    fn a_gray_accent_makes_a_gray_app_that_follows_the_theme() {
+        let gray = |c: Color| c[0] == c[1] && c[1] == c[2];
+        let lum = |c: Color| c[0] as i32;
+        for dark in [false, true] {
+            let (black, white) = (palette(Some([0, 0, 0]), dark), palette(Some([255, 255, 255]), dark));
+            for p in [black, white] {
+                assert!(gray(p.primary) && gray(p.surface) && gray(p.card) && gray(p.on_primary));
+                // The text on the main color can be read.
+                assert!((lum(p.primary) - lum(p.on_primary)).abs() > 90, "{dark} {:?} {:?}", p.primary, p.on_primary);
+            }
+            assert!(lum(black.primary) < lum(white.primary));
+        }
+        // The same "black" is lighter on the dark theme (it has to stand out from the dark card).
+        assert!(lum(palette(Some([0, 0, 0]), true).primary) > lum(palette(Some([0, 0, 0]), false).primary));
+        // A color keeps its color.
+        assert!(!gray(palette(Some([0x1a, 0x73, 0xe8]), false).primary));
     }
 
     #[test]

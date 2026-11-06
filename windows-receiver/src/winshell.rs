@@ -1475,6 +1475,8 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
             sh.app.act(action);
         }
         sh.snap = sh.app.snapshot();
+        // A color chosen in the preferences shows up now, not at the next look (100 ms later).
+        refresh_theme(sh, false);
         sync_hotkey(sh);
     } else if !menu {
         sync_hotkey(sh);
@@ -1797,6 +1799,26 @@ fn paint_allowed(sh: &mut Shell) -> bool {
     !unfocused || !covered_by_fullscreen(hwnd)
 }
 
+/// The theme or the accent color changed (in the preferences or in Windows): the window glides
+/// to the new colors. Returns whether they changed.
+fn refresh_theme(sh: &mut Shell, prefs_changed: bool) -> bool {
+    let accent = accent_now(sh);
+    let (dark, accent_changed) = (effective_dark(sh), accent != sh.shown_accent);
+    if prefs_changed || dark != sh.shown_dark || accent_changed {
+        kick_beacon(sh);
+    }
+    if dark == sh.shown_dark && !accent_changed {
+        return false;
+    }
+    sh.shown_dark = dark;
+    sh.shown_accent = accent;
+    let pal = palette_now(sh);
+    if let Some(win) = sh.win.as_mut() {
+        win.ui.set_theme(pal);
+    }
+    true
+}
+
 /// Every 100 ms: look for changes in the receiver, the theme and the accent color.
 fn poll(sh: &mut Shell) {
     let Some(hwnd) = sh.win.as_ref().map(|w| w.hwnd) else { return };
@@ -1810,20 +1832,7 @@ fn poll(sh: &mut Shell) {
         sh.dark = crate::accent::apps_use_dark();
         sh.accent = crate::accent::system_accent_rgb();
     }
-    let accent = accent_now(sh);
-    let (dark, accent_changed) = (effective_dark(sh), accent != sh.shown_accent);
-    if prefs_changed || dark != sh.shown_dark || accent_changed {
-        kick_beacon(sh);
-    }
-    if dark != sh.shown_dark || accent_changed {
-        sh.shown_dark = dark;
-        sh.shown_accent = accent;
-        let pal = palette_now(sh);
-        if let Some(win) = sh.win.as_mut() {
-            win.ui.set_theme(pal);
-        }
-        changed = true;
-    }
+    changed |= refresh_theme(sh, prefs_changed);
     // The window style was changed in the preferences (or the experimental one never showed up).
     let want_layered = sh.snap.prefs.experimental_window && !classic_forced();
     let stuck = sh.win.as_ref().map(|w| w.layered && !w.painted && w.born.elapsed() > Duration::from_secs(2)).unwrap_or(false);

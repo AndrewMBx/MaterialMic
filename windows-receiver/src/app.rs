@@ -219,6 +219,8 @@ pub enum Action {
     Animations(bool),
     ExperimentalWindow(bool),
     Accent(Option<[u8; 3]>),
+    /// The accent while it is being dragged: shown at once, saved when the drag ends.
+    AccentLive([u8; 3]),
     TrayRed(bool),
     PcName(String),
     OpenUrl(String),
@@ -500,6 +502,9 @@ impl App {
             }
             Action::Accent(color) => {
                 let _ = self.server.store.update_settings(|s| s.accent = color);
+            }
+            Action::AccentLive(color) => {
+                self.server.store.change_settings_unsaved(|s| s.accent = Some(color));
             }
             Action::TrayRed(v) => {
                 let _ = self.server.store.update_settings(|s| s.tray_red = v);

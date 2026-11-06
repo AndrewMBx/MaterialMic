@@ -517,9 +517,9 @@ impl Canvas {
         self.line(cx, cy - 0.04 * s, cx, cy + 0.2 * s, 0.09 * s, c);
     }
 
-    /// A disc of all the hues (a color wheel).
+    /// A disc of all the hues (a color wheel), in soft pastel tones that all look equally light.
     pub fn fill_wheel(&mut self, cx: f32, cy: f32, r: f32) {
-        let n = 24;
+        let n = 36;
         for k in 0..n {
             let (a0, a1) = (k as f32 / n as f32 * std::f32::consts::TAU, (k + 1) as f32 / n as f32 * std::f32::consts::TAU + 0.02);
             let mut pb = PathBuilder::new();
@@ -528,9 +528,12 @@ impl Canvas {
             Self::arc_to(&mut pb, cx, cy, r, a0, a1);
             pb.close();
             if let Some(p) = pb.finish() {
-                self.fill(&p, hsv((k as f32 + 0.5) / n as f32 * 360.0, 0.78, 0.95));
+                // Pastel: light and not too colorful (the same lightness for every hue).
+                self.fill(&p, crate::theme::oklch(0.85, 0.075, (k as f32 + 0.5) / n as f32 * 360.0 + 20.0));
             }
         }
+        // A soft light center, so it looks like a gentle flower and not a loud wheel.
+        self.fill_circle(cx, cy, r * 0.3, [255, 255, 255, 150]);
     }
 
     /// A small ring with a gap that goes around: "working on it". `turn` is in turns.

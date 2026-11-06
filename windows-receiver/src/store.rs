@@ -242,6 +242,12 @@ impl Store {
         self.data.lock().unwrap().settings.clone()
     }
 
+    /// Changes a setting for now, without writing the file (for values that change many times a
+    /// second, like a color being dragged). The next `update_settings` saves it.
+    pub fn change_settings_unsaved(&self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.data.lock().unwrap().settings);
+    }
+
     pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings> {
         let updated = {
             let mut data = self.data.lock().unwrap();

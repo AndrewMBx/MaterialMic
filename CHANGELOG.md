@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.41] - 2026-11-06
+
+### Receiver (Windows)
+- Gray accent colors (black, gray, white): a strip of grays under the color square in the picker.
+  The whole app turns gray, and how light the main color is follows the theme (a "black" is a
+  lighter gray on the dark theme, a "white" a darker one on the light theme) so it always reads well.
+- The button that opens the picker is a soft pastel wheel now.
+- Much smoother color picker: the picture of colors is made once (not on every frame), the app takes
+  the color at once while dragging (it used to wait up to 100 ms), a drag follows with a short
+  glide, and the settings file is written only when the drag ends (it was written 16 times a second).
+
 ## [0.0.40] - 2026-11-06
 
 ### Receiver (Windows)

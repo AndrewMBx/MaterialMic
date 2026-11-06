@@ -120,6 +120,14 @@ struct Popup {
     fresh: bool,
 }
 
+/// The pictures in the color picker: the square of colors and the strip of grays, with the size
+/// (in pixels) they were made for.
+struct PickerImg {
+    key: (u32, u32, u32, u32),
+    square: tiny_skia::Pixmap,
+    strip: tiny_skia::Pixmap,
+}
+
 pub struct Ui {
     /// The colors drawn now: on their way from `pal_from` to `pal_to` after a change of theme.
     pal: Palette,
@@ -172,6 +180,15 @@ pub struct Ui {
     tray_list: bool,
     tray_side: Rect,
     pick: (f32, f32),
+    /// The gray last chosen in the picker (0 black to 1 white), when it was a gray.
+    pick_gray: Option<f32>,
+    /// Being dragged in the picker now; the color to save when the drag ends.
+    picker_drag: bool,
+    picker_dirty: Option<[u8; 3]>,
+    /// The pictures of colors in the picker, made once for a given size.
+    picker_img: Option<PickerImg>,
+    /// The colors are changing because of a drag: they follow quickly.
+    pal_quick: bool,
     picker_swatch: Rect,
     /// The last state the connected phone reported (to draw the microphone card while it leaves).
     last_phone: Option<crate::app::PhoneState>,
@@ -286,6 +303,11 @@ impl Ui {
             tray_list: false,
             tray_side: Rect::new(0.0, 0.0, 0.0, 0.0),
             pick: (270.0, 0.5),
+            pick_gray: None,
+            picker_drag: false,
+            picker_dirty: None,
+            picker_img: None,
+            pal_quick: false,
             picker_swatch: Rect::new(0.0, 0.0, 0.0, 0.0),
             last_phone: None,
             mic_btn: None,
@@ -329,6 +351,7 @@ impl Ui {
         self.pal_from = self.pal;
         self.pal_to = pal;
         self.pal_t = 0.0;
+        self.pal_quick = self.picker_drag;
     }
 
     pub fn palette(&self) -> &Palette {
@@ -379,7 +402,7 @@ impl Ui {
         let mut changing = false;
         if self.pal_t < 1.0 {
             // The colors glide to the new theme (the dark and light window do not flash).
-            self.pal_t = if input.reduce_motion { 1.0 } else { (self.pal_t + input.dt / 0.3).min(1.0) };
+            self.pal_t = if input.reduce_motion { 1.0 } else { (self.pal_t + input.dt / if self.pal_quick { 0.1 } else { 0.3 }).min(1.0) };
             let e = 1.0 - (1.0 - self.pal_t).powi(3);
             self.pal = if self.pal_t >= 1.0 { self.pal_to } else { self.pal_from.blend(&self.pal_to, e) };
             changing = self.pal_t < 1.0;
