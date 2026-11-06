@@ -145,6 +145,8 @@ pub struct Prefs {
     /// The accent color chosen in the preferences (None: Windows').
     pub accent: Option<[u8; 3]>,
     /// Only the buttons have the accent color; the rest is gray.
+    /// The phone's sound settings as last known, with changes waiting for a phone on top.
+    pub send: std::collections::BTreeMap<String, bool>,
     pub plain_surfaces: bool,
     /// The tray and taskbar icon turns red when muted.
     pub tray_red: bool,
@@ -420,7 +422,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, experimental_window: settings.experimental_window, accent: settings.accent, plain_surfaces: settings.plain_surfaces, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, experimental_window: settings.experimental_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -430,11 +432,11 @@ impl App {
         match action {
             Action::Mute(v) => self.set_phone(json!({"muted": v})),
             Action::Volume(v) => self.set_phone(json!({"volume": v.clamp(0.0, 3.0)})),
-            Action::Echo(v) => self.set_phone(json!({"echo": v})),
-            Action::Noise(v) => self.set_phone(json!({"noise": v})),
-            Action::Gain(v) => self.set_phone(json!({"gain": v})),
-            Action::Stereo(v) => self.set_phone(json!({"stereo": v})),
-            Action::LowLatency(v) => self.set_phone(json!({"low_latency": v})),
+            Action::Echo(v) => self.send_setting("echo", v),
+            Action::Noise(v) => self.send_setting("noise", v),
+            Action::Gain(v) => self.send_setting("gain", v),
+            Action::Stereo(v) => self.send_setting("stereo", v),
+            Action::LowLatency(v) => self.send_setting("low_latency", v),
             Action::Mic(id) => self.set_phone(json!({"mic": id})),
             Action::Output(name) => {
                 let _ = self.server.store.update_settings(|s| s.output = name.clone());
@@ -583,6 +585,15 @@ impl App {
         let muted = phone["muted"].as_bool().unwrap_or(false);
         self.set_phone(json!({"muted": !muted}));
         true
+    }
+
+    /// A sound setting of the phone: sent now, or kept for the next phone if none is connected.
+    fn send_setting(&self, key: &str, value: bool) {
+        if self.phone_json().0 {
+            self.set_phone(json!({ key: value }));
+        } else {
+            self.server.store.queue_send(key, value);
+        }
     }
 
     fn set_phone(&self, fields: Value) {

@@ -145,6 +145,16 @@ fn mute_button_and_a_switch_ask_for_their_actions() {
 }
 
 #[test]
+fn the_sound_switches_work_with_no_phone_connected_and_show_what_was_saved() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.prefs.send.insert("echo".into(), true);
+    let mut screen = Screen::new(snap);
+    // The same first switch (echo) asks for its action even with no phone; it shows the saved "on".
+    assert_eq!(screen.click((500.0, 105.0)), vec![Action::Echo(false)]);
+}
+
+#[test]
 fn dragging_the_volume_slider_asks_for_the_new_volume() {
     let mut screen = Screen::new(demo_snapshot());
     // Press at the far right of the slider: 200%.
@@ -169,6 +179,37 @@ fn the_phones_dialog_opens_and_closes_and_nothing_behind_it_reacts() {
     // Escape closes the dialog; then the mute button works again.
     screen.frame(Input { escape: true, ..Input::default() });
     assert_eq!(screen.click((62.0, 106.0)), vec![Action::Mute(true)]);
+}
+
+#[test]
+fn the_preferences_close_with_the_x_or_a_click_outside_and_not_with_a_click_inside() {
+    let mut screen = Screen::new(demo_snapshot());
+    let mute = (62.0, 106.0);
+    let open = |screen: &mut Screen| {
+        screen.click((562.0, 26.0));
+        for _ in 0..3 {
+            screen.frame(Input::default());
+        }
+    };
+    let settle = |screen: &mut Screen| {
+        for _ in 0..3 {
+            screen.frame(Input::default());
+        }
+    };
+    // A click on the panel itself (its title) leaves it open: the mute button behind stays covered.
+    open(&mut screen);
+    screen.click((330.0, 90.0));
+    settle(&mut screen);
+    assert!(screen.click(mute).is_empty(), "still open");
+    // The X at the top right closes it.
+    screen.click((626.0, 92.0));
+    settle(&mut screen);
+    assert_eq!(screen.click(mute), vec![Action::Mute(true)], "closed by the x");
+    // So does a click outside the panel.
+    open(&mut screen);
+    screen.click((20.0, 300.0));
+    settle(&mut screen);
+    assert_eq!(screen.click(mute), vec![Action::Mute(true)], "closed by a click outside");
 }
 
 #[test]

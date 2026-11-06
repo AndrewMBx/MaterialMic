@@ -509,6 +509,13 @@ impl Canvas {
         self.line(cx - 0.2 * s, cy + 0.12 * s, cx + 0.2 * s, cy + 0.12 * s, 0.09 * s, c);
     }
 
+    /// A plain "x" (close).
+    pub fn icon_x(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let d = 0.27 * s;
+        self.line(cx - d, cy - d, cx + d, cy + d, 0.1 * s, c);
+        self.line(cx - d, cy + d, cx + d, cy - d, 0.1 * s, c);
+    }
+
     /// A round "i".
     pub fn icon_info(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let r = 0.42 * s;

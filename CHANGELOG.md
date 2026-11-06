@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.43] - 2026-11-06
+
+### Receiver (Windows)
+- The preferences close with an X at the top right of the panel, and with a click anywhere outside
+  the panel (the title bar keeps working as usual).
+- The Sound card (echo, noise, gain, stereo, sending mode) works with no phone connected: it shows
+  what the phone last had, and what you change waits and is sent to the next phone that connects.
+
 ## [0.0.42] - 2026-11-06
 
 ### Receiver (Windows)

@@ -109,6 +109,20 @@ impl Frame<'_> {
             self.ui.picker_open = false;
         }
 
+        // The X at the top right closes it too, and so does a click anywhere outside the panel
+        // (but not in the title bar, whose buttons and dragging go on working).
+        let x = Rect::new(r.right() - 16.0 - 36.0, r.y + 16.0, 36.0, 36.0);
+        let closing = self.icon_button("prefs-x", x, Canvas::icon_x);
+        let (mx, my) = self.input.mouse;
+        let busy = self.ui.popup.is_some() || self.ui.capturing.is_some() || self.ui.editing.is_some();
+        let outside = self.ui.prefs_open && self.input.pressed && my > TITLE_H && !r.contains(mx, my) && !busy;
+        if closing || outside {
+            self.ui.prefs_open = false;
+            self.ui.capturing = None;
+            self.ui.editing = None;
+            self.ui.picker_open = false;
+        }
+
         // The page: the same margin (28) from the side panel, from the right edge and from the top.
         let page_t = self.anim_with(id("prefs-page-t"), 1.0, 1500.0);
         let open_t = self.ui.anim.get(&id("prefs-open")).copied().unwrap_or(1.0).clamp(0.0, 1.0);

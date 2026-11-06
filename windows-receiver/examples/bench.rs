@@ -16,7 +16,7 @@ fn snap(levels: [u8; 2]) -> Snapshot {
         monitor: Monitor { enabled: false, device: String::new(), volume: 1.0, error: false },
         phones: vec![("a".into(), "Galaxy".into())], nearby: vec![], trying: None, failed: None,
         stats: StatsView { delay_ms: 40, lost: 0, jitter_ms: 1.2 },
-        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, experimental_window: false, accent: None, plain_surfaces: false, tray_red: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
+        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }], minimize_to_tray: true, pc_name: String::new(), theme: 0, animations: true, experimental_window: false, accent: None, send: Default::default(), plain_surfaces: false, tray_red: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
         version: "x", pairing: None,
     }
 }

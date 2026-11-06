@@ -345,6 +345,10 @@ impl Server {
         for counter in [&self.stats.packets, &self.stats.lost, &self.stats.rejected, &self.stats.jitter_ms10] {
             counter.store(0, Ordering::Relaxed);
         }
+        // What was changed on the PC while no phone was here goes to this one first.
+        if let Some(fields) = self.store.take_queued_send() {
+            let _ = set_tx.send(fields);
+        }
         *self.controller.sender.lock().unwrap() = Some(set_tx);
         *self.controller.phone_name.lock().unwrap() = phone_name.clone();
         self.store.rename_phone(phone_id, &phone_name);
@@ -430,6 +434,7 @@ impl Server {
                     match msg["t"].as_str() {
                         Some("state") => {
                             self.noise_on.store(msg["noise"].as_bool().unwrap_or(false), Ordering::Relaxed);
+                            self.store.see_send_state(&msg);
                             self.controller.new_state(msg);
                         }
                         Some("ping") => write_json(conn, Some(seal), &json!({"t":"pong"}))?,

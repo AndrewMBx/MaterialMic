@@ -1392,10 +1392,24 @@ impl Frame<'_> {
     }
 
     fn sound_card(&mut self, r: Rect) {
+        // With no phone, the switches still work: they show what the phone last had (or what was
+        // changed here) and the change is sent when a phone connects.
         let ph = self.snap.phone.clone();
-        let enabled = ph.is_some();
-        let ph = ph.unwrap_or_default();
-        let (can_echo, can_gain, can_stereo) = if enabled { (ph.can_echo, ph.can_gain, ph.can_stereo) } else { (true, true, false) };
+        let enabled = true;
+        let saved = self.snap.prefs.send.clone();
+        let (can_echo, can_gain, can_stereo) = match &ph {
+            Some(ph) => (ph.can_echo, ph.can_gain, ph.can_stereo),
+            None => (true, true, saved.contains_key("stereo")),
+        };
+        let flag = |key: &str| saved.get(key).copied().unwrap_or(false);
+        let ph = ph.unwrap_or_else(|| crate::app::PhoneState {
+            echo: flag("echo"),
+            noise: flag("noise"),
+            gain: flag("gain"),
+            stereo: flag("stereo"),
+            low_latency: flag("low_latency"),
+            ..Default::default()
+        });
         let p = self.pal;
         let a = self.dim(enabled);
         let t = self.s;

@@ -46,6 +46,28 @@ pub const SHORTCUT_ACTIONS: [&str; 10] = [
     "disconnect",
 ];
 
+/// The sound settings that live on the phone (echo, noise, gain, stereo, sending mode).
+pub const SEND_KEYS: [&str; 5] = ["echo", "noise", "gain", "stereo", "low_latency"];
+
+/// What the phone last reported for them, and what was changed with no phone connected (it is
+/// sent when the next one connects).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct SendPrefs {
+    #[serde(default)]
+    pub last: std::collections::BTreeMap<String, bool>,
+    #[serde(default)]
+    pub queued: std::collections::BTreeMap<String, bool>,
+}
+
+impl SendPrefs {
+    /// What to show: the change waiting to be sent, or else what the phone last said.
+    pub fn shown(&self) -> std::collections::BTreeMap<String, bool> {
+        let mut all = self.last.clone();
+        all.extend(self.queued.iter().map(|(k, v)| (k.clone(), *v)));
+        all
+    }
+}
+
 /// Things the person can change in the receiver's window.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -87,6 +109,9 @@ pub struct Settings {
     /// The accent color the person chose (None: the one Windows uses).
     #[serde(default)]
     pub accent: Option<[u8; 3]>,
+    /// The phone's sound settings, as last known (shown when no phone is connected).
+    #[serde(default)]
+    pub send: SendPrefs,
     /// Only the buttons (and other marks) have the accent color; the rest of the window is gray.
     #[serde(default)]
     pub plain_surfaces: bool,
@@ -142,6 +167,7 @@ impl Default for Settings {
             animations: true,
             experimental_window: false,
             accent: None,
+            send: SendPrefs::default(),
             plain_surfaces: false,
             tray_red: false,
             mute_sound: true,
@@ -252,6 +278,43 @@ impl Store {
         change(&mut self.data.lock().unwrap().settings);
     }
 
+    /// The phone reported its state: remember its sound settings (written only when they change).
+    pub fn see_send_state(&self, state: &serde_json::Value) {
+        let changed = {
+            let mut data = self.data.lock().unwrap();
+            let mut changed = false;
+            for key in SEND_KEYS {
+                if let Some(v) = state[key].as_bool() {
+                    changed |= data.settings.send.last.insert(key.to_string(), v) != Some(v);
+                }
+            }
+            changed
+        };
+        if changed {
+            let _ = self.save();
+        }
+    }
+
+    /// A sound setting changed with no phone connected: it waits for the next one.
+    pub fn queue_send(&self, key: &str, value: bool) {
+        let _ = self.update_settings(|s| {
+            s.send.queued.insert(key.to_string(), value);
+        });
+    }
+
+    /// The changes that waited for a phone, as the fields of a "set" message (and forgets them).
+    pub fn take_queued_send(&self) -> Option<serde_json::Value> {
+        let queued = {
+            let mut data = self.data.lock().unwrap();
+            std::mem::take(&mut data.settings.send.queued)
+        };
+        if queued.is_empty() {
+            return None;
+        }
+        let _ = self.save();
+        Some(serde_json::json!(queued))
+    }
+
     pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings> {
         let updated = {
             let mut data = self.data.lock().unwrap();
@@ -308,5 +371,30 @@ pub fn connection_log(message: &str) {
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = f.write_all(line.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod send_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn sound_changes_made_with_no_phone_wait_and_go_out_once() {
+        let store = Store::open(None).unwrap();
+        // What the phone said last is what is shown.
+        store.see_send_state(&json!({"echo": true, "noise": false, "stereo": false}));
+        assert_eq!(store.settings().send.shown().get("echo"), Some(&true));
+        // A change with no phone shows at once and waits.
+        store.queue_send("noise", true);
+        store.queue_send("echo", false);
+        let shown = store.settings().send.shown();
+        assert_eq!((shown.get("noise"), shown.get("echo")), (Some(&true), Some(&false)));
+        // The next phone gets exactly those changes (not what the old state was), then they are gone.
+        assert_eq!(store.take_queued_send(), Some(json!({"echo": false, "noise": true})));
+        assert_eq!(store.take_queued_send(), None);
+        // The phone's own report takes over again.
+        store.see_send_state(&json!({"echo": false, "noise": true}));
+        assert_eq!(store.settings().send.shown().get("noise"), Some(&true));
     }
 }
