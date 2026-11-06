@@ -58,6 +58,7 @@ impl Frame<'_> {
         let p = self.pal;
         let s = self.s;
         let r = self.dialog_frame(DIALOG.0, DIALOG.1);
+        self.freeze_here(1);
         // The side list sits on a darker panel.
         let side_w = SIDEBAR_W + 32.0;
         let side_bg = if p.dark { lerp(p.card_high, [0, 0, 0, 255], 0.38) } else { lerp(p.card_high, p.on_surface, 0.08) };
@@ -66,14 +67,8 @@ impl Frame<'_> {
 
         // The categories, each with its icon. They answer on the press, not on the release.
         let names = [s.cat_system, s.cat_appearance, s.cat_shortcuts, s.cat_audio, s.cat_connection, s.cat_about];
-        let icons: [fn(&mut Canvas, f32, f32, f32, Color); 6] = [
-            Canvas::icon_computer,
-            Canvas::icon_palette,
-            Canvas::icon_keyboard,
-            Canvas::icon_speaker,
-            Canvas::icon_phone,
-            Canvas::icon_info,
-        ];
+        use crate::gfx::PrefIcon;
+        let icons = [PrefIcon::Computer, PrefIcon::Palette, PrefIcon::Keyboard, PrefIcon::Speaker, PrefIcon::Phone, PrefIcon::Info];
         for (i, name) in names.iter().enumerate() {
             let item = Rect::new(r.x + 16.0, r.y + 68.0 + i as f32 * 48.0, SIDEBAR_W, 44.0);
             let wid = id(&format!("prefs-page{i}"));
@@ -86,9 +81,11 @@ impl Frame<'_> {
             let hop = self.spring_with(wid ^ 8, hover as u8 as f32, 520.0, 0.35);
             let item = Rect::new(item.x + 1.5 * press, item.y + 1.0 * press, item.w - 3.0 * press, item.h - 2.0 * press);
             self.cv.fill_rrect(item, 22.0, with_alpha(p.secondary_container, (255.0 * t) as u8));
-            self.cv.fill_rrect(item, 22.0, with_alpha(p.on_surface, (18.0 * glow) as u8));
+            self.cv.fill_rrect(item, 22.0, with_alpha(p.on_surface, (30.0 * glow) as u8));
             let fg = lerp(p.on_surface_variant, p.on_secondary_container, t);
-            icons[i](self.cv, item.x + 26.0 + 2.5 * hop, item.cy() - 2.0 * hop, 20.0 * (1.0 + 0.28 * hop), fg);
+            // Outline while it is not the page shown, filled when it is (the two fade into each other).
+            let behind = lerp(side_bg, p.secondary_container, t);
+            self.cv.icon_filling(icons[i], item.x + 26.0 + 2.5 * hop, item.cy() - 2.0 * hop, 20.0 * (1.0 + 0.28 * hop), fg, behind, t);
             self.text(name, item.x + 48.0 + 2.0 * hop, item.cy(), 14.0, if selected { Weight::Semi } else { Weight::Regular }, fg, Align::Left);
             if self.input.pressed && hover && !selected {
                 self.ui.prefs_page = i;
@@ -178,13 +175,7 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("min-tray", row, s.minimize_tray, prefs.minimize_to_tray, true) {
             self.out.actions.push(Action::MinimizeToTray(v));
         }
-        y = self.note(c, y + 48.0 + 8.0, s.close_note);
-        y = self.divider(c, y + 6.0);
-        y = self.section(c, y, s.tray_muted);
-        let choices = [s.tray_inverted, s.tray_red];
-        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, y, c.w, 40.0), &choices, prefs.tray_red as usize) {
-            self.out.actions.push(Action::TrayRed(i == 1));
-        }
+        self.note(c, y + 48.0 + 8.0, s.close_note);
     }
 
     fn page_appearance(&mut self, c: Rect) {
@@ -209,11 +200,12 @@ impl Frame<'_> {
             self.out.actions.push(Action::Animations(v));
         }
         y += 48.0;
-        let row = Rect::new(c.x, y, c.w, 48.0);
-        if let Some(v) = self.switch_row("exp-window", row, s.exp_window, prefs.experimental_window, true) {
-            self.out.actions.push(Action::ExperimentalWindow(v));
+        y = self.divider(c, y + 6.0);
+        y = self.section(c, y, s.tray_muted);
+        let choices = [s.tray_inverted, s.tray_red];
+        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, y, c.w, 40.0), &choices, prefs.tray_red as usize) {
+            self.out.actions.push(Action::TrayRed(i == 1));
         }
-        self.note(c, y + 48.0 + 4.0, s.exp_window_note);
         // The color picker floats over the page, below the row of colors.
         let open = self.ui.picker_open;
         let t = self.anim_with(id("picker-t"), open as u8 as f32, 900.0);
@@ -320,13 +312,16 @@ impl Frame<'_> {
         match gray {
             Some(g) => {
                 let v = (g * 255.0).round() as u8;
-                let (mx, my) = (strip.x + 8.0 + g * (strip.w - 16.0), strip.cy());
+                // The dot follows the mouse on a quick spring, so it glides even if a frame is late.
+                let mx = self.anim_with(id("pick-gx"), strip.x + 8.0 + g * (strip.w - 16.0), 1600.0);
+                let my = strip.cy();
                 self.cv.fill_circle(mx, my, 9.0 + 2.0 * press, [255, 255, 255, 255]);
                 self.cv.fill_circle(mx, my, 6.0 + 2.0 * press, [v, v, v, 255]);
             }
             None => {
                 let (h, s) = if chosen.is_some() || new_square.is_some() { self.ui.pick } else { (270.0, 0.5) };
-                let (mx, my) = (sq.x + h / 360.0 * sq.w, sq.y + (1.0 - s) * sq.h);
+                let mx = self.anim_with(id("pick-x"), sq.x + h / 360.0 * sq.w, 1600.0);
+                let my = self.anim_with(id("pick-y"), sq.y + (1.0 - s) * sq.h, 1600.0);
                 self.cv.fill_circle(mx, my, 10.0 + 3.0 * press, [255, 255, 255, 255]);
                 self.cv.fill_circle(mx, my, 7.0 + 3.0 * press, crate::gfx::hsv(h, s, 0.9));
             }
@@ -404,7 +399,7 @@ impl Frame<'_> {
                 self.cv.stroke_rrect(Rect::new(swatch.cx() - 17.5, swatch.cy() - 17.5, 35.0, 35.0), 17.5, 2.0, with_alpha(p.on_surface, (t * 255.0) as u8));
                 self.cv.icon_check(swatch.cx(), swatch.cy(), 16.0, with_alpha(pr.on_primary, (t * 255.0) as u8));
             }
-            None => self.cv.fill_wheel(swatch.cx(), swatch.cy(), 16.0 * grow),
+            None => self.pastel_wheel(swatch.cx(), swatch.cy(), 32.0 * grow),
         }
         if clicked {
             self.ui.picker_open = !self.ui.picker_open;
@@ -420,6 +415,41 @@ impl Frame<'_> {
         }
     }
 
+    /// The button that opens the color picker: a soft pastel wheel of hues, white in the middle.
+    fn pastel_wheel(&mut self, cx: f32, cy: f32, size: f32) {
+        let px = (34.0 * self.cv.scale).round().max(8.0) as u32;
+        if self.ui.wheel_img.as_ref().map(|i| i.width()) != Some(px) {
+            self.ui.wheel_img = tiny_skia::Pixmap::new(px, px).map(|mut pm| {
+                let r = px as f32 / 2.0;
+                for y in 0..px {
+                    for x in 0..px {
+                        let (dx, dy) = (x as f32 + 0.5 - r, y as f32 + 0.5 - r);
+                        let d = (dx * dx + dy * dy).sqrt();
+                        let edge = (r - d).clamp(0.0, 1.0);
+                        if edge <= 0.0 {
+                            continue;
+                        }
+                        let hue = dy.atan2(dx).to_degrees() + 20.0;
+                        let k = (d / r).clamp(0.0, 1.0);
+                        // Lighter and paler toward the middle, a soft pastel at the rim.
+                        let c = crate::theme::oklch(0.97 - 0.12 * k, 0.095 * (k * 1.3).min(1.0), hue);
+                        let o = ((y * px + x) * 4) as usize;
+                        let d = pm.data_mut();
+                        d[o] = (c[0] as f32 * edge) as u8;
+                        d[o + 1] = (c[1] as f32 * edge) as u8;
+                        d[o + 2] = (c[2] as f32 * edge) as u8;
+                        d[o + 3] = (255.0 * edge) as u8;
+                    }
+                }
+                pm
+            });
+        }
+        if let Some(img) = self.ui.wheel_img.take() {
+            self.cv.composite_scaled(&img, cx, cy, size);
+            self.ui.wheel_img = Some(img);
+        }
+    }
+
     fn page_sounds(&mut self, c: Rect) {
         let prefs = self.snap.prefs.clone();
         let s = self.s;
@@ -428,12 +458,12 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("mute-sound", row, s.mute_sound, prefs.mute_sound, true) {
             self.out.actions.push(Action::MuteSound(v));
         }
-        y += ROW;
+        y += 48.0;
         let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("link-sound", row, s.link_sound, prefs.link_sound, true) {
             self.out.actions.push(Action::LinkSound(v));
         }
-        y = self.divider(c, y + ROW);
+        y = self.divider(c, y + 48.0);
         let row = Rect::new(c.x, y, c.w, 48.0);
         let any = prefs.mute_sound || prefs.link_sound;
         if let Some(v) = self.switch_row("mute-vary", row, s.mute_vary, prefs.mute_vary, any) {
@@ -469,8 +499,8 @@ impl Frame<'_> {
         let w_before = self.cv.text_width(&before, size, Weight::Regular);
         self.text(&before, c.x, y, size, Weight::Regular, p.on_surface, Align::Left);
         let heart_x = c.x + w_before + 8.0;
-        self.cv.icon_heart(heart_x, y, 17.0, p.error);
-        let by_x = heart_x + 9.0;
+        self.cv.icon_heart(heart_x, y - 0.5, 15.0, p.error);
+        let by_x = heart_x + 8.0;
         let w_by = self.cv.text_width(&by, size, Weight::Regular);
         self.text(&by, by_x, y, size, Weight::Regular, p.on_surface, Align::Left);
         let name_x = by_x + w_by;

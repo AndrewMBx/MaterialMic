@@ -109,6 +109,17 @@ pub struct Canvas {
     lcd: bool,
 }
 
+/// The pictures of the preferences' list (see `Canvas::icon_filling`).
+#[derive(Clone, Copy)]
+pub enum PrefIcon {
+    Computer,
+    Palette,
+    Keyboard,
+    Speaker,
+    Phone,
+    Info,
+}
+
 impl Canvas {
     /// A canvas of `width` x `height` real pixels.
     pub fn new(width: u32, height: u32, scale: f32) -> Option<Self> {
@@ -215,6 +226,39 @@ impl Canvas {
             return None;
         }
         self.pm.clone_rect(tiny_skia::IntRect::from_xywh(x, y, side, side)?)
+    }
+
+    /// Draws a ready-made round or square picture centered on (cx, cy), `size` (logical pixels)
+    /// wide, scaled smoothly.
+    pub fn composite_scaled(&mut self, layer: &Pixmap, cx: f32, cy: f32, size: f32) {
+        if self.dry {
+            return;
+        }
+        let target = size * self.scale;
+        let k = target / layer.width() as f32;
+        let x = (cx + self.offset.0) * self.scale - target / 2.0;
+        let y = (cy + self.offset.1) * self.scale - target / 2.0;
+        let paint = tiny_skia::PixmapPaint { opacity: self.alpha as f32 / 255.0, quality: tiny_skia::FilterQuality::Bilinear, ..tiny_skia::PixmapPaint::default() };
+        self.pm.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, x, y), self.mask.as_ref());
+    }
+
+    /// A copy of the picture from row `y` (real pixels) down to the bottom, the whole width.
+    pub fn snapshot_below(&self, y: u32) -> Option<Pixmap> {
+        if self.dry || y >= self.pm.height() {
+            return None;
+        }
+        self.pm.clone_rect(tiny_skia::IntRect::from_xywh(0, y as i32, self.pm.width(), self.pm.height() - y)?)
+    }
+
+    /// Puts back what `snapshot_below` took (a plain copy of the rows). False if it does not fit.
+    pub fn paste_below(&mut self, img: &Pixmap, y: u32) -> bool {
+        let w = self.pm.width() as usize;
+        let start = y as usize * w * 4;
+        if self.dry || img.width() as usize != w || start + img.data().len() != self.pm.data().len() {
+            return false;
+        }
+        self.pm.data_mut()[start..].copy_from_slice(img.data());
+        true
     }
 
     /// Puts a ready-made picture on the canvas, its top left corner at (x, y) real pixels.
@@ -362,12 +406,21 @@ impl Canvas {
         }
     }
 
-    /// A heart, filled.
+    /// A heart: two round lobes and a point, as wide as `s`, centered on (cx, cy).
     pub fn icon_heart(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        // In units of `s`, drawn for the right half and mirrored for the left one.
+        let (top, dip, side, tip) = (-0.36f32, -0.14f32, 0.5f32, 0.46f32);
+        let y = |v: f32| cy + (v - 0.05) * s;
         let mut pb = PathBuilder::new();
-        pb.move_to(cx, cy + 0.42 * s);
-        pb.cubic_to(cx - 0.70 * s, cy - 0.02 * s, cx - 0.46 * s, cy - 0.52 * s, cx, cy - 0.20 * s);
-        pb.cubic_to(cx + 0.46 * s, cy - 0.52 * s, cx + 0.70 * s, cy - 0.02 * s, cx, cy + 0.42 * s);
+        pb.move_to(cx, y(tip));
+        // Up the left side to its widest point, over the lobe and down into the dip.
+        pb.cubic_to(cx - 0.16 * s, y(0.32), cx - side * s, y(0.12), cx - side * s, y(dip));
+        pb.cubic_to(cx - side * s, y(-0.3), cx - 0.38 * s, y(top), cx - 0.25 * s, y(top));
+        pb.cubic_to(cx - 0.12 * s, y(top), cx, y(-0.28), cx, y(dip));
+        // The same on the right, back down to the point.
+        pb.cubic_to(cx, y(-0.28), cx + 0.12 * s, y(top), cx + 0.25 * s, y(top));
+        pb.cubic_to(cx + 0.38 * s, y(top), cx + side * s, y(-0.3), cx + side * s, y(dip));
+        pb.cubic_to(cx + side * s, y(0.12), cx + 0.16 * s, y(0.32), cx, y(tip));
         pb.close();
         if let Some(p) = pb.finish() {
             self.fill(&p, c);
@@ -558,6 +611,99 @@ impl Canvas {
     }
 
     /// A small desktop computer: screen on a stand.
+    /// An icon of the preferences' list: drawn as an outline when `fill` is 0 and filled when it is
+    /// 1 (the two fade into each other in between). `bg` is the color behind it, for the parts
+    /// of a filled icon that are cut out of it.
+    pub fn icon_filling(&mut self, g: PrefIcon, cx: f32, cy: f32, s: f32, c: Color, bg: Color, fill: f32) {
+        let fill = fill.clamp(0.0, 1.0);
+        if fill < 1.0 {
+            self.glyph_outline(g, cx, cy, s, with_alpha(c, (c[3] as f32 * (1.0 - fill)) as u8));
+        }
+        if fill > 0.0 {
+            self.glyph_filled(g, cx, cy, s, with_alpha(c, (c[3] as f32 * fill) as u8), with_alpha(bg, (255.0 * fill) as u8));
+        }
+    }
+
+    fn glyph_outline(&mut self, g: PrefIcon, cx: f32, cy: f32, s: f32, c: Color) {
+        match g {
+            PrefIcon::Computer => {
+                self.stroke_rrect(Rect::new(cx - 0.4 * s, cy - 0.34 * s, 0.8 * s, 0.52 * s), 0.07 * s, 0.08 * s, c);
+                self.line(cx, cy + 0.2 * s, cx, cy + 0.34 * s, 0.08 * s, c);
+                self.line(cx - 0.2 * s, cy + 0.36 * s, cx + 0.2 * s, cy + 0.36 * s, 0.08 * s, c);
+            }
+            PrefIcon::Palette => self.icon_palette(cx, cy, s, c),
+            PrefIcon::Keyboard => self.icon_keyboard(cx, cy, s, c),
+            PrefIcon::Speaker => {
+                if let Some(p) = Self::speaker_body(cx, cy, s) {
+                    self.stroke(&p, 0.07 * s, c);
+                }
+                self.speaker_waves(cx, cy, s, c);
+            }
+            PrefIcon::Phone => self.icon_phone(cx, cy, s, c),
+            PrefIcon::Info => self.icon_info(cx, cy, s, c),
+        }
+    }
+
+    fn glyph_filled(&mut self, g: PrefIcon, cx: f32, cy: f32, s: f32, c: Color, cut: Color) {
+        match g {
+            PrefIcon::Computer => self.icon_computer(cx, cy, s, c),
+            PrefIcon::Palette => {
+                self.fill_circle(cx, cy, 0.42 * s, c);
+                for (dx, dy) in [(-0.2, -0.12), (0.0, -0.24), (0.2, -0.12), (-0.18, 0.12)] {
+                    self.fill_circle(cx + dx * s, cy + dy * s, 0.06 * s, cut);
+                }
+            }
+            PrefIcon::Keyboard => {
+                self.fill_rrect(Rect::new(cx - 0.45 * s, cy - 0.28 * s, 0.9 * s, 0.56 * s), 0.1 * s, c);
+                for k in 0..3 {
+                    self.fill_circle(cx + (k as f32 - 1.0) * 0.22 * s, cy - 0.08 * s, 0.05 * s, cut);
+                }
+                self.line(cx - 0.2 * s, cy + 0.12 * s, cx + 0.2 * s, cy + 0.12 * s, 0.09 * s, cut);
+            }
+            PrefIcon::Speaker => self.icon_speaker(cx, cy, s, c),
+            PrefIcon::Phone => {
+                self.fill_rrect(Rect::new(cx - 0.22 * s, cy - 0.42 * s, 0.44 * s, 0.84 * s), 0.1 * s, c);
+                self.line(cx - 0.07 * s, cy - 0.32 * s, cx + 0.07 * s, cy - 0.32 * s, 0.05 * s, cut);
+                self.fill_circle(cx, cy + 0.31 * s, 0.035 * s, cut);
+                for side in [-1.0f32, 1.0] {
+                    let mut pb = PathBuilder::new();
+                    let (a0, a1) = if side < 0.0 { (2.3, 3.98) } else { (-0.84, 0.84) };
+                    Self::arc(&mut pb, cx, cy, 0.40 * s, a0, a1);
+                    if let Some(p) = pb.finish() {
+                        self.stroke(&p, 0.05 * s, with_alpha(c, c[3] / 2 + c[3] / 8));
+                    }
+                }
+            }
+            PrefIcon::Info => {
+                self.fill_circle(cx, cy, 0.42 * s, c);
+                self.fill_circle(cx, cy - 0.16 * s, 0.055 * s, cut);
+                self.line(cx, cy - 0.04 * s, cx, cy + 0.2 * s, 0.09 * s, cut);
+            }
+        }
+    }
+
+    fn speaker_body(cx: f32, cy: f32, s: f32) -> Option<tiny_skia::Path> {
+        let mut pb = PathBuilder::new();
+        pb.move_to(cx - 0.36 * s, cy - 0.12 * s);
+        pb.line_to(cx - 0.18 * s, cy - 0.12 * s);
+        pb.line_to(cx + 0.04 * s, cy - 0.32 * s);
+        pb.line_to(cx + 0.04 * s, cy + 0.32 * s);
+        pb.line_to(cx - 0.18 * s, cy + 0.12 * s);
+        pb.line_to(cx - 0.36 * s, cy + 0.12 * s);
+        pb.close();
+        pb.finish()
+    }
+
+    fn speaker_waves(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        for (r, a) in [(0.2f32, 255u8), (0.34, 150)] {
+            let mut pb = PathBuilder::new();
+            Self::arc(&mut pb, cx + 0.04 * s, cy, r * s, -0.9, 0.9);
+            if let Some(p) = pb.finish() {
+                self.stroke(&p, 0.07 * s, with_alpha(c, (c[3] as u32 * a as u32 / 255) as u8));
+            }
+        }
+    }
+
     pub fn icon_computer(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         self.fill_rrect(Rect::new(cx - 0.4 * s, cy - 0.34 * s, 0.8 * s, 0.52 * s), 0.07 * s, c);
         self.line(cx, cy + 0.2 * s, cx, cy + 0.34 * s, 0.09 * s, c);

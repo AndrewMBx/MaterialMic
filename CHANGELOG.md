@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.44] - 2026-11-06
+
+### Receiver (Windows)
+- Much lighter preferences and menus: the window under an open dialog or dropdown (with its dimming
+  and shadow) is kept as a picture while nothing changes, so each frame only draws what moves. A frame
+  with the preferences open takes about a third of the time it did. The dialog's shadow is cheaper too.
+- The accent color picker: the dot glides after the mouse instead of jumping, the button is a clean
+  pastel wheel, and the colors show up faster.
+- The preferences' list uses outline icons, and a filled one for the page you are on (they fade
+  into each other).
+- The Sound card shows only what the phone supports. A phone with no automatic gain gets it from the PC
+  (new "Automatic gain on the PC" switch, levels the voice and does not lift room noise). With no phone
+  connected it remembers what the last one supported.
+- The rounded window is the normal one now (the "experimental" switch is gone). If it ever fails to
+  show up, the app goes back to the plain Windows window by itself, or start it with `--classic`.
+- The tray icon choice when muted (inverted or red) is back in Appearance, inverted by default.
+- Tighter switches in the Sounds page, and a better heart in About.
+
 ## [0.0.43] - 2026-11-06
 
 ### Receiver (Windows)

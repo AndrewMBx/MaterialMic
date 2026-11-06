@@ -6,6 +6,7 @@ pub mod app;
 pub mod autostart;
 pub mod chime;
 pub mod crypto;
+pub mod agc;
 pub mod denoise;
 pub mod gfx;
 pub mod icon;

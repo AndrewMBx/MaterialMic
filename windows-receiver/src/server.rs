@@ -334,6 +334,7 @@ impl Server {
                 stats: self.stats.clone(),
                 stop: stop.clone(),
                 noise_on: self.noise_on.clone(),
+                pc_gain: self.store.pc_gain_flag(),
                 controller: self.controller.clone(),
             };
             thread::spawn(move || receive_audio(input))
@@ -475,6 +476,8 @@ struct AudioInput {
     stats: Arc<Stats>,
     stop: Arc<AtomicBool>,
     noise_on: Arc<AtomicBool>,
+    /// Automatic gain done here (for a phone that has none).
+    pc_gain: Arc<AtomicBool>,
     controller: Arc<Controller>,
 }
 
@@ -489,7 +492,7 @@ fn soft_limit(x: f32) -> f32 {
 }
 
 fn receive_audio(input: AudioInput) {
-    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on, controller } = input;
+    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on, pc_gain, controller } = input;
     let mut boosted: Vec<f32> = Vec::new();
     let mut decoder = match codec {
         Codec::Opus => Decoder::new(
@@ -504,6 +507,9 @@ fn receive_audio(input: AudioInput) {
     let mut pcm = [0f32; FRAME * 2];
     let mut denoiser = Denoiser::default();
     let mut denoising = false;
+    let mut agc = crate::agc::Agc::default();
+    let mut leveled: Vec<f32> = Vec::new();
+    let mut leveling = false;
     // The delay follows the network: 4x the jitter plus one packet, rising fast and falling slowly.
     let mut last_arrival: Option<Instant> = None;
     let mut last_frames = FRAME;
@@ -612,6 +618,16 @@ fn receive_audio(input: AudioInput) {
             denoising = false;
         }
         let mut out: &[f32] = cleaned.as_deref().unwrap_or(samples);
+        if pc_gain.load(Ordering::Relaxed) {
+            leveling = true;
+            leveled.clear();
+            leveled.extend_from_slice(out);
+            agc.process(&mut leveled, channels, 48_000.0);
+            out = &leveled;
+        } else if leveling {
+            agc.reset();
+            leveling = false;
+        }
         // Above 100% the phone only sends the sound as it is, and the volume is added here, with a
         // limiter so loud parts bend instead of breaking up.
         let boost = controller.boost();

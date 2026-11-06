@@ -103,9 +103,13 @@ pub struct Settings {
     /// Animate the interface (turn off for none).
     #[serde(default = "default_true")]
     pub animations: bool,
-    /// A window with rounded corners and its own animation, drawn by us (experimental).
+    /// Automatic gain done on the PC (for a phone whose microphone has none).
     #[serde(default)]
-    pub experimental_window: bool,
+    pub pc_gain: bool,
+    /// The window with rounded corners (drawn by us) did not show up once: use the plain Windows
+    /// window from now on.
+    #[serde(default)]
+    pub classic_window: bool,
     /// The accent color the person chose (None: the one Windows uses).
     #[serde(default)]
     pub accent: Option<[u8; 3]>,
@@ -165,7 +169,8 @@ impl Default for Settings {
             pc_name: String::new(),
             theme: 0,
             animations: true,
-            experimental_window: false,
+            classic_window: false,
+            pc_gain: false,
             accent: None,
             send: SendPrefs::default(),
             plain_surfaces: false,
@@ -189,6 +194,8 @@ struct Data {
 pub struct Store {
     path: Option<PathBuf>,
     data: Mutex<Data>,
+    /// `Settings::pc_gain`, where the audio thread can read it without locking anything.
+    pc_gain: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Store {
@@ -211,9 +218,14 @@ impl Store {
             rand::rngs::OsRng.fill_bytes(&mut id);
             data.pc_id = hex(&id);
         }
-        let store = Self { path, data: Mutex::new(data) };
+        let pc_gain = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(data.settings.pc_gain));
+        let store = Self { path, data: Mutex::new(data), pc_gain };
         store.save()?;
         Ok(store)
+    }
+
+    pub fn pc_gain_flag(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        self.pc_gain.clone()
     }
 
     pub fn pc_id(&self) -> String {
@@ -283,6 +295,12 @@ impl Store {
         let changed = {
             let mut data = self.data.lock().unwrap();
             let mut changed = false;
+            // What this phone can do (so the window shows only that, even with no phone).
+            for key in ["echo", "gain", "stereo"] {
+                if let Some(v) = state["can"][key].as_bool() {
+                    changed |= data.settings.send.last.insert(format!("can_{key}"), v) != Some(v);
+                }
+            }
             for key in SEND_KEYS {
                 if let Some(v) = state[key].as_bool() {
                     changed |= data.settings.send.last.insert(key.to_string(), v) != Some(v);
@@ -319,6 +337,7 @@ impl Store {
         let updated = {
             let mut data = self.data.lock().unwrap();
             change(&mut data.settings);
+            self.pc_gain.store(data.settings.pc_gain, std::sync::atomic::Ordering::Relaxed);
             data.settings.clone()
         };
         self.save()?;

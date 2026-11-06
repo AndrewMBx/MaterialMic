@@ -2,7 +2,7 @@
 
 use crate::gfx::Color;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     pub dark: bool,
     pub primary: Color,

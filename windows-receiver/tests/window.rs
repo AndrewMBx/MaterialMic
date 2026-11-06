@@ -401,3 +401,53 @@ fn with_animations_off_the_logo_does_not_turn() {
     assert!(!out.slow_tick);
     assert_eq!(screen.ui.logo_pose().angle, 0.0);
 }
+
+/// The preferences open over the window, then sit still for a while; the picture after that.
+fn still_preferences(clock_step_ms: u64) -> Vec<u8> {
+    let (w, h) = DEFAULT_SIZE;
+    let mut cv = Canvas::new(w as u32, h as u32, 1.0).unwrap();
+    let mut ui = Ui::new(palette(Some([0x67, 0x50, 0xa4]), true), &PT);
+    let snap = Snapshot::default();
+    let mut now = 5000u64;
+    let at = (562.0, 26.0);
+    for (down, pressed, released) in [(false, false, false), (true, true, false), (false, false, true)] {
+        now += 16;
+        ui.frame(&mut cv, &snap, &Input { mouse: at, down, pressed, released, now_ms: now, dt: 1.0 / 60.0, ..Input::default() });
+    }
+    for _ in 0..60 {
+        now += clock_step_ms;
+        ui.frame(&mut cv, &snap, &Input { mouse: (300.0, 300.0), now_ms: now, dt: 1.0 / 60.0, ..Input::default() });
+    }
+    cv.pixels_mut().to_vec()
+}
+
+#[test]
+fn the_kept_picture_under_the_preferences_looks_exactly_like_drawing_it_again() {
+    // With the clock crawling the picture is never kept (it waits for time to pass); with the
+    // normal clock it is kept after a short wait and pasted on the frames that follow.
+    assert!(still_preferences(16) == still_preferences(1), "the pasted picture differs from the drawn one");
+}
+
+/// A dropdown opened over the window, then left still for a while; the picture after that.
+fn still_dropdown(clock_step_ms: u64) -> Vec<u8> {
+    let (w, h) = DEFAULT_SIZE;
+    let mut cv = Canvas::new(w as u32, h as u32, 1.0).unwrap();
+    let mut ui = Ui::new(palette(Some([0x67, 0x50, 0xa4]), true), &PT);
+    let snap = demo_snapshot();
+    let mut now = 5000u64;
+    let at = (150.0, 326.0);
+    for (down, pressed, released) in [(false, false, false), (true, true, false), (false, false, true)] {
+        now += 16;
+        ui.frame(&mut cv, &snap, &Input { mouse: at, down, pressed, released, now_ms: now, dt: 1.0 / 60.0, ..Input::default() });
+    }
+    for _ in 0..60 {
+        now += clock_step_ms;
+        ui.frame(&mut cv, &snap, &Input { mouse: (400.0, 200.0), now_ms: now, dt: 1.0 / 60.0, ..Input::default() });
+    }
+    cv.pixels_mut().to_vec()
+}
+
+#[test]
+fn the_kept_picture_under_a_dropdown_looks_exactly_like_drawing_it_again() {
+    assert!(still_dropdown(16) == still_dropdown(1), "the pasted picture differs from the drawn one");
+}

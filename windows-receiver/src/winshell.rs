@@ -76,7 +76,7 @@ const WM_FRAME: u32 = WM_APP + 4;
 const WM_LINK_CHANGED: u32 = WM_APP + 5;
 /// Draw the experimental (layered) window now.
 const WM_PAINT_NOW: u32 = WM_APP + 6;
-/// The experimental window did not work: go back to the classic one.
+/// The rounded window did not work: go back to the plain one.
 const WM_LAYERED_FAILED: u32 = WM_APP + 7;
 /// Open the main window again (its style was changed in the preferences).
 const WM_REOPEN_WINDOW: u32 = WM_APP + 8;
@@ -853,9 +853,9 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             0
         }
         WM_LAYERED_FAILED => {
-            // The experimental window did not work: back to the classic one, for good.
+            // The rounded window did not work: back to the plain one, for good.
             with_shell(|sh| {
-                let _ = sh.app.server.store.update_settings(|s| s.experimental_window = false);
+                let _ = sh.app.server.store.update_settings(|s| s.classic_window = true);
                 sh.snap = sh.app.snapshot();
             });
             reopen_window();
@@ -1284,7 +1284,7 @@ fn show_window() {
         sh.snap = sh.app.snapshot();
         sh.dark = crate::accent::apps_use_dark();
         sh.accent = crate::accent::system_accent_rgb();
-        (sh.strings, palette_now(sh), sh.snap.prefs.experimental_window && !classic_forced())
+        (sh.strings, palette_now(sh), !sh.snap.prefs.classic_window && !classic_forced())
     }) else {
         return;
     };
@@ -1838,8 +1838,8 @@ fn poll(sh: &mut Shell) {
         sh.accent = crate::accent::system_accent_rgb();
     }
     changed |= refresh_theme(sh, prefs_changed);
-    // The window style was changed in the preferences (or the experimental one never showed up).
-    let want_layered = sh.snap.prefs.experimental_window && !classic_forced();
+    // The rounded window never showed up: go back to the plain one.
+    let want_layered = !sh.snap.prefs.classic_window && !classic_forced();
     let stuck = sh.win.as_ref().map(|w| w.layered && !w.painted && w.born.elapsed() > Duration::from_secs(2)).unwrap_or(false);
     if stuck {
         unsafe { PostMessageW(sh.tray, WM_LAYERED_FAILED, 0, 0) };

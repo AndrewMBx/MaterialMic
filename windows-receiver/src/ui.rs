@@ -122,6 +122,18 @@ struct Popup {
 
 /// The pictures in the color picker: the square of colors and the strip of grays, with the size
 /// (in pixels) they were made for.
+/// The picture under the preferences (the window, its dimming and the dialog's shadow), kept
+/// while it cannot change: drawing it again on every frame was most of the cost of the dialog.
+struct Frozen {
+    /// 1: under the preferences, 2: the window under an open menu (a dropdown).
+    kind: u8,
+    size: (u32, u32),
+    edge: (bool, bool),
+    pal: Palette,
+    snap: Snapshot,
+    img: tiny_skia::Pixmap,
+}
+
 struct PickerImg {
     key: (u32, u32, u32, u32),
     square: tiny_skia::Pixmap,
@@ -187,6 +199,11 @@ pub struct Ui {
     picker_dirty: Option<[u8; 3]>,
     /// The pictures of colors in the picker, made once for a given size.
     picker_img: Option<PickerImg>,
+    frozen: Option<Frozen>,
+    /// The picture on the button of the color picker (made once for a size).
+    wheel_img: Option<tiny_skia::Pixmap>,
+    /// Since when the dialog has been open and still (the picture is kept after a short wait).
+    frozen_since: Option<u64>,
     /// The colors are changing because of a drag: they follow quickly.
     pal_quick: bool,
     picker_swatch: Rect,
@@ -307,6 +324,9 @@ impl Ui {
             picker_drag: false,
             picker_dirty: None,
             picker_img: None,
+            frozen: None,
+            wheel_img: None,
+            frozen_since: None,
             pal_quick: false,
             picker_swatch: Rect::new(0.0, 0.0, 0.0, 0.0),
             last_phone: None,
@@ -420,6 +440,7 @@ impl Ui {
             tip: None,
             out: FrameOut::default(),
             size,
+            pasted: false,
         };
         if menu {
             f.menu_run();
@@ -449,6 +470,8 @@ struct Frame<'a> {
     tip: Option<(u32, Rect, String)>,
     out: FrameOut,
     size: (f32, f32),
+    /// The picture under the dialog came from `Ui::frozen` (so it is not drawn again).
+    pasted: bool,
 }
 
 fn smooth(t: f32) -> f32 {
@@ -858,19 +881,22 @@ impl Frame<'_> {
         let modal = self.modal;
         self.ui.nodrag.clear();
         self.title_bar();
+        self.pasted = self.paste_frozen();
         let content = Rect::new(PAD, TITLE_H + 4.0, w - 2.0 * PAD, (h - TITLE_H - 4.0 - FOOTER - 6.0).max(0.0));
         let col_w = (content.w - GAP) / 2.0;
         let top_h = (content.h - GAP - BOTTOM_H).clamp(280.0, 340.0);
         let a = Rect::new(content.x, content.y, col_w, top_h);
         let c = Rect::new(content.x + col_w + GAP, content.y, col_w, top_h);
         let bottom = Rect::new(content.x, content.y + top_h + GAP, content.w, (content.h - top_h - GAP).max(BOTTOM_H));
-        self.card(a);
-        self.left_card(a);
-        self.card(c);
-        self.sound_card(c);
-        self.card(bottom);
-        self.bottom_card(bottom);
-        self.footer(Rect::new(0.0, h - FOOTER, w, FOOTER));
+        if !self.pasted {
+            self.card(a);
+            self.left_card(a);
+            self.card(c);
+            self.sound_card(c);
+            self.card(bottom);
+            self.bottom_card(bottom);
+            self.footer(Rect::new(0.0, h - FOOTER, w, FOOTER));
+        }
 
         // Dialogs are not clickable while a menu is open over them; the menu is drawn on top.
         self.modal = self.ui.popup.is_some();
@@ -1399,7 +1425,12 @@ impl Frame<'_> {
         let saved = self.snap.prefs.send.clone();
         let (can_echo, can_gain, can_stereo) = match &ph {
             Some(ph) => (ph.can_echo, ph.can_gain, ph.can_stereo),
-            None => (true, true, saved.contains_key("stereo")),
+            // No phone: what the last one could do (a phone never seen can do what is usual).
+            None => (
+                saved.get("can_echo").copied().unwrap_or(true),
+                saved.get("can_gain").copied().unwrap_or(true),
+                saved.get("can_stereo").copied().unwrap_or(false),
+            ),
         };
         let flag = |key: &str| saved.get(key).copied().unwrap_or(false);
         let ph = ph.unwrap_or_else(|| crate::app::PhoneState {
@@ -1430,6 +1461,9 @@ impl Frame<'_> {
         row(self, "noise", t.noise, ph.noise, Action::Noise);
         if can_gain {
             row(self, "gain", t.gain, ph.gain, Action::Gain);
+        } else {
+            // This phone's microphone has no automatic gain: the PC does it.
+            row(self, "gain-pc", t.gain_pc, self.snap.prefs.pc_gain, Action::PcGain);
         }
         if can_stereo {
             row(self, "stereo", t.stereo, ph.stereo, Action::Stereo);
@@ -1531,6 +1565,7 @@ impl Frame<'_> {
 
     fn popup_layer(&mut self) {
         let reveal_id = id("popup-reveal");
+        self.freeze_here(2);
         let Some(mut pop) = self.ui.popup.take() else {
             // The one that was just closed folds back up.
             if let Some((old, r)) = self.ui.popup_out.take() {
@@ -1668,23 +1703,95 @@ impl Frame<'_> {
 
     /// A soft shadow under `r`, made of a few faint outlines.
     fn shadow(&mut self, r: Rect, radius: f32) {
-        for k in 1..=7 {
-            let k = k as f32;
+        // Four soft rings (each a little darker than the one before it is wide).
+        for k in [1.0f32, 3.0, 5.0, 7.0] {
             let grow = Rect::new(r.x - k, r.y - k + 2.0, r.w + 2.0 * k, r.h + 2.0 * k);
             // Only the ring around the card: what is under the card is covered anyway.
-            self.cv.fill_ring(grow, radius + k, r, radius, [0, 0, 0, if self.pal.dark { 5 } else { 3 }]);
+            self.cv.fill_ring(grow, radius + k, r, radius, [0, 0, 0, if self.pal.dark { 9 } else { 5 }]);
         }
     }
 
     fn dialog_frame(&mut self, w: f32, h: f32) -> Rect {
         let p = self.pal;
         let (sw, sh) = self.size;
-        self.cv.fill_rrect(Rect::new(0.0, 0.0, sw, sh), 0.0, p.scrim);
         // Never over the title bar (its buttons stay in view and work).
         let r = Rect::new((sw - w) / 2.0, ((sh - h) / 2.0).max(TITLE_H + 6.0), w, h);
+        if self.pasted {
+            // The rest (dimming, shadow, the dialog's panel) is already in the pasted picture.
+            self.cv.fill_rrect(Rect::new(0.0, 0.0, sw, TITLE_H), 0.0, p.scrim);
+            return r;
+        }
+        self.cv.fill_rrect(Rect::new(0.0, 0.0, sw, sh), 0.0, p.scrim);
         self.shadow(r, 28.0);
         self.cv.fill_rrect(r, 28.0, p.card_high);
         r
+    }
+
+    /// What is open over the window and has finished appearing, so the window under it is still:
+    /// 1 the preferences, 2 a menu (a dropdown) over the window itself.
+    fn frozen_kind(&self) -> Option<u8> {
+        if self.snap.pairing.is_some() || self.ui.phones_open {
+            return None;
+        }
+        if self.ui.prefs_open {
+            return (self.ui.anim.get(&id("prefs-open")) == Some(&1.0)).then_some(1);
+        }
+        match &self.ui.popup {
+            Some(pop) if !pop.fresh && self.ui.anim.get(&id("popup-reveal")) == Some(&1.0) => Some(2),
+            _ => None,
+        }
+    }
+
+    fn title_px(&self) -> u32 {
+        (TITLE_H * self.cv.scale).round() as u32
+    }
+
+    /// Puts the kept picture under the preferences back, if it is still right. True if it did.
+    fn paste_frozen(&mut self) -> bool {
+        if self.cv.is_dry() {
+            return false;
+        }
+        let Some(kind) = self.frozen_kind() else {
+            self.ui.frozen = None;
+            self.ui.frozen_since = None;
+            return false;
+        };
+        let y = self.title_px();
+        let size = (self.cv.width(), self.cv.height());
+        let edge = (self.input.rounded, self.input.maximized);
+        if let Some(f) = self.ui.frozen.as_mut() {
+            // The level meter alone changing is not a reason to draw it all again.
+            f.snap.levels = self.snap.levels;
+            if f.kind == kind && f.size == size && f.edge == edge && f.pal == self.pal && f.snap == *self.snap && self.cv.paste_below(&f.img, y) {
+                return true;
+            }
+            self.ui.frozen = None;
+            self.ui.frozen_since = None;
+        }
+        false
+    }
+
+    /// Right after the dialog's panel is drawn: keeps the picture under it for the next frames
+    /// (after a short wait, so the cards below have finished fading out of their hover).
+    fn freeze_here(&mut self, kind: u8) {
+        if self.cv.is_dry() || self.pasted || self.frozen_kind() != Some(kind) || self.ui.frozen.is_some() {
+            return;
+        }
+        let since = *self.ui.frozen_since.get_or_insert(self.input.now_ms);
+        if self.input.now_ms.saturating_sub(since) < 400 {
+            self.out.animating = true; // Time has to keep passing.
+            return;
+        }
+        if let Some(img) = self.cv.snapshot_below(self.title_px()) {
+            self.ui.frozen = Some(Frozen {
+                kind,
+                size: (self.cv.width(), self.cv.height()),
+                edge: (self.input.rounded, self.input.maximized),
+                pal: self.pal,
+                snap: self.snap.clone(),
+                img,
+            });
+        }
     }
 
     fn phones_dialog(&mut self) {

@@ -141,13 +141,15 @@ pub struct Prefs {
     pub pc_name: String,
     pub theme: u8,
     pub animations: bool,
-    pub experimental_window: bool,
+    pub classic_window: bool,
     /// The accent color chosen in the preferences (None: Windows').
     pub accent: Option<[u8; 3]>,
     /// Only the buttons have the accent color; the rest is gray.
     /// The phone's sound settings as last known, with changes waiting for a phone on top.
     pub send: std::collections::BTreeMap<String, bool>,
     pub plain_surfaces: bool,
+    /// Automatic gain done on the PC.
+    pub pc_gain: bool,
     /// The tray and taskbar icon turns red when muted.
     pub tray_red: bool,
     pub mute_sound: bool,
@@ -221,11 +223,11 @@ pub enum Action {
     MinimizeToTray(bool),
     Theme(u8),
     Animations(bool),
-    ExperimentalWindow(bool),
     Accent(Option<[u8; 3]>),
     /// The accent while it is being dragged: shown at once, saved when the drag ends.
     AccentLive([u8; 3]),
     PlainSurfaces(bool),
+    PcGain(bool),
     TrayRed(bool),
     PcName(String),
     OpenUrl(String),
@@ -422,7 +424,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, experimental_window: settings.experimental_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -502,14 +504,14 @@ impl App {
             Action::Theme(v) => {
                 let _ = self.server.store.update_settings(|s| s.theme = v.min(2));
             }
-            Action::ExperimentalWindow(v) => {
-                let _ = self.server.store.update_settings(|s| s.experimental_window = v);
-            }
             Action::Accent(color) => {
                 let _ = self.server.store.update_settings(|s| s.accent = color);
             }
             Action::AccentLive(color) => {
                 self.server.store.change_settings_unsaved(|s| s.accent = Some(color));
+            }
+            Action::PcGain(v) => {
+                let _ = self.server.store.update_settings(|s| s.pc_gain = v);
             }
             Action::PlainSurfaces(v) => {
                 let _ = self.server.store.update_settings(|s| s.plain_surfaces = v);
