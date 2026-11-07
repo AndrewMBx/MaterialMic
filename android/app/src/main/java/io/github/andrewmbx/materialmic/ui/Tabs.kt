@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
@@ -66,137 +70,190 @@ internal fun MicrophoneTab(
 ) {
     PageTitle(stringResource(R.string.tab_microphone))
 
-    SectionCard(title = stringResource(R.string.section_microphone)) {
-        ChoiceRow(
-            selected = selectedDeviceId == null,
-            title = stringResource(R.string.mic_auto),
-            subtitle = autoDeviceLabel?.let { stringResource(R.string.mic_auto_using, it) },
-            onClick = { onChange { it.copy(deviceId = null) } },
-        )
-        devices.forEach { device ->
-            ChoiceRow(
-                selected = selectedDeviceId == device.id,
-                title = device.label,
-                onClick = { onChange { it.copy(deviceId = device.id) } },
+    OptionGroup(title = stringResource(R.string.section_microphone)) {
+        item { shape ->
+            ChoiceOption(
+                shape = shape,
+                icon = R.drawable.ic_mic,
+                title = stringResource(R.string.mic_auto),
+                subtitle = autoDeviceLabel?.let { stringResource(R.string.mic_auto_using, it) },
+                selected = selectedDeviceId == null,
+                onClick = { onChange { it.copy(deviceId = null) } },
             )
+        }
+        devices.forEach { device ->
+            item { shape ->
+                ChoiceOption(
+                    shape = shape,
+                    icon = R.drawable.ic_phone,
+                    title = device.label,
+                    selected = selectedDeviceId == device.id,
+                    onClick = { onChange { it.copy(deviceId = device.id) } },
+                )
+            }
         }
     }
 
     if (effects.stereo) {
-        SectionCard {
-            SwitchRow(
-                checked = settings.stereo,
-                title = stringResource(R.string.stereo_title),
-                subtitle = stringResource(R.string.stereo_desc),
-                onCheckedChange = { value -> onChange { it.copy(stereo = value) } },
-            )
+        OptionGroup {
+            item { shape ->
+                SwitchOption(
+                    shape = shape,
+                    icon = R.drawable.ic_headphones,
+                    title = stringResource(R.string.stereo_title),
+                    subtitle = stringResource(R.string.stereo_desc),
+                    checked = settings.stereo,
+                    onCheckedChange = { value -> onChange { it.copy(stereo = value) } },
+                )
+            }
             if (settings.stereo) {
-                if (capture.running && capture.stereo) {
-                    LevelBar(stringResource(R.string.stereo_left), capture.levelL)
-                    LevelBar(stringResource(R.string.stereo_right), capture.levelR)
-                    Text(
-                        text = stringResource(
-                            if (capture.stereoIdentical) R.string.stereo_identical else R.string.stereo_hint,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (capture.stereoIdentical) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                } else if (capture.stereoRefused) {
-                    Text(
-                        text = stringResource(R.string.stereo_refused),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                item { shape ->
+                    OptionExtra(shape) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (capture.running && capture.stereo) {
+                                LevelBar(stringResource(R.string.stereo_left), capture.levelL)
+                                LevelBar(stringResource(R.string.stereo_right), capture.levelR)
+                                Text(
+                                    text = stringResource(
+                                        if (capture.stereoIdentical) R.string.stereo_identical else R.string.stereo_hint,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (capture.stereoIdentical) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            } else if (capture.stereoRefused) {
+                                Text(
+                                    text = stringResource(R.string.stereo_refused),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.stereo_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    SectionCard(title = stringResource(R.string.section_processing)) {
+    OptionGroup(title = stringResource(R.string.section_processing)) {
         if (effects.echo && !settings.stereo) {
-            SwitchRow(
-                checked = settings.echoCancellation,
-                title = stringResource(R.string.effect_echo),
-                subtitle = stringResource(R.string.effect_echo_desc),
-                onCheckedChange = { value -> onChange { it.copy(echoCancellation = value) } },
+            item { shape ->
+                SwitchOption(
+                    shape = shape,
+                    icon = R.drawable.ic_echo,
+                    title = stringResource(R.string.effect_echo),
+                    subtitle = stringResource(R.string.effect_echo_desc),
+                    checked = settings.echoCancellation,
+                    onCheckedChange = { value -> onChange { it.copy(echoCancellation = value) } },
+                )
+            }
+        }
+        item { shape ->
+            SwitchOption(
+                shape = shape,
+                icon = R.drawable.ic_noise,
+                title = stringResource(R.string.effect_noise),
+                subtitle = stringResource(R.string.effect_noise_desc),
+                checked = settings.noiseSuppression,
+                onCheckedChange = { value -> onChange { it.copy(noiseSuppression = value) } },
             )
         }
-        SwitchRow(
-            checked = settings.noiseSuppression,
-            title = stringResource(R.string.effect_noise),
-            subtitle = stringResource(R.string.effect_noise_desc),
-            onCheckedChange = { value -> onChange { it.copy(noiseSuppression = value) } },
-        )
         if (effects.gain && !settings.stereo) {
-            SwitchRow(
-                checked = settings.autoGain,
-                title = stringResource(R.string.effect_gain),
-                subtitle = stringResource(R.string.effect_gain_desc),
-                onCheckedChange = { value -> onChange { it.copy(autoGain = value) } },
-            )
+            item { shape ->
+                SwitchOption(
+                    shape = shape,
+                    icon = R.drawable.ic_gain,
+                    title = stringResource(R.string.effect_gain),
+                    subtitle = stringResource(R.string.effect_gain_desc),
+                    checked = settings.autoGain,
+                    onCheckedChange = { value -> onChange { it.copy(autoGain = value) } },
+                )
+            }
         }
     }
 
     var advanced by rememberSaveable { mutableStateOf(false) }
-    SectionCard {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { advanced = !advanced },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.section_advanced),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(if (advanced) "−" else "+", style = MaterialTheme.typography.titleLarge)
-        }
-        AnimatedVisibility(visible = advanced) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.section_capture_mode),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 12.dp),
+    OptionGroup {
+        item { shape ->
+            ActionOption(
+                shape = shape,
+                icon = R.drawable.ic_tune,
+                title = stringResource(R.string.section_advanced),
+                highlight = advanced,
+                onClick = { advanced = !advanced },
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_expand),
+                    contentDescription = null,
+                    modifier = Modifier.rotate(if (advanced) 180f else 0f),
                 )
+            }
+        }
+    }
+    AnimatedVisibility(visible = advanced) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            OptionGroup(title = stringResource(R.string.section_capture_mode)) {
                 SourceOption.entries.forEach { option ->
-                    ChoiceRow(
-                        selected = settings.source == option,
-                        title = stringResource(sourceTitle(option)),
-                        subtitle = stringResource(sourceDescription(option)),
-                        onClick = { onChange { it.copy(source = option) } },
-                    )
+                    item { shape ->
+                        ChoiceOption(
+                            shape = shape,
+                            icon = R.drawable.ic_mic,
+                            title = stringResource(sourceTitle(option)),
+                            subtitle = stringResource(sourceDescription(option)),
+                            selected = settings.source == option,
+                            onClick = { onChange { it.copy(source = option) } },
+                        )
+                    }
                 }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(R.string.section_direction),
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 12.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 12.dp),
                 )
-                DirectionOption.entries.forEach { option ->
-                    ChoiceRow(
-                        selected = settings.direction == option,
-                        title = stringResource(directionTitle(option)),
-                        onClick = { onChange { it.copy(direction = option) } },
-                    )
-                }
-                if (micDetails.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.mic_details),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                    micDetails.forEach {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val directions = DirectionOption.entries
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    directions.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = settings.direction == option,
+                            onClick = { onChange { it.copy(direction = option) } },
+                            shape = SegmentedButtonDefaults.itemShape(index, directions.size),
+                            label = { Text(stringResource(directionTitle(option)), maxLines = 1) },
                         )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.direction_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
+            if (micDetails.isNotEmpty()) {
+                OptionGroup(title = stringResource(R.string.mic_details)) {
+                    item { shape ->
+                        OptionExtra(shape) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                micDetails.forEach {
+                                    Text(
+                                        text = it,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -217,89 +274,89 @@ internal fun SettingsTab(
 ) {
     PageTitle(stringResource(R.string.tab_settings))
 
-    SectionCard(title = stringResource(R.string.section_battery)) {
-        Text(
-            text = stringResource(
-                if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted,
-            ),
-            style = MaterialTheme.typography.titleMedium,
-            color = if (allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-        )
-        Text(
-            text = stringResource(R.string.battery_text),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        if (!allowed) {
-            Button(
-                onClick = onAllow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
+    OptionGroup(title = stringResource(R.string.section_battery)) {
+        item { shape ->
+            ActionOption(
+                shape = shape,
+                icon = R.drawable.ic_battery,
+                title = stringResource(if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted),
+                subtitle = stringResource(R.string.battery_text),
+                highlight = allowed,
+                onClick = if (allowed) onAppInfo else onAllow,
             ) {
-                Text(stringResource(R.string.battery_button))
-            }
-        }
-        FilledTonalButton(
-            onClick = onAppInfo,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-        ) {
-            Text(stringResource(R.string.battery_app_info))
-        }
-        Text(
-            text = stringResource(R.string.battery_samsung),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-    }
-
-    SectionCard(title = stringResource(R.string.section_connection)) {
-        SwitchRow(
-            checked = settings.lowLatency,
-            title = stringResource(R.string.low_latency_title),
-            subtitle = stringResource(R.string.low_latency_desc),
-            onCheckedChange = { value -> onChange { it.copy(lowLatency = value) } },
-        )
-        SwitchRow(
-            checked = settings.ready,
-            title = stringResource(R.string.ready_title),
-            subtitle = stringResource(R.string.ready_desc),
-            onCheckedChange = { value -> onChange { it.withReady(value) } },
-        )
-        if (settings.ready) {
-            // How long it stays ready: it turns itself off, so the notice does not stay all day.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                READY_CHOICES.forEach { minutes ->
-                    FilterChip(
-                        selected = settings.readyMinutes == minutes,
-                        onClick = { onChange { it.copy(readyMinutes = minutes).withReady(true) } },
-                        label = { Text(readyLabel(minutes)) },
-                    )
+                if (!allowed) {
+                    FilledTonalButton(onClick = onAllow) { Text(stringResource(R.string.battery_button)) }
                 }
             }
         }
-        FilledTonalButton(
-            onClick = onNotificationSettings,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-        ) {
-            Text(stringResource(R.string.notification_settings))
+        item { shape ->
+            ActionOption(
+                shape = shape,
+                icon = R.drawable.ic_settings,
+                title = stringResource(R.string.battery_app_info),
+                subtitle = stringResource(R.string.battery_samsung),
+                onClick = onAppInfo,
+            )
         }
-        Text(
-            text = stringResource(R.string.notification_settings_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
+    }
+
+    OptionGroup(title = stringResource(R.string.section_connection)) {
+        item { shape ->
+            SwitchOption(
+                shape = shape,
+                icon = R.drawable.ic_bolt,
+                title = stringResource(R.string.low_latency_title),
+                subtitle = stringResource(R.string.low_latency_desc),
+                checked = settings.lowLatency,
+                onCheckedChange = { value -> onChange { it.copy(lowLatency = value) } },
+            )
+        }
+        item { shape ->
+            SwitchOption(
+                shape = shape,
+                icon = R.drawable.ic_computer,
+                title = stringResource(R.string.ready_title),
+                subtitle = stringResource(R.string.ready_desc),
+                checked = settings.ready,
+                onCheckedChange = { value -> onChange { it.withReady(value) } },
+            )
+        }
+        if (settings.ready) {
+            // How long it stays ready: it turns itself off, so the notice does not stay all day.
+            item { shape ->
+                OptionExtra(shape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_timer),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        READY_CHOICES.forEach { minutes ->
+                            FilterChip(
+                                selected = settings.readyMinutes == minutes,
+                                onClick = { onChange { it.copy(readyMinutes = minutes).withReady(true) } },
+                                label = { Text(readyLabel(minutes)) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item { shape ->
+            ActionOption(
+                shape = shape,
+                icon = R.drawable.ic_bell,
+                title = stringResource(R.string.notification_settings),
+                subtitle = stringResource(R.string.notification_settings_hint),
+                onClick = onNotificationSettings,
+            )
+        }
     }
 
     Text(

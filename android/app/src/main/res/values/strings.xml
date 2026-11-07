@@ -144,4 +144,6 @@
     <string name="notification_settings_hint">You can turn the notice off there. The microphone keeps working; Android only asks apps to show it.</string>
     <string name="tile_off">Off</string>
     <string name="tile_on">On</string>
+    <string name="pc_add">Pair a new device</string>
+    <string name="pc_pair_first">Pair a PC</string>
 </resources>

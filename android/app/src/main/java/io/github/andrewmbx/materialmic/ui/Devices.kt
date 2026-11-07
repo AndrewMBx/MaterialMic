@@ -25,6 +25,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,8 +55,9 @@ import io.github.andrewmbx.materialmic.net.PairedPc
 private const val AUTHOR_URL = "https://yoursit.ee/andrewmb"
 
 /**
- * Connect (or disconnect) with one tap; when more than one PC is paired, the arrow next to it
- * picks which one. The two halves are joined, with small corners where they meet.
+ * Connect (or disconnect) with one tap. Next to it, a second button always sits joined to it: with
+ * other PCs paired it is an arrow that lists them (and "pair a new one"); with only one PC paired
+ * (or none) it is a plus that goes to pairing. The two halves have small corners where they meet.
  */
 @Composable
 internal fun ConnectSplitButton(
@@ -65,87 +67,75 @@ internal fun ConnectSplitButton(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onSelect: (String) -> Unit,
+    onPairNew: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val many = pcs.size > 1
     val outer = 28.dp
     val inner = 6.dp
-    val leading = if (many) {
-        RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = inner, bottomEnd = inner)
-    } else {
+    val leading = if (pcs.isEmpty()) {
         RoundedCornerShape(outer)
+    } else {
+        RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = inner, bottomEnd = inner)
     }
     val trailing = RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = outer, bottomEnd = outer)
     val turn by animateFloatAsState(targetValue = if (open) 180f else 0f, label = "arrow")
+    val full = Modifier.fillMaxHeight()
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .height(60.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        if (running) {
-            FilledTonalButton(
-                onClick = onDisconnect,
-                shape = leading,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            ) {
+        when {
+            pcs.isEmpty() -> Button(onClick = onPairNew, shape = leading, modifier = full.weight(1f)) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.pc_pair_first))
+            }
+            running -> FilledTonalButton(onClick = onDisconnect, shape = leading, modifier = full.weight(1f)) {
                 Text(stringResource(R.string.action_stop))
             }
-        } else {
-            Button(
-                onClick = onConnect,
-                shape = leading,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_mic),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
+            else -> Button(onClick = onConnect, shape = leading, modifier = full.weight(1f)) {
+                Icon(painterResource(R.drawable.ic_mic), contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.action_start))
             }
         }
-        if (many) {
-            Box(Modifier.fillMaxHeight()) {
-                val arrow: @Composable () -> Unit = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_expand),
-                        contentDescription = stringResource(R.string.pc_choose),
-                        modifier = Modifier.rotate(turn),
-                    )
+        if (pcs.isNotEmpty()) {
+            Box(full) {
+                val glyph: @Composable () -> Unit = {
+                    if (many) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_expand),
+                            contentDescription = stringResource(R.string.pc_choose),
+                            modifier = Modifier.rotate(turn),
+                        )
+                    } else {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.pc_add))
+                    }
                 }
+                val click: () -> Unit = {
+                    if (many) {
+                        open = true
+                    } else {
+                        onPairNew()
+                    }
+                }
+                val sizeMod = Modifier
+                    .width(60.dp)
+                    .fillMaxHeight()
                 if (running) {
-                    FilledTonalButton(
-                        onClick = { open = true },
-                        shape = trailing,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier
-                            .width(56.dp)
-                            .fillMaxHeight(),
-                    ) { arrow() }
+                    FilledTonalButton(onClick = click, shape = trailing, contentPadding = PaddingValues(0.dp), modifier = sizeMod) { glyph() }
                 } else {
-                    Button(
-                        onClick = { open = true },
-                        shape = trailing,
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier
-                            .width(56.dp)
-                            .fillMaxHeight(),
-                    ) { arrow() }
+                    Button(onClick = click, shape = trailing, contentPadding = PaddingValues(0.dp), modifier = sizeMod) { glyph() }
                 }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     pcs.forEach { pc ->
                         DropdownMenuItem(
                             text = { Text(pc.name) },
-                            leadingIcon = {
-                                Icon(painterResource(R.drawable.ic_computer), contentDescription = null)
-                            },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_computer), contentDescription = null) },
                             trailingIcon = if (pc.id == selectedId) {
                                 { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
                             } else {
@@ -157,6 +147,15 @@ internal fun ConnectSplitButton(
                             },
                         )
                     }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.pc_add)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                        onClick = {
+                            open = false
+                            onPairNew()
+                        },
+                    )
                 }
             }
         }

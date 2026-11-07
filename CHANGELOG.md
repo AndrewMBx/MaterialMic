@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.51] - 2026-11-07
+
+### Android
+- The logo is now in the app: the app icon is the logo (the phone that is also a microphone in front of
+  the cookie), the microphone icon everywhere is the logo's own drawing (with the speaker and camera cut
+  out and the slash with its gap when muted), and the big shape on Home is the logo's cookie that turns
+  while sending and melts into the sun and rests when stopped, like on the PC.
+- Options redone: soft tiles in a group (big corners at the ends, small in between), each with a badge
+  that is a cookie when the option is on and a sun when off, a real switch, and a filled tile with a check
+  for the chosen one. Applies to Microphone and Settings; direction is now a segmented control. The quick
+  tiles on Home use the same badge.
+- The connect button is a split button: next to it there is always a second joined button. With other PCs
+  paired it is an arrow that lists them (and "Pair a new device"); with only one it is a plus that goes to
+  pairing; with none, the whole button is "Pair a PC".
+
 ## [0.0.50] - 2026-11-07
 
 ### Android

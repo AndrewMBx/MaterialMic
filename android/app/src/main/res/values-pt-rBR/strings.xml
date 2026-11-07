@@ -144,4 +144,6 @@
     <string name="notification_settings_hint">Dá para desligar o aviso por lá. O microfone continua funcionando; o Android só pede que apps mostrem o aviso.</string>
     <string name="tile_off">Desligado</string>
     <string name="tile_on">Ligado</string>
+    <string name="pc_add">Parear novo dispositivo</string>
+    <string name="pc_pair_first">Parear um PC</string>
 </resources>

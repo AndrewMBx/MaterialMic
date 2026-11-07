@@ -2,11 +2,11 @@ package io.github.andrewmbx.materialmic.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,15 +38,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -56,7 +53,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.audio.CaptureState
 import io.github.andrewmbx.materialmic.audio.LiveControls
@@ -64,13 +60,8 @@ import io.github.andrewmbx.materialmic.audio.MicSettings
 import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkState
 import io.github.andrewmbx.materialmic.net.PairedPc
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.pow
+import kotlin.math.ceil
 import kotlin.math.roundToInt
-import kotlin.math.sign
-import kotlin.math.sin
 
 /**
  * Home: a living shape that is the mute button, who the audio goes to, quick switches and volume.
@@ -173,6 +164,7 @@ internal fun HomeTab(
                 onConnect = onStart,
                 onDisconnect = onStop,
                 onSelect = onSelectPc,
+                onPairNew = onOpenPc,
             )
         }
     }
@@ -339,18 +331,18 @@ private fun QuickTile(
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
             )
-            .padding(vertical = 18.dp),
+            .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(26.dp))
+        OptionBadge(icon, on = checked)
         Text(text = label, style = MaterialTheme.typography.labelMedium, color = content, maxLines = 1)
     }
 }
 
 /** A small spring that shrinks something while it is pressed and lets it back with a little bounce. */
 @Composable
-private fun pressScale(source: InteractionSource, pressedScale: Float = 0.94f): Float {
+internal fun pressScale(source: InteractionSource, pressedScale: Float = 0.94f): Float {
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
@@ -361,8 +353,9 @@ private fun pressScale(source: InteractionSource, pressedScale: Float = 0.94f): 
 }
 
 /**
- * The big soft shape. Sending: it turns slowly and swells with the voice. Muted: it stops, in the
- * error color. Stopped: it is still and pointed (a spring takes it from one shape to the other).
+ * The logo's shape, big. Sending: the cookie turns slowly and swells with the voice. Muted: it
+ * stops, in the error color. Stopped: it melts into the sun and rests (a spring takes it from one
+ * shape to the other and settles the turn on the next eighth of a turn).
  */
 @Composable
 private fun LiveOrb(running: Boolean, muted: Boolean, level: Float, onClick: () -> Unit) {
@@ -384,70 +377,45 @@ private fun LiveOrb(running: Boolean, muted: Boolean, level: Float, onClick: () 
         },
         label = "orbIcon",
     )
-    val pointed by animateFloatAsState(
+    val morph by animateFloatAsState(
         targetValue = if (running) 0f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
         label = "orbShape",
     )
-    var angle by remember { mutableFloatStateOf(0f) }
-    // Turns only while sending, and costs nothing otherwise.
+    val angle = remember { Animatable(0f) }
+    // Turns only while sending, and costs nothing otherwise. When it stops it glides to a resting place.
     LaunchedEffect(live) {
         if (live) {
             var last = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
-                angle = (angle + (now - last) / 1_000_000_000f * 22f) % 360f
+                angle.snapTo(angle.value + (now - last) / 1_000_000_000f * 0.6f)
                 last = now
             }
+        } else {
+            val step = LogoShapes.REST_STEP
+            val target = ceil((angle.value + 0.25f) / step) * step
+            angle.animateTo(target, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow))
         }
     }
     val source = remember { MutableInteractionSource() }
     val scale = pressScale(source, 0.95f)
     Box(
         modifier = Modifier
-            .size(188.dp)
+            .size(200.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale * (1f + 0.05f * level)
+                scaleY = scale * (1f + 0.05f * level)
             }
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val radius = size.minDimension / 2f * 0.84f * (1f + 0.06f * level)
-            val path = blobPath(
-                center = Offset(size.width / 2f, size.height / 2f),
-                radius = radius,
-                lobes = 9,
-                amplitude = lerp(0.075f, 0.11f, pointed),
-                sharpness = lerp(1f, 0.5f, pointed),
-                turn = Math.toRadians(angle.toDouble()).toFloat(),
-            )
-            drawPath(path, container)
-        }
+        LogoBlob(morph = morph, angle = angle.value, color = container)
         Icon(
-            painter = painterResource(if (running && muted) R.drawable.ic_mic_off else R.drawable.ic_mic),
+            painter = painterResource(if (running && muted) R.drawable.ic_mic_off_large else R.drawable.ic_mic_large),
             contentDescription = null,
             tint = content,
-            modifier = Modifier.size(64.dp),
+            modifier = Modifier.size(92.dp),
         )
     }
-}
-
-/** A closed curve around [center] with [lobes] soft bumps; lower [sharpness] makes them points. */
-private fun blobPath(center: Offset, radius: Float, lobes: Int, amplitude: Float, sharpness: Float, turn: Float): Path {
-    val path = Path()
-    val steps = 160
-    for (i in 0..steps) {
-        val t = i / steps.toFloat() * (2f * PI.toFloat())
-        val wave = cos(lobes * t)
-        val shaped = sign(wave) * abs(wave).pow(sharpness)
-        val r = radius * (1f + amplitude * shaped)
-        val a = t + turn
-        val x = center.x + r * cos(a)
-        val y = center.y + r * sin(a)
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    return path
 }

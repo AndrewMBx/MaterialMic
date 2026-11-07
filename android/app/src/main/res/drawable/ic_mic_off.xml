@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The microphone of the Material Mic logo: the phone in its stand. Drawn from the design file. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M19,11h-1.7c0,0.74 -0.16,1.43 -0.43,2.05l1.23,1.23c0.56,-0.98 0.9,-2.09 0.9,-3.28zM14.98,11.17c0,-0.06 0.02,-0.11 0.02,-0.17V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v0.18l5.98,5.99zM4.27,3L3,4.27l6.01,6.01V11c0,1.66 1.33,3 2.99,3 0.22,0 0.44,-0.03 0.65,-0.08l1.66,1.66c-0.71,0.33 -1.5,0.52 -2.31,0.52 -2.76,0 -5.3,-2.1 -5.3,-5.1H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c0.91,-0.13 1.77,-0.45 2.54,-0.9L19.73,21 21,19.73 4.27,3z" />
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:translateX="-2.9"
+        android:translateY="-34.5">
+        <group>
+            <clip-path android:pathData="M-200,-200H800V800H-200ZM76.733,438.273A24.32,24.32 0 0,0 111.127,472.667L441.127,142.667A24.32,24.32 0 0,0 406.733,108.273Z" />
+            <path android:fillColor="#FFFFFFFF" android:fillType="nonZero" android:pathData="M200.666,71H317.134A36,36 0 0,1 353.134,107V358.936A36,36 0 0,1 317.134,394.936H200.666A36,36 0 0,1 164.666,358.936V107A36,36 0 0,1 200.666,71ZM227.71051,360.29A8.18551,8.18551 0 0,0 219.525,368.47551000000004V368.47549A8.18551,8.18551 0 0,0 227.71051,376.661H290.13448999999997A8.18551,8.18551 0 0,0 298.32,368.47549V368.47551000000004A8.18551,8.18551 0 0,0 290.13448999999997,360.29ZM240.5839,86.19A11.2209,11.2209 0 0,0 229.363,97.4109V97.4108A11.2209,11.2209 0 0,0 240.5839,108.6317H277.2608A11.2209,11.2209 0 0,0 288.4817,97.4108V97.4109A11.2209,11.2209 0 0,0 277.2608,86.19Z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M237.275,440.79 C237.275,429.19 246.677,419.79 258.275,419.79 V419.79 C269.873,419.79 279.275,429.19 279.275,440.79 V488.95 C279.275,500.55 269.873,509.95 258.275,509.95 V509.95 C246.677,509.95 237.275,500.55 237.275,488.95 V440.79 Z" />
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="32" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M386.549,350.56 L386.549,358.94 C386.549,397.26 355.481,428.33 317.156,428.33 H200.688 C162.364,428.33 131.295,397.26 131.295,358.94 L131.295,350.56" />
+        </group>
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="25.6" android:strokeLineCap="round" android:pathData="M93.93,455.47L423.93,125.47" />
+    </group>
 </vector>

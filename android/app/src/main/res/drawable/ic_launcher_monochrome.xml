@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Material Mic logo as the app icon: a phone that is also a microphone, in front of the cookie. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.131" android:scaleY="0.131" android:translateX="20.464" android:translateY="20.464">
+        <group android:translateX="-26">
+            <path android:fillColor="#FF000000" android:pathData="M137.345 370.957C145.546 362.756 158.842 362.756 167.043 370.957V370.957C175.244 379.158 175.244 392.454 167.043 400.655L132.984 434.714C124.783 442.915 111.487 442.915 103.286 434.714V434.714C95.0848 426.513 95.0848 413.217 103.286 405.016L137.345 370.957Z" />
+            <path android:strokeColor="#FF000000" android:strokeWidth="32" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M306.698 412.709L300.772 418.635C273.672 445.735 229.735 445.735 202.635 418.635L120.28 336.28C93.1803 309.18 93.1803 265.243 120.28 238.143L126.206 232.217" />
+        </group>
+            <group android:rotation="45" android:pivotX="321.494" android:pivotY="58.1543">
+                <path android:fillColor="#FF000000" android:pathData="M357.494,58.1543H473.962A36,36 0 0,1 509.962,94.1543V346.09029999999996A36,36 0 0,1 473.962,382.09029999999996H357.494A36,36 0 0,1 321.494,346.09029999999996V94.1543A36,36 0 0,1 357.494,58.1543Z" />
+            </group>
+    </group>
+</vector>
