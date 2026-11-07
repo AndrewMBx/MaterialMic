@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.47] - 2026-11-07
+
+### Receiver (Windows)
+- Fixed the dot of the color picker (and the sliders) jumping while dragging: the window sends
+  what a drag changes only from the frames that look at the mouse, and a frame that only draws could
+  use up the turn, so colors and volume reached the app late and in jumps. The preview of the
+  color while dragging is now in short steps (about 11 a second) instead of a constant glide, which
+  keeps every other frame cheap, so the dot follows the mouse at the screen's pace.
+- The dot on the strip of grays sits exactly under the mouse, also near the ends.
+
 ## [0.0.46] - 2026-11-07
 
 ### Receiver (Windows)

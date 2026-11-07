@@ -259,6 +259,8 @@ impl Frame<'_> {
         let mut new_square = None;
         let mut new_gray = None;
         let at = |(x, y): (f32, f32), r: Rect| (((x - r.x) / r.w).clamp(0.0, 1.0), ((y - r.y) / r.h).clamp(0.0, 1.0));
+        // The dot on the strip stays 8 px inside it: the mouse is measured the same way.
+        let strip_at = |x: f32| ((x - strip.x - 8.0) / (strip.w - 16.0)).clamp(0.0, 1.0);
         if self.hover(sq) {
             self.out.hand = true;
             self.out.hot = sid;
@@ -272,14 +274,14 @@ impl Frame<'_> {
             self.out.hot = gid;
             if self.input.pressed {
                 self.ui.active = Some(gid);
-                new_gray = Some(at(self.input.mouse, strip).0);
+                new_gray = Some(strip_at(self.input.mouse.0));
             }
         }
         if sq_drag {
             new_square = Some(at(self.input.mouse, sq));
         }
         if gray_drag {
-            new_gray = Some(at(self.input.mouse, strip).0);
+            new_gray = Some(strip_at(self.input.mouse.0));
         }
         let rgb = match (new_square, new_gray) {
             (Some((fx, fy)), _) => {
@@ -301,11 +303,11 @@ impl Frame<'_> {
             // The window follows soon (at most 20 times a second; the dot itself always sits under the mouse); the file is written later.
             self.ui.picker_dirty = Some(rgb);
             let last = self.ui.last_send.get(&sid).copied().unwrap_or(0);
-            if self.input.now_ms.saturating_sub(last) >= 50 {
+            if !self.input.painting && self.input.now_ms.saturating_sub(last) >= 90 {
                 self.ui.last_send.insert(sid, self.input.now_ms);
                 self.out.actions.push(Action::AccentLive(rgb));
             }
-        } else if !self.input.down {
+        } else if !self.input.down && !self.input.painting {
             if let Some(rgb) = self.ui.picker_dirty.take() {
                 self.out.actions.push(Action::Accent(Some(rgb)));
             }

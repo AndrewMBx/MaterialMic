@@ -59,6 +59,9 @@ pub struct Input {
     pub reduce_motion: bool,
     /// The window has rounded corners of its own: keep things away from them.
     pub rounded: bool,
+    /// This frame only draws; what it asks for (actions) is thrown away, so it must not use up
+    /// the turn of anything that is sent now and then (a slider, the color picker).
+    pub painting: bool,
 }
 
 /// What the title bar's round buttons ask the window to do.
@@ -427,7 +430,7 @@ impl Ui {
         let mut changing = false;
         if self.pal_t < 1.0 {
             // The colors glide to the new theme (the dark and light window do not flash).
-            self.pal_t = if input.reduce_motion { 1.0 } else { (self.pal_t + input.dt / if self.pal_quick { 0.1 } else { 0.3 }).min(1.0) };
+            self.pal_t = if input.reduce_motion { 1.0 } else { if self.pal_quick { 1.0 } else { (self.pal_t + input.dt / 0.3).min(1.0) } };
             let e = 1.0 - (1.0 - self.pal_t).powi(3);
             self.pal = if self.pal_t >= 1.0 { self.pal_to } else { self.pal_from.blend(&self.pal_to, e) };
             changing = self.pal_t < 1.0;
@@ -760,7 +763,7 @@ impl Frame<'_> {
         if let Some(v) = new {
             self.hold(wid, v);
             let last = self.ui.last_send.get(&wid).copied().unwrap_or(0);
-            if released_drag || self.input.now_ms.saturating_sub(last) >= 60 {
+            if released_drag || (!self.input.painting && self.input.now_ms.saturating_sub(last) >= 60) {
                 self.ui.last_send.insert(wid, self.input.now_ms);
                 emit = Some(v);
             }

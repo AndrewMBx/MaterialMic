@@ -451,3 +451,17 @@ fn still_dropdown(clock_step_ms: u64) -> Vec<u8> {
 fn the_kept_picture_under_a_dropdown_looks_exactly_like_drawing_it_again() {
     assert!(still_dropdown(16) == still_dropdown(1), "the pasted picture differs from the drawn one");
 }
+
+#[test]
+fn a_frame_that_only_draws_does_not_use_up_the_turn_of_a_slider() {
+    let mut screen = Screen::new(demo_snapshot());
+    let mut ask = |screen: &mut Screen, ms: u64, x: f32, painting: bool, pressed: bool| {
+        let input = Input { mouse: (x, 186.0), down: true, pressed, now_ms: ms, dt: if painting { 0.016 } else { 0.0 }, painting, ..Input::default() };
+        screen.ui.frame(&mut screen.cv, &screen.snap, &input).actions.len()
+    };
+    assert_eq!(ask(&mut screen, 10_000, 200.0, false, true), 1, "the press is sent");
+    // A drawing frame right after, with the mouse somewhere else: nothing is sent (it would be lost).
+    assert_eq!(ask(&mut screen, 10_030, 240.0, true, false), 0);
+    // The next frame that looks at the mouse, once the time has passed, sends it.
+    assert_eq!(ask(&mut screen, 10_070, 260.0, false, false), 1, "the turn was not used by the drawing frame");
+}

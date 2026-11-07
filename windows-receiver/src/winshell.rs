@@ -1527,7 +1527,10 @@ fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     let Some(win) = sh.win.as_mut() else { return };
     win.input.dt = frame_time(win);
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
+    // A frame that only draws: what it would ask for (the dry frames of `pump` do that) is lost.
+    win.input.painting = true;
     let out = win.ui.frame(&mut win.canvas, &sh.snap, &win.input);
+    win.input.painting = false;
     win.animating = out.animating;
     win.hand = out.hand;
     let (run, gap) = pace(win, &out, false);
@@ -1678,7 +1681,10 @@ fn paint_layered(sh: &mut Shell) {
     }
     win.input.dt = frame_time(win);
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
+    // A frame that only draws: what it would ask for (the dry frames of `pump` do that) is lost.
+    win.input.painting = true;
     let out = win.ui.frame(&mut win.canvas, &sh.snap, &win.input);
+    win.input.painting = false;
     let motion = !win.input.reduce_motion;
     let open = if motion { (win.born.elapsed().as_secs_f32() / WINDOW_OPEN_SECS).clamp(0.0, 1.0) } else { 1.0 };
     let mut eased = 1.0 - (1.0 - open).powi(3);
