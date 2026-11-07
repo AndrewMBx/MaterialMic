@@ -1,6 +1,7 @@
 package io.github.andrewmbx.materialmic.audio
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -73,6 +74,13 @@ class MicCaptureService : Service() {
     private var stateJob: Job? = null
     private var wakeListener: WakeListener? = null
 
+    /** Keeps the notification in line with the capture (mute, noise, the PC) while it runs. */
+    private var notifyJob: Job? = null
+
+    /** True while the notification is the one of a running capture (not the quiet waiting one). */
+    @Volatile
+    private var showingCapture = false
+
     /** True while the service is up only to wait for the PC (no recording). */
     @Volatile
     private var standby = false
@@ -89,6 +97,15 @@ class MicCaptureService : Service() {
             ACTION_QUIT -> {
                 SettingsHub.update { it.copy(ready = false) }
                 shutDown()
+                return START_NOT_STICKY
+            }
+            ACTION_MUTE -> {
+                // From the notification: only while something is being sent.
+                if (showingCapture) LiveControls.setMuted(!LiveControls.state.value.muted)
+                return START_NOT_STICKY
+            }
+            ACTION_NOISE -> {
+                if (showingCapture) SettingsHub.update { it.copy(noiseSuppression = !it.noiseSuppression) }
                 return START_NOT_STICKY
             }
             ACTION_STOP -> {
@@ -182,6 +199,9 @@ class MicCaptureService : Service() {
     }
 
     private fun shutDown() {
+        showingCapture = false
+        notifyJob?.cancel()
+        notifyJob = null
         endNow()
         wakeListener?.stop()
         wakeListener = null
@@ -244,39 +264,96 @@ class MicCaptureService : Service() {
                 NotificationManager.IMPORTANCE_LOW,
             ),
         )
+        // Waiting for the PC is not worth the person's attention: this channel has no icon in the
+        // status bar, no sound, and sits at the very bottom of the shade. (Android needs some
+        // notification for a service that keeps running; this is the quietest it can be.)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_WAITING,
+                getString(R.string.notification_channel_waiting),
+                NotificationManager.IMPORTANCE_MIN,
+            ).apply {
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+            },
+        )
+        showingCapture = capturing
+        startForeground(NOTIFICATION_ID, buildNotification(capturing), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        if (capturing) {
+            watchNotification()
+        } else {
+            notifyJob?.cancel()
+            notifyJob = null
+        }
+    }
+
+    private fun servicePending(code: Int, action: String): PendingIntent = PendingIntent.getService(
+        this,
+        code,
+        Intent(this, MicCaptureService::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** The notice: quiet while waiting; with the PC's name and quick controls while sending. */
+    private fun buildNotification(capturing: Boolean): Notification {
         val openApp = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val stop = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, MicCaptureService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val quit = PendingIntent.getService(
-            this,
-            2,
-            Intent(this, MicCaptureService::class.java).setAction(ACTION_QUIT),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle(getString(if (capturing) R.string.notification_title else R.string.notification_ready))
+        if (!capturing) {
+            return NotificationCompat.Builder(this, CHANNEL_WAITING)
+                .setSmallIcon(R.drawable.ic_mic)
+                .setContentTitle(getString(R.string.notification_ready))
+                .setContentIntent(openApp)
+                .addAction(0, getString(R.string.action_turn_off), servicePending(2, ACTION_QUIT))
+                .setOngoing(true)
+                .setSilent(true)
+                .setShowWhen(false)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .build()
+        }
+        val live = LiveControls.state.value
+        val noise = SettingsHub.settings.value.noiseSuppression
+        val link = LinkStatus.state.value
+        val title = when {
+            link.pcName != null && link.phase == LinkPhase.CONNECTED -> getString(R.string.link_connected, link.pcName)
+            link.pcName != null && link.phase != LinkPhase.OFF -> getString(R.string.link_searching, link.pcName)
+            else -> getString(R.string.notification_title)
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(if (live.muted) R.drawable.ic_mic_off else R.drawable.ic_mic)
+            .setContentTitle(title)
+            .setContentText(getString(if (live.muted) R.string.control_muted else R.string.notification_live))
             .setContentIntent(openApp)
-            .addAction(
-                0,
-                getString(if (capturing) R.string.action_stop else R.string.action_turn_off),
-                if (capturing) stop else quit,
-            )
+            .addAction(0, getString(if (live.muted) R.string.action_unmute else R.string.control_mute), servicePending(3, ACTION_MUTE))
+            .addAction(0, getString(if (noise) R.string.action_noise_on else R.string.action_noise_off), servicePending(4, ACTION_NOISE))
+            .addAction(0, getString(R.string.action_stop), servicePending(1, ACTION_STOP))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
-        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+    }
+
+    /** Posts the notice again whenever mute, noise suppression or the connection changes. */
+    private fun watchNotification() {
+        if (notifyJob != null) return
+        notifyJob = scope.launch {
+            combine(LiveControls.state, SettingsHub.settings, LinkStatus.state) { _, _, _ -> }
+                .collect {
+                    // On the main thread, so it cannot come back after the service took it down.
+                    mainHandler.post {
+                        if (showingCapture) {
+                            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(true))
+                        }
+                    }
+                }
+        }
     }
 
     private fun startCapture() {
@@ -684,7 +761,10 @@ class MicCaptureService : Service() {
         private const val EXTRA_PORT = "port"
         private const val ACTION_QUIT = "io.github.andrewmbx.materialmic.action.QUIT"
         private const val ACTION_STOP = "io.github.andrewmbx.materialmic.action.STOP"
+        private const val ACTION_MUTE = "io.github.andrewmbx.materialmic.action.MUTE"
+        private const val ACTION_NOISE = "io.github.andrewmbx.materialmic.action.NOISE"
         private const val CHANNEL_ID = "capture"
+        private const val CHANNEL_WAITING = "waiting"
         private const val NOTIFICATION_ID = 1
 
         private const val SAMPLE_RATE = 48_000

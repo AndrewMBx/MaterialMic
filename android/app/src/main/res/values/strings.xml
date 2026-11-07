@@ -127,4 +127,9 @@
     <string name="pc_forget_text">You will need to pair it again.</string>
     <string name="credit_by">by</string>
     <string name="credit_with">Made with</string>
+    <string name="notification_channel_waiting">Waiting for the PC (quiet)</string>
+    <string name="notification_live">Microphone on</string>
+    <string name="action_unmute">Unmute</string>
+    <string name="action_noise_on">Noise: on</string>
+    <string name="action_noise_off">Noise: off</string>
 </resources>

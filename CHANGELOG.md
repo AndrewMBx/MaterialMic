@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.48] - 2026-11-07
+
+### Android
+- The notice while sending now shows who the audio is going to ("Sending to ...", or "Looking for ...")
+  and has three quick buttons: mute / unmute, noise suppression on / off, and disconnect. The icon
+  turns into the muted microphone while muted. Everything updates by itself when it changes (also
+  when the change comes from the PC).
+- "Ready for the PC" is now as quiet as Android allows: its notice has no icon in the status bar, no
+  sound, is hidden on the lock screen and sits at the very bottom of the shade. (Android requires
+  some notice for anything that keeps running in the background; it cannot be removed completely.)
+
 ## [0.0.47] - 2026-11-07
 
 ### Receiver (Windows)
