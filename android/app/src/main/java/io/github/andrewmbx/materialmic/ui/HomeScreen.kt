@@ -158,7 +158,6 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
 
     val selectedDeviceId = settings.deviceId?.takeIf { id -> viewModel.devices.any { it.id == id } }
     val autoDevice = AudioInputs.resolve(viewModel.devices, settings.copy(deviceId = null))
-    val activeDevice = viewModel.devices.firstOrNull { it.id == selectedDeviceId } ?: autoDevice
 
     val pageModifier = Modifier
         .fillMaxSize()
@@ -183,7 +182,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             capture = capture,
                             level = level,
                             settings = settings,
-                            activeDeviceLabel = activeDevice?.label,
+                            effects = effects,
                             link = link,
                             pcs = viewModel.pcs,
                             selectedPcId = viewModel.selectedPcId,
@@ -199,6 +198,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                                 viewModel.selectPc(it)
                                 if (capture.running) MicCaptureService.start(context)
                             },
+                            onChange = { transform -> change(transform) },
                         )
 
                         Tab.MICROPHONE -> MicrophoneTab(

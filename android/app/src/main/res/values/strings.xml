@@ -132,4 +132,10 @@
     <string name="action_unmute">Unmute</string>
     <string name="action_noise_on">Noise: on</string>
     <string name="action_noise_off">Noise: off</string>
+    <string name="hero_tap_mute">Tap to mute</string>
+    <string name="hero_tap_unmute">Tap to unmute</string>
+    <string name="hero_tap_connect">Tap to connect</string>
+    <string name="tile_noise">Noise</string>
+    <string name="tile_echo">Echo</string>
+    <string name="tile_gain">Gain</string>
 </resources>

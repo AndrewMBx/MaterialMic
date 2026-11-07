@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.49] - 2026-11-07
+
+### Android
+- New Home screen, closer to the receiver on the PC: a big soft shape that is also the mute button
+  (it turns slowly and swells with the voice while sending, stops in the error color when muted, and
+  becomes a pointed still shape when stopped), the connection button inside the same card, a pill at the
+  top with the PC's name, and quick switches as rounded tiles (mute, noise, echo and gain when the phone
+  has them) that tighten their corners when on. Everything has a small spring when pressed.
+- Rounder corners everywhere (the theme's shapes).
+
 ## [0.0.48] - 2026-11-07
 
 ### Android

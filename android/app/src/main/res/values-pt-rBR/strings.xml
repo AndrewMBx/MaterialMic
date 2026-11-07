@@ -132,4 +132,10 @@
     <string name="action_unmute">Ativar</string>
     <string name="action_noise_on">Ruído: ligado</string>
     <string name="action_noise_off">Ruído: desligado</string>
+    <string name="hero_tap_mute">Toque para silenciar</string>
+    <string name="hero_tap_unmute">Toque para ativar o som</string>
+    <string name="hero_tap_connect">Toque para conectar</string>
+    <string name="tile_noise">Ruído</string>
+    <string name="tile_echo">Eco</string>
+    <string name="tile_gain">Ganho</string>
 </resources>
