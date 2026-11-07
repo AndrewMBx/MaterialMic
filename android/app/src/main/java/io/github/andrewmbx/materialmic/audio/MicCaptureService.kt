@@ -90,12 +90,18 @@ class MicCaptureService : Service() {
     private var wakeStarted = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** Turns "ready" off when its time limit ends. */
+    private val readyExpiry = Runnable {
+        SettingsHub.update { it.withReady(false) }
+        if (CaptureStatus.state.value.running) updateWakeListener() else shutDown()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_QUIT -> {
-                SettingsHub.update { it.copy(ready = false) }
+                SettingsHub.update { it.withReady(false) }
                 shutDown()
                 return START_NOT_STICKY
             }
@@ -199,6 +205,7 @@ class MicCaptureService : Service() {
     }
 
     private fun shutDown() {
+        mainHandler.removeCallbacks(readyExpiry)
         showingCapture = false
         notifyJob?.cancel()
         notifyJob = null
@@ -213,7 +220,12 @@ class MicCaptureService : Service() {
 
     /** Keeps the "ready" listener in line with the setting. */
     private fun updateWakeListener() {
-        if (SettingsHub.settings.value.ready) {
+        mainHandler.removeCallbacks(readyExpiry)
+        val current = SettingsHub.settings.value
+        if (current.ready && current.readyUntil > 0) {
+            mainHandler.postDelayed(readyExpiry, (current.readyUntil - System.currentTimeMillis()).coerceAtLeast(0L))
+        }
+        if (current.ready) {
             if (wakeListener == null) {
                 wakeListener = WakeListener(this, PairingStore(this)) { pc, address ->
                     mainHandler.post { onWake(pc, address) }

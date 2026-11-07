@@ -19,7 +19,9 @@ object SettingsHub {
     fun init(context: Context) {
         if (::store.isInitialized) return
         store = SettingsStore(context)
-        _settings.value = store.load()
+        val loaded = store.load()
+        // "Ready" that ran out of time while the app was closed stays off.
+        _settings.value = if (loaded.readyExpired()) loaded.withReady(false).also { store.save(it) } else loaded
     }
 
     @Synchronized

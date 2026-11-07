@@ -2,6 +2,7 @@ package io.github.andrewmbx.materialmic.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
@@ -210,6 +213,7 @@ internal fun SettingsTab(
     onChange: ((MicSettings) -> MicSettings) -> Unit,
     onAllow: () -> Unit,
     onAppInfo: () -> Unit,
+    onNotificationSettings: () -> Unit,
 ) {
     PageTitle(stringResource(R.string.tab_settings))
 
@@ -263,7 +267,38 @@ internal fun SettingsTab(
             checked = settings.ready,
             title = stringResource(R.string.ready_title),
             subtitle = stringResource(R.string.ready_desc),
-            onCheckedChange = { value -> onChange { it.copy(ready = value) } },
+            onCheckedChange = { value -> onChange { it.withReady(value) } },
+        )
+        if (settings.ready) {
+            // How long it stays ready: it turns itself off, so the notice does not stay all day.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                READY_CHOICES.forEach { minutes ->
+                    FilterChip(
+                        selected = settings.readyMinutes == minutes,
+                        onClick = { onChange { it.copy(readyMinutes = minutes).withReady(true) } },
+                        label = { Text(readyLabel(minutes)) },
+                    )
+                }
+            }
+        }
+        FilledTonalButton(
+            onClick = onNotificationSettings,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+        ) {
+            Text(stringResource(R.string.notification_settings))
+        }
+        Text(
+            text = stringResource(R.string.notification_settings_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
         )
     }
 
@@ -296,4 +331,13 @@ private fun directionTitle(option: DirectionOption): Int = when (option) {
     DirectionOption.AUTO -> R.string.direction_auto
     DirectionOption.FRONT -> R.string.direction_front
     DirectionOption.BACK -> R.string.direction_back
+}
+
+
+private val READY_CHOICES = listOf(60, 240, 720, 0)
+
+@Composable
+private fun readyLabel(minutes: Int): String = when (minutes) {
+    0 -> stringResource(R.string.ready_no_limit)
+    else -> stringResource(R.string.ready_hours, minutes / 60)
 }

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.50] - 2026-11-07
+
+### Android
+- Quick settings tile ("Material Mic"): pull down the shade and tap to connect to the last PC, tap again
+  to disconnect. No need to keep the phone "ready" in the background for that. (Android only lets the
+  microphone start while the app is on screen, so the tap opens an invisible screen for a split second.)
+- "Ready for the PC" now turns itself off after a time you choose (1 h, 4 h, 12 h or no limit; 4 h by
+  default), so the notice does not stay all day.
+- New button in Settings that opens the system's notification settings for the app, where the notice can be
+  turned off. The microphone keeps working without it.
+
 ## [0.0.49] - 2026-11-07
 
 ### Android

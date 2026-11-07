@@ -122,7 +122,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     // "Ready" mode: wait quietly for the PC to ask for a connection. Runs when the app opens
     // (the microphone service may only start while the app is visible) and when the switch changes.
     var readyChecked by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(settings.ready) {
+    androidx.compose.runtime.LaunchedEffect(settings.ready, settings.readyUntil) {
         val first = !readyChecked
         readyChecked = true
         if (settings.ready) {
@@ -219,6 +219,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             onChange = { transform -> change(transform) },
                             onAllow = { requestUnrestricted(context) },
                             onAppInfo = { openAppInfo(context) },
+                            onNotificationSettings = { openNotificationSettings(context) },
                         )
                     }
                     // Room so the last card is never hidden behind the floating dock.
@@ -299,6 +300,17 @@ private fun requestUnrestricted(context: Context) {
     } catch (e: ActivityNotFoundException) {
         openAppInfo(context)
     } catch (e: SecurityException) {
+        openAppInfo(context)
+    }
+}
+
+private fun openNotificationSettings(context: Context) {
+    try {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+        )
+    } catch (e: ActivityNotFoundException) {
         openAppInfo(context)
     }
 }

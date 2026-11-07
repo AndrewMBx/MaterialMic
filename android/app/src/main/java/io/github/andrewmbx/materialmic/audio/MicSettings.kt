@@ -29,11 +29,29 @@ data class MicSettings(
     val lowLatency: Boolean = false,
     /** Stay ready in the background so the PC can ask the phone to connect. */
     val ready: Boolean = false,
+    /** How long "ready" stays on once switched on, in minutes. 0 = until the person turns it off. */
+    val readyMinutes: Int = 240,
+    /** When "ready" turns itself off (epoch millis), or 0 if it has no end. */
+    val readyUntil: Long = 0L,
 ) {
     /**
      * True if changing from [old] to this needs the capture to start over. Turning noise
      * suppression on or off does not: the PC does that work.
      */
     fun needsRestartFrom(old: MicSettings): Boolean =
-        copy(noiseSuppression = old.noiseSuppression, ready = old.ready) != old
+        copy(
+            noiseSuppression = old.noiseSuppression,
+            ready = old.ready,
+            readyMinutes = old.readyMinutes,
+            readyUntil = old.readyUntil,
+        ) != old
+
+    /** This setting with "ready" turned on or off, starting the time limit now. */
+    fun withReady(on: Boolean, now: Long = System.currentTimeMillis()): MicSettings = copy(
+        ready = on,
+        readyUntil = if (on && readyMinutes > 0) now + readyMinutes * 60_000L else 0L,
+    )
+
+    /** "Ready" has run out of time. */
+    fun readyExpired(now: Long = System.currentTimeMillis()): Boolean = ready && readyUntil in 1..now
 }

@@ -138,4 +138,10 @@
     <string name="tile_noise">Ruído</string>
     <string name="tile_echo">Eco</string>
     <string name="tile_gain">Ganho</string>
+    <string name="ready_no_limit">Sem limite</string>
+    <string name="ready_hours">%1$d h</string>
+    <string name="notification_settings">Configurações de notificação</string>
+    <string name="notification_settings_hint">Dá para desligar o aviso por lá. O microfone continua funcionando; o Android só pede que apps mostrem o aviso.</string>
+    <string name="tile_off">Desligado</string>
+    <string name="tile_on">Ligado</string>
 </resources>

@@ -138,4 +138,10 @@
     <string name="tile_noise">Noise</string>
     <string name="tile_echo">Echo</string>
     <string name="tile_gain">Gain</string>
+    <string name="ready_no_limit">No limit</string>
+    <string name="ready_hours">%1$d h</string>
+    <string name="notification_settings">Notification settings</string>
+    <string name="notification_settings_hint">You can turn the notice off there. The microphone keeps working; Android only asks apps to show it.</string>
+    <string name="tile_off">Off</string>
+    <string name="tile_on">On</string>
 </resources>
