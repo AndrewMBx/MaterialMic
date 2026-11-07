@@ -129,6 +129,9 @@ pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette
     // and a "white" is light gray on the light one).
     let neutral = c0 < NEUTRAL_CHROMA;
     let gray = (seed[0] as f32 + seed[1] as f32 + seed[2] as f32) / 765.0;
+    // A gray is chosen as it looks on the light theme: on the dark one it is turned around (what
+    // was black becomes white), so the app keeps standing out from its background.
+    let gray = if dark { 1.0 - gray } else { gray };
     let c = if neutral { 0.0 } else { c0.clamp(0.06, 0.15) };
     let t = |l: f32, k: f32| oklch(l, c * k, h);
     let n = |l: f32, chroma: f32| oklch(l, if neutral || plain { 0.0 } else { chroma }, h);
@@ -143,7 +146,23 @@ pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette
     // Text on the main color: dark on a light one, light on a dark one.
     let on_main = |normal: Color| if neutral { oklch(if primary_l > 0.62 { 0.20 } else { 0.99 }, 0.0, h) } else { normal };
     // Lightness and color of the logo's purples (tones 30, 40, 80, 90), as in the design.
-    let logo = [t(0.41, 1.03), t(0.496, 1.0), t(0.835, 0.73), t(0.918, 0.37)];
+    let logo = if neutral {
+        // The logo is a tile in the main color (a black tile for black, a white one for white),
+        // with the glyph in the opposite tone; muted, it is the other way around.
+        let tile = primary_l;
+        let dark_tile = tile <= 0.62;
+        let ink = if dark_tile { 0.96 } else { 0.20 };
+        let blob = if dark_tile { tile + 0.10 } else { tile - 0.10 };
+        let ink_blob = if dark_tile { 0.86 } else { 0.30 };
+        let g = |l: f32| oklch(l, 0.0, h);
+        if dark {
+            [g(tile), g(blob), g(ink_blob), g(ink)]
+        } else {
+            [g(ink), g(ink_blob), g(blob), g(tile)]
+        }
+    } else {
+        [t(0.41, 1.03), t(0.496, 1.0), t(0.835, 0.73), t(0.918, 0.37)]
+    };
     if dark {
         Palette {
             dark,
@@ -211,10 +230,15 @@ mod tests {
                 // The text on the main color can be read.
                 assert!((lum(p.primary) - lum(p.on_primary)).abs() > 90, "{dark} {:?} {:?}", p.primary, p.on_primary);
             }
-            assert!(lum(black.primary) < lum(white.primary));
+            // On the light theme black is dark; on the dark theme it turns into white.
+            assert_eq!(lum(black.primary) < lum(white.primary), !dark);
         }
         // The same "black" is lighter on the dark theme (it has to stand out from the dark card).
         assert!(lum(palette(Some([0, 0, 0]), true).primary) > lum(palette(Some([0, 0, 0]), false).primary));
+        // The logo follows the chosen gray too.
+        let tile = |c: [u8; 3], dark: bool| crate::logo::look(&palette(Some(c), dark), 0.0).bg[0] as i32;
+        assert!(tile([0, 0, 0], false) < 90 && tile([240, 240, 240], false) > tile([0, 0, 0], false));
+        assert!(tile([0, 0, 0], true) > 200);
         // A color keeps its color.
         assert!(!gray(palette(Some([0x1a, 0x73, 0xe8]), false).primary));
     }

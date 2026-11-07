@@ -57,12 +57,12 @@ impl Frame<'_> {
     fn prefs_body(&mut self) {
         let p = self.pal;
         let s = self.s;
-        let r = self.dialog_frame(DIALOG.0, DIALOG.1);
-        self.freeze_here(1);
-        // The side list sits on a darker panel.
+        // The side list sits on a darker ground; the page is a lighter panel with round corners on it.
         let side_w = SIDEBAR_W + 32.0;
         let side_bg = if p.dark { lerp(p.card_high, [0, 0, 0, 255], 0.38) } else { lerp(p.card_high, p.on_surface, 0.08) };
-        self.cv.fill_rrect4(Rect::new(r.x, r.y, side_w, r.h), [28.0, 0.0, 0.0, 28.0], side_bg);
+        let r = self.dialog_frame_in(DIALOG.0, DIALOG.1, side_bg);
+        self.freeze_here(1);
+        self.cv.fill_rrect(Rect::new(r.x + side_w, r.y + 8.0, r.w - side_w - 8.0, r.h - 16.0), 20.0, p.card_high);
         self.text(s.prefs, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
 
         // The categories, each with its icon. They answer on the press, not on the release.
@@ -172,8 +172,8 @@ impl Frame<'_> {
         y = self.divider(c, y + 48.0 + 10.0);
         y = self.section(c, y, s.sec_window);
         let row = Rect::new(c.x, y, c.w, 48.0);
-        if let Some(v) = self.switch_row("min-tray", row, s.minimize_tray, prefs.minimize_to_tray, true) {
-            self.out.actions.push(Action::MinimizeToTray(v));
+        if let Some(v) = self.switch_row("close-tray", row, s.close_tray, prefs.close_to_tray, true) {
+            self.out.actions.push(Action::CloseToTray(v));
         }
         self.note(c, y + 48.0 + 8.0, s.close_note);
     }
@@ -288,16 +288,18 @@ impl Frame<'_> {
             }
             (_, Some(g)) => {
                 self.ui.pick_gray = Some(g);
+                // What is kept is the gray as it is on the light theme; the dark one turns it around.
                 let v = (g * 255.0).round() as u8;
+                let v = if p.dark { 255 - v } else { v };
                 Some([v, v, v])
             }
             _ => None,
         };
         if let Some(rgb) = rgb {
-            // The window follows right away (at most 30 times a second); the file is written later.
+            // The window follows soon (at most 20 times a second; the dot itself always sits under the mouse); the file is written later.
             self.ui.picker_dirty = Some(rgb);
             let last = self.ui.last_send.get(&sid).copied().unwrap_or(0);
-            if self.input.now_ms.saturating_sub(last) >= 33 {
+            if self.input.now_ms.saturating_sub(last) >= 50 {
                 self.ui.last_send.insert(sid, self.input.now_ms);
                 self.out.actions.push(Action::AccentLive(rgb));
             }
@@ -312,16 +314,13 @@ impl Frame<'_> {
         match gray {
             Some(g) => {
                 let v = (g * 255.0).round() as u8;
-                // The dot follows the mouse on a quick spring, so it glides even if a frame is late.
-                let mx = self.anim_with(id("pick-gx"), strip.x + 8.0 + g * (strip.w - 16.0), 1600.0);
-                let my = strip.cy();
+                let (mx, my) = (strip.x + 8.0 + g * (strip.w - 16.0), strip.cy());
                 self.cv.fill_circle(mx, my, 9.0 + 2.0 * press, [255, 255, 255, 255]);
                 self.cv.fill_circle(mx, my, 6.0 + 2.0 * press, [v, v, v, 255]);
             }
             None => {
                 let (h, s) = if chosen.is_some() || new_square.is_some() { self.ui.pick } else { (270.0, 0.5) };
-                let mx = self.anim_with(id("pick-x"), sq.x + h / 360.0 * sq.w, 1600.0);
-                let my = self.anim_with(id("pick-y"), sq.y + (1.0 - s) * sq.h, 1600.0);
+                let (mx, my) = (sq.x + h / 360.0 * sq.w, sq.y + (1.0 - s) * sq.h);
                 self.cv.fill_circle(mx, my, 10.0 + 3.0 * press, [255, 255, 255, 255]);
                 self.cv.fill_circle(mx, my, 7.0 + 3.0 * press, crate::gfx::hsv(h, s, 0.9));
             }
@@ -409,7 +408,7 @@ impl Frame<'_> {
                     // A gray has no hue: it goes on the strip of grays.
                     let gray = c[0] == c[1] && c[1] == c[2];
                     self.ui.pick = (h, s);
-                    self.ui.pick_gray = gray.then_some(c[0] as f32 / 255.0);
+                    self.ui.pick_gray = gray.then_some(if dark { 1.0 - c[0] as f32 / 255.0 } else { c[0] as f32 / 255.0 });
                 }
             }
         }

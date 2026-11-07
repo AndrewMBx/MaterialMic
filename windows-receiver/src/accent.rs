@@ -27,6 +27,16 @@ pub fn apps_use_dark() -> bool {
     false
 }
 
+/// True when the taskbar (and what comes out of it) is dark.
+pub fn system_uses_dark() -> bool {
+    #[cfg(windows)]
+    {
+        return dword(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme") == Some(0);
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 fn parse_hex(text: &str) -> Option<(u8, u8, u8)> {
     let t = text.strip_prefix('#')?;
     if t.len() != 6 {

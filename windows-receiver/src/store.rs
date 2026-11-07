@@ -90,10 +90,9 @@ pub struct Settings {
     pub shortcuts: Vec<Shortcut>,
     #[serde(default)]
     pub shortcuts_ready: bool,
-    /// The minimize button hides the window in the tray instead of the taskbar. (Renamed once so
-    /// that everybody starts again with the normal behavior: minimizing keeps the taskbar button.)
-    #[serde(default, rename = "minimize_goes_to_tray")]
-    pub minimize_to_tray: bool,
+    /// The close button (X) hides the window and the receiver goes on in the tray; off, it quits.
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
     /// The name phones see for this computer; empty means the computer's own name.
     #[serde(default)]
     pub pc_name: String,
@@ -165,7 +164,7 @@ impl Default for Settings {
             mute_hotkey: DEFAULT_HOTKEY,
             shortcuts: Vec::new(),
             shortcuts_ready: false,
-            minimize_to_tray: false,
+            close_to_tray: true,
             pc_name: String::new(),
             theme: 0,
             animations: true,

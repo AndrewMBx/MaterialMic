@@ -46,6 +46,7 @@ const WM_SIZE: u32 = 0x0005;
 const WM_ACTIVATE: u32 = 0x0006;
 const WM_PAINT: u32 = 0x000F;
 const WM_CLOSE: u32 = 0x0010;
+const WM_COMMAND: u32 = 0x0111;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_GETMINMAXINFO: u32 = 0x0024;
 const WM_SETCURSOR: u32 = 0x0020;
@@ -307,6 +308,8 @@ struct Shell {
     shown_dark: bool,
     shown_accent: Option<[u8; 3]>,
     shown_plain: bool,
+    /// The tray icon has not been told about a color chosen while dragging (it is, afterwards).
+    beacon_stale: bool,
     accent: Option<[u8; 3]>,
     start: Instant,
     last_theme_check: Instant,
@@ -327,6 +330,9 @@ struct Shell {
     /// The taskbar icons we set (large, small) and a number for the picture they show.
     window_icons: [isize; 2],
     window_pixels: [Vec<u8>; 2],
+    /// The buttons under the taskbar's picture of the window, and whether the taskbar is dark.
+    thumbs: crate::thumbs::Thumbs,
+    taskbar_dark: bool,
 }
 
 thread_local! {
@@ -387,7 +393,7 @@ fn make_icon(size: u32) -> *mut core::ffi::c_void {
     make_icon_rgba(size, &crate::icon::rgba(size))
 }
 
-fn make_icon_rgba(size: u32, rgba: &[u8]) -> *mut core::ffi::c_void {
+pub(crate) fn make_icon_rgba(size: u32, rgba: &[u8]) -> *mut core::ffi::c_void {
     let mut bgra = Vec::with_capacity(rgba.len());
     for px in rgba.chunks_exact(4) {
         bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
@@ -465,6 +471,7 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 shown_dark: false,
                 shown_accent: None,
                 shown_plain: false,
+                beacon_stale: false,
                 accent: crate::accent::system_accent_rgb(),
                 start: Instant::now(),
                 last_theme_check: Instant::now(),
@@ -478,6 +485,8 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 tray_pixels: Vec::new(),
                 window_icons: [0, 0],
                 window_pixels: [Vec::new(), Vec::new()],
+                thumbs: crate::thumbs::Thumbs::new(),
+                taskbar_dark: crate::accent::system_uses_dark(),
             });
         });
         add_tray_icon(tray, icon);
@@ -939,6 +948,7 @@ fn show_menu() {
     let Some((strings, pal)) = with_shell(|sh| {
         sh.snap = sh.app.snapshot();
         sh.dark = crate::accent::apps_use_dark();
+        sh.taskbar_dark = crate::accent::system_uses_dark();
         sh.accent = crate::accent::system_accent_rgb();
         (sh.strings, palette_now(sh))
     }) else {
@@ -1362,6 +1372,7 @@ fn show_window() {
             sh.shown_accent = accent_now(sh);
             sh.shown_plain = sh.snap.prefs.plain_surfaces;
             sh.window_pixels = [Vec::new(), Vec::new()];
+            sh.thumbs.window_created();
             kick_beacon(sh);
             let mut win = win;
             win.input.reduce_motion = !sh.snap.prefs.animations;
@@ -1442,12 +1453,9 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     let hwnd = win.hwnd;
     let maximized = win.input.maximized;
     let tray = sh.tray;
-    let to_tray = sh.snap.prefs.minimize_to_tray;
     if let Some(cmd) = out.window {
         unsafe {
             match cmd {
-                // Minimizing to the tray closes the window (the receiver goes on; it uses less memory).
-                WindowCmd::Minimize if to_tray => PostMessageW(hwnd, WM_CLOSE, 0, 0),
                 WindowCmd::Minimize => PostMessageW(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0),
                 WindowCmd::ToggleMaximize => {
                     PostMessageW(hwnd, WM_SYSCOMMAND, if maximized { SC_RESTORE } else { SC_MAXIMIZE }, 0)
@@ -1808,7 +1816,16 @@ fn refresh_theme(sh: &mut Shell, prefs_changed: bool) -> bool {
     let accent = accent_now(sh);
     let plain = sh.snap.prefs.plain_surfaces;
     let (dark, accent_changed) = (effective_dark(sh), accent != sh.shown_accent || plain != sh.shown_plain);
+    // While a color is dragged the tray icon waits (it would be redone for every step).
+    let dragging = sh.win.as_ref().map(|w| w.ui.picker_dragging()).unwrap_or(false);
     if prefs_changed || dark != sh.shown_dark || accent_changed {
+        if dragging {
+            sh.beacon_stale = true;
+        } else {
+            kick_beacon(sh);
+        }
+    } else if sh.beacon_stale && !dragging {
+        sh.beacon_stale = false;
         kick_beacon(sh);
     }
     if dark == sh.shown_dark && !accent_changed {
@@ -1825,6 +1842,41 @@ fn refresh_theme(sh: &mut Shell, prefs_changed: bool) -> bool {
 }
 
 /// Every 100 ms: look for changes in the receiver, the theme and the accent color.
+/// What the buttons on the taskbar's picture of the window should show now.
+fn thumb_want(sh: &Shell) -> crate::thumbs::Want {
+    let phone = sh.snap.phone.as_ref();
+    crate::thumbs::Want {
+        connected: phone.is_some(),
+        muted: phone.is_some_and(|p| p.muted),
+        noise: phone.is_some_and(|p| p.noise),
+        dark: sh.taskbar_dark,
+        px: icon_size(true),
+    }
+}
+
+/// Puts the buttons on the taskbar button (`first`) or brings them up to date.
+fn sync_thumbs(sh: &mut Shell, first: bool) {
+    let Some(hwnd) = sh.win.as_ref().map(|w| w.hwnd) else { return };
+    let want = thumb_want(sh);
+    let tips = [sh.strings.act_toggle_mute, sh.strings.act_toggle_noise, sh.strings.act_disconnect];
+    sh.thumbs.sync(hwnd, want, tips, first);
+}
+
+/// One of the buttons was pressed.
+fn thumb_click(sh: &mut Shell, id: u32) {
+    use crate::thumbs::{ID_BYE, ID_MUTE, ID_NOISE};
+    let action = match id {
+        ID_MUTE => "toggle_mute",
+        ID_NOISE => "toggle_noise",
+        ID_BYE => "disconnect",
+        _ => return,
+    };
+    sh.app.run_shortcut(action);
+    sh.snap = sh.app.snapshot();
+    sync_thumbs(sh, false);
+    kick_beacon(sh);
+}
+
 fn poll(sh: &mut Shell) {
     let Some(hwnd) = sh.win.as_ref().map(|w| w.hwnd) else { return };
     let snap = sh.app.snapshot();
@@ -1850,6 +1902,7 @@ fn poll(sh: &mut Shell) {
     if let Some(win) = sh.win.as_mut() {
         win.input.reduce_motion = reduce;
     }
+    sync_thumbs(sh, false);
     sh.stale |= changed;
     if sh.stale && unsafe { IsIconic(hwnd) } == 0 && paint_allowed(sh) {
         sh.stale = false;
@@ -1881,7 +1934,25 @@ unsafe fn modifiers_now() -> u32 {
 }
 
 unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // Windows tells us when the taskbar button exists (and again if the taskbar restarts): the
+    // buttons under its picture of the window go on now.
+    static BUTTON_CREATED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    if msg == *BUTTON_CREATED.get_or_init(|| RegisterWindowMessageW(wide("TaskbarButtonCreated").as_ptr())) {
+        with_shell(|sh| {
+            sh.thumbs.window_created();
+            sync_thumbs(sh, true);
+        });
+        return 0;
+    }
     match msg {
+        WM_COMMAND => {
+            // THBN_CLICKED in the high word: one of those buttons.
+            if (wparam >> 16) as u32 == 0x1800 {
+                let id = (wparam & 0xffff) as u32;
+                with_shell(|sh| thumb_click(sh, id));
+            }
+            0
+        }
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
@@ -2146,7 +2217,12 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_CLOSE => {
-            // The experimental window fades out first; the classic one just goes.
+            // With "close to the tray" off, the X quits the receiver.
+            if with_shell(|sh| !sh.snap.prefs.close_to_tray).unwrap_or(false) {
+                PostQuitMessage(0);
+                return 0;
+            }
+            // The rounded window fades out first; the classic one just goes.
             let fading = with_shell(|sh| {
                 let Some(win) = sh.win.as_mut() else { return false };
                 if !win.layered || win.input.reduce_motion || win.closing.is_some() {

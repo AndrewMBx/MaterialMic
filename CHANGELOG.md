@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.45] - 2026-11-07
+
+### Receiver (Windows)
+- The close button (X) now hides the window and keeps the receiver in the tray ("Close to the tray",
+  on by default); turn it off and the X quits the receiver. Minimize is always a normal minimize.
+- The preferences page is a lighter panel with rounded corners over the darker side list.
+- A gray accent (black, gray, white) is turned around on the dark theme: black on the light theme
+  becomes white on the dark one, so the app always stands out from its background.
+- The logo (window, taskbar, tray, About) follows a gray accent too: a black, gray or white tile.
+- Taskbar: hovering the window's button shows buttons under its picture to mute, turn noise
+  suppression on or off and disconnect.
+- A better color picker handle (it follows the mouse exactly) and a Material heart in About.
+
 ## [0.0.44] - 2026-11-06
 
 ### Receiver (Windows)

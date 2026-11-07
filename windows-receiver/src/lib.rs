@@ -18,6 +18,7 @@ pub mod server;
 pub mod store;
 pub mod strings;
 pub mod theme;
+pub mod thumbs;
 pub mod ui;
 pub mod util;
 pub mod wake;

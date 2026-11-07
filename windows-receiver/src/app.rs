@@ -136,7 +136,7 @@ pub struct Snapshot {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Prefs {
     pub shortcuts: Vec<Shortcut>,
-    pub minimize_to_tray: bool,
+    pub close_to_tray: bool,
     /// What the person typed (empty: the computer's own name is used).
     pub pc_name: String,
     pub theme: u8,
@@ -220,7 +220,7 @@ pub enum Action {
     ShortcutAction(usize, String),
     ShortcutEnabled(usize, bool),
     ShortcutRemove(usize),
-    MinimizeToTray(bool),
+    CloseToTray(bool),
     Theme(u8),
     Animations(bool),
     Accent(Option<[u8; 3]>),
@@ -424,7 +424,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), minimize_to_tray: settings.minimize_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -498,8 +498,8 @@ impl App {
                     }
                 });
             }
-            Action::MinimizeToTray(v) => {
-                let _ = self.server.store.update_settings(|s| s.minimize_to_tray = v);
+            Action::CloseToTray(v) => {
+                let _ = self.server.store.update_settings(|s| s.close_to_tray = v);
             }
             Action::Theme(v) => {
                 let _ = self.server.store.update_settings(|s| s.theme = v.min(2));

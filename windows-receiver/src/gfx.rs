@@ -406,21 +406,21 @@ impl Canvas {
         }
     }
 
-    /// A heart: two round lobes and a point, as wide as `s`, centered on (cx, cy).
+    /// The Material "favorite" heart, `s` wide and centered on (cx, cy).
     pub fn icon_heart(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
-        // In units of `s`, drawn for the right half and mirrored for the left one.
-        let (top, dip, side, tip) = (-0.36f32, -0.14f32, 0.5f32, 0.46f32);
-        let y = |v: f32| cy + (v - 0.05) * s;
+        // The icon is drawn on a 24 unit grid; its heart is 20 wide and 18.35 tall.
+        let k = s / 20.0;
+        let (x, y) = (|v: f32| cx + (v - 12.0) * k, |v: f32| cy + (v - 12.175) * k);
         let mut pb = PathBuilder::new();
-        pb.move_to(cx, y(tip));
-        // Up the left side to its widest point, over the lobe and down into the dip.
-        pb.cubic_to(cx - 0.16 * s, y(0.32), cx - side * s, y(0.12), cx - side * s, y(dip));
-        pb.cubic_to(cx - side * s, y(-0.3), cx - 0.38 * s, y(top), cx - 0.25 * s, y(top));
-        pb.cubic_to(cx - 0.12 * s, y(top), cx, y(-0.28), cx, y(dip));
-        // The same on the right, back down to the point.
-        pb.cubic_to(cx, y(-0.28), cx + 0.12 * s, y(top), cx + 0.25 * s, y(top));
-        pb.cubic_to(cx + 0.38 * s, y(top), cx + side * s, y(-0.3), cx + side * s, y(dip));
-        pb.cubic_to(cx + side * s, y(0.12), cx + 0.16 * s, y(0.32), cx, y(tip));
+        pb.move_to(x(12.0), y(21.35));
+        pb.line_to(x(10.55), y(20.03));
+        pb.cubic_to(x(5.4), y(15.36), x(2.0), y(12.28), x(2.0), y(8.5));
+        pb.cubic_to(x(2.0), y(5.42), x(4.42), y(3.0), x(7.5), y(3.0));
+        pb.cubic_to(x(9.24), y(3.0), x(10.91), y(3.81), x(12.0), y(5.09));
+        pb.cubic_to(x(13.09), y(3.81), x(14.76), y(3.0), x(16.5), y(3.0));
+        pb.cubic_to(x(19.58), y(3.0), x(22.0), y(5.42), x(22.0), y(8.5));
+        pb.cubic_to(x(22.0), y(12.28), x(18.6), y(15.36), x(13.45), y(20.04));
+        pb.line_to(x(12.0), y(21.35));
         pb.close();
         if let Some(p) = pb.finish() {
             self.fill(&p, c);
@@ -524,6 +524,22 @@ impl Canvas {
         for (x, y) in [(d, d), (d, -d)] {
             let (rx, ry) = (x * cos - y * sin, x * sin + y * cos);
             self.line(cx - rx, cy - ry, cx + rx, cy + ry, 0.1 * s, c);
+        }
+    }
+
+    /// A microphone, `s` tall; with `slashed` a line goes across it (muted).
+    pub fn icon_mic(&mut self, cx: f32, cy: f32, s: f32, c: Color, slashed: bool) {
+        let w = 0.3 * s;
+        self.fill_rrect(Rect::new(cx - w / 2.0, cy - 0.46 * s, w, 0.56 * s), w / 2.0, c);
+        let mut pb = PathBuilder::new();
+        Self::arc(&mut pb, cx, cy - 0.04 * s, 0.27 * s, 0.0, std::f32::consts::PI);
+        pb.move_to(cx, cy + 0.23 * s);
+        pb.line_to(cx, cy + 0.42 * s);
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, 0.09 * s, c);
+        }
+        if slashed {
+            self.line(cx - 0.36 * s, cy - 0.40 * s, cx + 0.36 * s, cy + 0.40 * s, 0.1 * s, c);
         }
     }
 
