@@ -1717,11 +1717,6 @@ impl Frame<'_> {
     }
 
     fn dialog_frame(&mut self, w: f32, h: f32) -> Rect {
-        self.dialog_frame_in(w, h, self.pal.card_high)
-    }
-
-    /// The same, with the panel in the given color.
-    fn dialog_frame_in(&mut self, w: f32, h: f32, fill: Color) -> Rect {
         let p = self.pal;
         let (sw, sh) = self.size;
         // Never over the title bar (its buttons stay in view and work).
@@ -1733,7 +1728,7 @@ impl Frame<'_> {
         }
         self.cv.fill_rrect(Rect::new(0.0, 0.0, sw, sh), 0.0, p.scrim);
         self.shadow(r, 28.0);
-        self.cv.fill_rrect(r, 28.0, fill);
+        self.cv.fill_rrect(r, 28.0, p.card_high);
         r
     }
 

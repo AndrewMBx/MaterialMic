@@ -60,9 +60,11 @@ impl Frame<'_> {
         // The side list sits on a darker ground; the page is a lighter panel with round corners on it.
         let side_w = SIDEBAR_W + 32.0;
         let side_bg = if p.dark { lerp(p.card_high, [0, 0, 0, 255], 0.38) } else { lerp(p.card_high, p.on_surface, 0.08) };
-        let r = self.dialog_frame_in(DIALOG.0, DIALOG.1, side_bg);
+        let r = self.dialog_frame(DIALOG.0, DIALOG.1);
         self.freeze_here(1);
-        self.cv.fill_rrect(Rect::new(r.x + side_w, r.y + 8.0, r.w - side_w - 8.0, r.h - 16.0), 20.0, p.card_high);
+        // The page keeps the dialog's own shape and only its side facing the list is rounded.
+        self.cv.fill_rrect4(Rect::new(r.x, r.y, side_w + 24.0, r.h), [28.0, 0.0, 0.0, 28.0], side_bg);
+        self.cv.fill_rrect4(Rect::new(r.x + side_w, r.y, r.w - side_w, r.h), [22.0, 28.0, 28.0, 22.0], p.card_high);
         self.text(s.prefs, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
 
         // The categories, each with its icon. They answer on the press, not on the release.

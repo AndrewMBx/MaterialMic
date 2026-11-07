@@ -133,6 +133,10 @@ const TIMER_LOGO: usize = 5;
 /// The tray window: moves the tray icon (about 12 frames a second while it turns, else every 2 s).
 const TIMER_BEACON: usize = 6;
 const TIMER_TRIM: usize = 10;
+/// Looks at the mouse a moment after it moved (see `WM_MOUSEMOVE`).
+const TIMER_MOVE: usize = 11;
+/// Least time between two looks at the mouse of the main window.
+const MOVE_EVERY_MS: u128 = 7;
 const SW_SHOWNOACTIVATE: i32 = 4;
 const MOD_NOREPEAT: u32 = 0x4000;
 const WH_MOUSE_LL: i32 = 14;
@@ -216,6 +220,10 @@ struct Win {
     painted: bool,
     /// The slow frame timer is running (see `TIMER_LOGO`).
     ticking: bool,
+    /// When the input was last looked at because of the mouse moving, and whether a move is
+    /// waiting for that (see `WM_MOUSEMOVE`).
+    last_move: Instant,
+    move_pending: bool,
 }
 
 impl Drop for Win {
@@ -333,6 +341,8 @@ struct Shell {
     /// The buttons under the taskbar's picture of the window, and whether the taskbar is dark.
     thumbs: crate::thumbs::Thumbs,
     taskbar_dark: bool,
+    /// The next `pump` is for a mouse move: its picture waits for the next screen refresh.
+    paced: bool,
 }
 
 thread_local! {
@@ -487,6 +497,7 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 window_pixels: [Vec::new(), Vec::new()],
                 thumbs: crate::thumbs::Thumbs::new(),
                 taskbar_dark: crate::accent::system_uses_dark(),
+                paced: false,
             });
         });
         add_tray_icon(tray, icon);
@@ -1029,6 +1040,8 @@ fn show_menu() {
             hand: false,
             tracking: false,
             last_frame: Instant::now(),
+            last_move: Instant::now(),
+            move_pending: false,
             animating: false,
             born: Instant::now(),
             origin: (x - edge, y - edge),
@@ -1356,6 +1369,8 @@ fn show_window() {
             hand: false,
             tracking: false,
             last_frame: Instant::now(),
+            last_move: Instant::now(),
+            move_pending: false,
             animating: false,
             born: Instant::now(),
             origin: (0, 0),
@@ -1492,9 +1507,16 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     } else if !menu {
         sync_hotkey(sh);
     }
+    let paced = std::mem::take(&mut sh.paced);
     if redraw {
         if menu {
             paint_menu(sh);
+        } else if paced {
+            // A mouse that moves a thousand times a second must not draw a thousand pictures:
+            // the next screen refresh draws one.
+            if let Some(win) = sh.win.as_mut() {
+                drive(win, true, 0);
+            }
         } else {
             unsafe { invalidate(hwnd) };
         }
@@ -2051,14 +2073,32 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             0
         }
         WM_MOUSEMOVE => {
-            let (x, y) = (lo(lparam), hi(lparam));
+            // Moves that are already waiting are old news: only the last one counts.
+            let (mut x, mut y) = (lo(lparam), hi(lparam));
+            let mut waiting: MSG = std::mem::zeroed();
+            while PeekMessageW(&mut waiting, hwnd, WM_MOUSEMOVE, WM_MOUSEMOVE, 1) != 0 {
+                x = lo(waiting.lParam);
+                y = hi(waiting.lParam);
+            }
             let mut track = false;
             with_shell(|sh| {
                 let Some(win) = sh.win.as_mut() else { return };
                 track = !win.tracking;
                 win.tracking = true;
                 let s = win.scale;
-                pump(sh, false, |i| i.mouse = (x as f32 / s, y as f32 / s));
+                win.input.mouse = (x as f32 / s, y as f32 / s);
+                // The window looks at the mouse (what is under it, what it drags) about 140 times
+                // a second at most; a move in between is looked at a moment later.
+                let since = win.last_move.elapsed().as_millis();
+                if since >= MOVE_EVERY_MS {
+                    win.last_move = Instant::now();
+                    win.move_pending = false;
+                    sh.paced = true;
+                    pump(sh, false, |_| {});
+                } else if !win.move_pending {
+                    win.move_pending = true;
+                    unsafe { SetTimer(hwnd, TIMER_MOVE, 10, None) };
+                }
             });
             if track {
                 let mut e = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
@@ -2187,6 +2227,18 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             match wparam {
                 TIMER_POLL => {
                     with_shell(poll);
+                }
+                TIMER_MOVE => {
+                    KillTimer(hwnd, TIMER_MOVE);
+                    with_shell(|sh| {
+                        let Some(win) = sh.win.as_mut() else { return };
+                        if win.move_pending {
+                            win.move_pending = false;
+                            win.last_move = Instant::now();
+                            sh.paced = true;
+                            pump(sh, false, |_| {});
+                        }
+                    });
                 }
                 // The level meter moves faster than the rest of the window is refreshed.
                 TIMER_METER => {

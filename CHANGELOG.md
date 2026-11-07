@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.46] - 2026-11-07
+
+### Receiver (Windows)
+- Dragging in the window (the accent color picker, sliders) is much smoother: the window no longer
+  draws a picture for every tiny mouse move (a fast mouse sent hundreds a second and the window fell
+  behind); it looks at the mouse about 140 times a second and draws once per screen refresh.
+- The preferences page is part of the dialog again: only its side facing the list has round corners.
+
 ## [0.0.45] - 2026-11-07
 
 ### Receiver (Windows)
