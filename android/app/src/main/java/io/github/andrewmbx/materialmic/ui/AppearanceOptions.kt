@@ -22,6 +22,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -123,20 +124,27 @@ internal fun AppearanceOptions(state: AppearanceState) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(text = stringResource(R.string.color_hue), style = MaterialTheme.typography.titleMedium)
                     val rainbow = remember { List(13) { oklch(0.65f, 0.15f, it * 30f) } }
-                    Slider(
-                        value = hue,
-                        onValueChange = { value -> Appearance.update { it.copy(accent = accentOf(0.6f, 0.15f, value)) } },
-                        valueRange = 0f..360f,
-                        track = {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(16.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.horizontalGradient(rainbow)),
-                            )
-                        },
-                    )
+                    Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp)
+                                .height(16.dp)
+                                .clip(CircleShape)
+                                .background(Brush.horizontalGradient(rainbow)),
+                        )
+                        Slider(
+                            value = hue,
+                            onValueChange = { value: Float ->
+                                Appearance.update { it.copy(accent = accentOf(0.6f, 0.15f, value)) }
+                            },
+                            valueRange = 0f..360f,
+                            colors = SliderDefaults.colors(
+                                activeTrackColor = Color.Transparent,
+                                inactiveTrackColor = Color.Transparent,
+                            ),
+                        )
+                    }
                 }
             }
         }
