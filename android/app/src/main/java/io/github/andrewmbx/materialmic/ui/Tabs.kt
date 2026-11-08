@@ -36,7 +36,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import io.github.andrewmbx.materialmic.settings.Appearance
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -266,6 +268,7 @@ internal fun MicrophoneTab(
 
 /** The groups the settings are split into. */
 private enum class SettingsCategory(@DrawableRes val icon: Int, @StringRes val title: Int) {
+    APPEARANCE(R.drawable.ic_palette, R.string.cat_appearance),
     BACKGROUND(R.drawable.ic_battery, R.string.section_battery),
     CONNECTION(R.drawable.ic_bolt, R.string.section_connection),
     READY(R.drawable.ic_computer, R.string.ready_title),
@@ -284,6 +287,7 @@ internal fun SettingsTab(
     onAppInfo: () -> Unit,
     onNotificationSettings: () -> Unit,
 ) {
+    val appearance by Appearance.state.collectAsState()
     var open by rememberSaveable { mutableStateOf(-1) }
     val category = SettingsCategory.entries.getOrNull(open)
     BackHandler(enabled = category != null) { open = -1 }
@@ -298,6 +302,13 @@ internal fun SettingsTab(
                         icon = entry.icon,
                         title = stringResource(entry.title),
                         subtitle = when (entry) {
+                            SettingsCategory.APPEARANCE -> stringResource(
+                                when (appearance.theme) {
+                                    1 -> R.string.theme_light
+                                    2 -> R.string.theme_dark
+                                    else -> R.string.theme_auto
+                                },
+                            )
                             SettingsCategory.BACKGROUND -> stringResource(
                                 if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted,
                             )
@@ -330,6 +341,8 @@ internal fun SettingsTab(
     }
 
     when (category) {
+        SettingsCategory.APPEARANCE -> AppearanceOptions(appearance)
+
         SettingsCategory.BACKGROUND -> OptionGroup {
             item { shape ->
                 ActionOption(

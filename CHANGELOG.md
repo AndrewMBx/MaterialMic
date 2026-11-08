@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.53] - 2026-11-08
+
+### Android
+- New "Appearance" page in Settings, like the PC's: theme (auto, light, dark), color (the logo's purple,
+  other ready colors, a gray, "System colors" that come from the wallpaper, and a slider for any color)
+  and plain surfaces (only buttons and marks have the color). The colors are made the same way as in the
+  PC receiver, so both look alike. The status and navigation bars follow the chosen theme.
+- The app now starts in the logo's purple (before it took the wallpaper's colors); "System colors" in that
+  page brings that back.
+- The app icon is purple, the same as the logo on the PC. Its one-color version (themed icons, Android 13+)
+  still takes the wallpaper's colors.
+
 ## [0.0.52] - 2026-11-07
 
 ### Android

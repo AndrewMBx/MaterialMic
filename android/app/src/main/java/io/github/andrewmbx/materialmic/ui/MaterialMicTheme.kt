@@ -6,28 +6,45 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import io.github.andrewmbx.materialmic.settings.Appearance
+import io.github.andrewmbx.materialmic.settings.AppearanceState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-/** Material 3 Expressive theme: dynamic color on Android 12+, expressive motion everywhere. */
+/** Whether the app is dark: the person's choice, or the phone's when they let it decide. */
+@Composable
+fun appIsDark(): Boolean {
+    val appearance by Appearance.state.collectAsState()
+    return when (appearance.theme) {
+        1 -> false
+        2 -> true
+        else -> isSystemInDarkTheme()
+    }
+}
+
+/**
+ * Material 3 Expressive theme. The colors are made from the accent the person chose (the logo's
+ * purple at first), or, if they pick "system", from the phone's own colors (Android 12+).
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MaterialMicTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val colorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> darkColorScheme()
-        else -> lightColorScheme()
+    val appearance by Appearance.state.collectAsState()
+    val darkTheme = appIsDark()
+    val colorScheme = if (appearance.accent == AppearanceState.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        val accent = if (appearance.accent == AppearanceState.SYSTEM) AppearanceState.DEFAULT_ACCENT else appearance.accent
+        accentScheme(accent, darkTheme, appearance.plain)
     }
     MaterialExpressiveTheme(
         colorScheme = colorScheme,

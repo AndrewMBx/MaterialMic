@@ -148,4 +148,15 @@
     <string name="pc_pair_first">Parear um PC</string>
     <string name="cat_notifications">Notificações</string>
     <string name="cat_about">Sobre</string>
+    <string name="cat_appearance">Aparência</string>
+    <string name="theme_title">Tema</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Escuro</string>
+    <string name="color_title">Cor</string>
+    <string name="color_system">Cores do sistema</string>
+    <string name="color_system_hint">Cores feitas a partir do seu papel de parede.</string>
+    <string name="color_hue">Qualquer cor</string>
+    <string name="plain_title">Superfícies neutras</string>
+    <string name="plain_desc">Só os botões e marcas têm a cor; o resto fica cinza.</string>
 </resources>

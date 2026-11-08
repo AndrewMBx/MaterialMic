@@ -148,4 +148,15 @@
     <string name="pc_pair_first">Pair a PC</string>
     <string name="cat_notifications">Notifications</string>
     <string name="cat_about">About</string>
+    <string name="cat_appearance">Appearance</string>
+    <string name="theme_title">Theme</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="color_title">Color</string>
+    <string name="color_system">System colors</string>
+    <string name="color_system_hint">Colors made from your wallpaper.</string>
+    <string name="color_hue">Any color</string>
+    <string name="plain_title">Plain surfaces</string>
+    <string name="plain_desc">Only buttons and marks have the color; the rest is gray.</string>
 </resources>
