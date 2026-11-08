@@ -35,6 +35,21 @@ internal fun hueChroma(rgb: Int): Pair<Float, Float> {
     return hue to hypot(a, b2)
 }
 
+/** How light a color looks (OKLab lightness, 0 to 1) of an sRGB color (0xRRGGBB). */
+internal fun lightnessOf(rgb: Int): Float {
+    fun lin(v: Int): Float {
+        val x = v / 255f
+        return if (x <= 0.04045f) x / 12.92f else ((x + 0.055f) / 1.055f).pow(2.4f)
+    }
+    val r = lin((rgb shr 16) and 255)
+    val g = lin((rgb shr 8) and 255)
+    val b = lin(rgb and 255)
+    val l = cbrt(0.41222147f * r + 0.53633255f * g + 0.051445995f * b)
+    val m = cbrt(0.2119035f * r + 0.6806995f * g + 0.10739696f * b)
+    val s = cbrt(0.08830246f * r + 0.28171885f * g + 0.6299787f * b)
+    return 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s
+}
+
 private fun oklchToLinear(l: Float, c: Float, h: Float): FloatArray {
     val rad = Math.toRadians(h.toDouble())
     val a = c * cos(rad).toFloat()
@@ -89,13 +104,20 @@ internal fun accentScheme(accent: Int, dark: Boolean, plain: Boolean): ColorSche
     var gray = (((accent shr 16) and 255) + ((accent shr 8) and 255) + (accent and 255)) / 765f
     // A gray is chosen as it looks on the light theme; on the dark one it is turned around.
     if (dark) gray = 1f - gray
-    val c = if (neutral) 0f else c0.coerceIn(0.06f, 0.15f)
+    val c = if (neutral) 0f else c0.coerceIn(0.03f, 0.15f)
     fun t(l: Float, k: Float) = oklch(l, c * k, h)
     fun n(l: Float, chroma: Float) = oklch(l, if (neutral || plain) 0f else chroma, h)
     fun soft(l: Float, k: Float) = if (plain) oklch(l, 0f, h) else t(l, k)
+    // The brightness the person picked moves the main color a little up or down; the logo's purple
+    // and the presets are the middle.
+    val shift = if (neutral || accent == io.github.andrewmbx.materialmic.settings.AppearanceState.DEFAULT_ACCENT) {
+        0f
+    } else {
+        ((lightnessOf(accent) - 0.6f) * 0.5f).coerceIn(-0.10f, 0.10f)
+    }
     val primaryL = when {
-        !neutral && dark -> 0.80f
-        !neutral -> 0.50f
+        !neutral && dark -> 0.80f + shift
+        !neutral -> 0.50f + shift
         dark -> 0.58f + 0.39f * gray
         else -> 0.18f + 0.40f * gray
     }

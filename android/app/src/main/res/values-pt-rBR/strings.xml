@@ -157,6 +157,15 @@
     <string name="color_system">Cores do sistema</string>
     <string name="color_system_hint">Cores feitas a partir do seu papel de parede.</string>
     <string name="color_hue">Qualquer cor</string>
+    <string name="color_shade">Saturação e brilho</string>
+    <string name="haptics_title">Vibração ao tocar</string>
+    <string name="haptics_desc">Pequenas vibrações que acompanham toques e animações.</string>
     <string name="plain_title">Superfícies neutras</string>
     <string name="plain_desc">Só os botões e marcas têm a cor; o resto fica cinza.</string>
+    <string name="notification_waiting_pc">Aguardando o PC</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="status_connecting">Conectando…</string>
+    <string name="link_not_found">Não achei o PC. Confira se o Material Mic está aberto nele e se os dois estão no mesmo Wi-Fi.</string>
+    <string name="hero_ready">Pronto para o PC</string>
+    <string name="hero_ready_hint">O PC pode conectar sozinho</string>
 </resources>

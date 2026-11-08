@@ -179,8 +179,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
             AnimatedContent(
                 targetState = tab,
                 transitionSpec = {
-                    (fadeIn(tween(200, delayMillis = 90)) + scaleIn(tween(200, delayMillis = 90), initialScale = 0.97f))
-                        .togetherWith(fadeOut(tween(90)))
+                    fadeIn(tween(170, delayMillis = 70)).togetherWith(fadeOut(tween(70)))
                 },
                 label = "tab",
             ) { current ->

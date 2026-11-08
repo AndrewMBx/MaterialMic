@@ -49,6 +49,24 @@ class PairingStore(context: Context) {
         if (name.isNotBlank()) edit(id) { it.put("name", name.trim().take(40)) }
     }
 
+    /** Where this PC was last reached (it can have moved or changed port since). */
+    @Synchronized
+    fun lastAddress(id: String): java.net.InetSocketAddress? {
+        val host = prefs.getString("addr_host_$id", null) ?: return null
+        val port = prefs.getInt("addr_port_$id", 0)
+        return if (port in 1..65535) java.net.InetSocketAddress(host, port) else null
+    }
+
+    @Synchronized
+    fun rememberAddress(id: String, address: java.net.InetSocketAddress) {
+        prefs.edit().putString("addr_host_$id", address.hostString).putInt("addr_port_$id", address.port).apply()
+    }
+
+    @Synchronized
+    fun forgetAddress(id: String) {
+        prefs.edit().remove("addr_host_$id").remove("addr_port_$id").apply()
+    }
+
     private fun edit(id: String, change: (JSONObject) -> Unit) {
         val array = JSONArray(prefs.getString(KEY_PCS, "[]"))
         for (i in 0 until array.length()) {

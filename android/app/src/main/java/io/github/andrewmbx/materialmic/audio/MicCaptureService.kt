@@ -37,6 +37,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -332,31 +334,51 @@ class MicCaptureService : Service() {
         val live = LiveControls.state.value
         val noise = SettingsHub.settings.value.noiseSuppression
         val link = LinkStatus.state.value
+        val connected = link.pcName != null && link.phase == LinkPhase.CONNECTED
+        val searching = link.pcName != null && link.phase != LinkPhase.OFF && !connected
+        // One line for each thing the phone can be doing, so the notice always says what is true now.
         val title = when {
-            link.pcName != null && link.phase == LinkPhase.CONNECTED -> getString(R.string.link_connected, link.pcName)
-            link.pcName != null && link.phase != LinkPhase.OFF -> getString(R.string.link_searching, link.pcName)
+            connected -> getString(R.string.link_connected, link.pcName)
+            searching -> getString(R.string.link_searching, link.pcName)
             else -> getString(R.string.notification_title)
         }
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(if (live.muted) R.drawable.ic_mic_off else R.drawable.ic_mic)
+        val text = when {
+            searching -> getString(R.string.notification_waiting_pc)
+            live.muted -> getString(R.string.control_muted)
+            else -> getString(R.string.notification_live)
+        }
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(if (live.muted && !searching) R.drawable.ic_mic_off else R.drawable.ic_mic)
             .setContentTitle(title)
-            .setContentText(getString(if (live.muted) R.string.control_muted else R.string.notification_live))
+            .setContentText(text)
             .setContentIntent(openApp)
-            .addAction(0, getString(if (live.muted) R.string.action_unmute else R.string.control_mute), servicePending(3, ACTION_MUTE))
-            .addAction(0, getString(if (noise) R.string.action_noise_on else R.string.action_noise_off), servicePending(4, ACTION_NOISE))
-            .addAction(0, getString(R.string.action_stop), servicePending(1, ACTION_STOP))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
+        if (searching) {
+            // Nothing is being sent yet: only a way out.
+            builder.addAction(0, getString(R.string.action_cancel), servicePending(1, ACTION_STOP))
+        } else {
+            builder
+                .addAction(0, getString(if (live.muted) R.string.action_unmute else R.string.control_mute), servicePending(3, ACTION_MUTE))
+                .addAction(0, getString(if (noise) R.string.action_noise_on else R.string.action_noise_off), servicePending(4, ACTION_NOISE))
+                .addAction(0, getString(R.string.action_stop), servicePending(1, ACTION_STOP))
+        }
+        return builder.build()
     }
 
     /** Posts the notice again whenever mute, noise suppression or the connection changes. */
     private fun watchNotification() {
         if (notifyJob != null) return
         notifyJob = scope.launch {
-            combine(LiveControls.state, SettingsHub.settings, LinkStatus.state) { _, _, _ -> }
+            combine(
+                LiveControls.state,
+                SettingsHub.settings,
+                LinkStatus.state,
+                CaptureStatus.state.map { it.running }.distinctUntilChanged(),
+            ) { _, _, _, _ -> }
                 .collect {
                     // On the main thread, so it cannot come back after the service took it down.
                     mainHandler.post {

@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.andrewmbx.materialmic"
         minSdk = 30
         targetSdk = 36
-        versionCode = 29
-        versionName = "0.0.32"
+        versionCode = 30
+        versionName = "0.0.33"
         manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
@@ -66,7 +66,7 @@ android {
 
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/INDEX.LIST", "META-INF/DEPENDENCIES")
         }
     }
 }
@@ -87,6 +87,8 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
+    // A second way to find the PC on the network, for when Android's own search misses it.
+    implementation("org.jmdns:jmdns:3.5.9")
 
     testImplementation(libs.junit)
 }

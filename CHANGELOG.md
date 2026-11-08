@@ -3,6 +3,34 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.54] - 2026-11-08
+
+### Android
+- Connecting from the phone no longer stays on "Looking for the PC": the phone remembers the PC's last
+  address and tries it first, retries when the network lookup fails, and has a second way of finding the PC
+  (a small mDNS client) that starts if the first takes more than 1.5 s. After 10 s without an answer the
+  message says what is usually wrong.
+- "Microphone on" now means connected: while the phone is only looking for the PC, Home, the notification
+  and the Quick Settings tile say "Connecting" and offer Cancel; mute, noise and stop appear only once
+  connected. The notification follows each state without getting stuck.
+- One button to disconnect or cancel (no more split while connected). The mute tile is red only when it is
+  muted, never accent and red together.
+- Home: the orb turns slowly (the sun shape) while the phone is ready for the PC; the volume tile fills
+  with the accent and its text is readable on both the filled and the empty part.
+- The navigation bar is one pill that stretches between tabs, with no second effect behind it.
+- Settings: moving into a category slides and fades like a page change.
+- Dropdown menu is themed and rounded like the rest.
+- Shapes: options and colors use only the sun shape (the cookie stays for the logo and the live orb).
+- Appearance: a saturation and brightness pad under the hue strip (as in the receiver), and the main color
+  follows the brightness chosen.
+- Haptics made from the phone's own primitives and tied to what moves: a rise and a thud when the orb
+  lands in its stand when connected (also when the PC starts it), a fall when it lets go, a step up or soft
+  step down on switches, ticks on tabs, choices, the dropdown, the color pad and strip, and on the volume
+  every 5% with a thud at 100% and at the ends. A switch in Appearance turns them off; the phone's own
+  touch-feedback setting is respected.
+- The themed (one-color) app icon keeps the cookie shape, the tilted phone with its speaker and camera, and
+  the stand, instead of a plain blob.
+
 ## [0.0.53] - 2026-11-08
 
 ### Android

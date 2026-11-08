@@ -111,7 +111,9 @@ class LinkClient(
 
     @Volatile private var stopped = false
     @Volatile private var connection: Connection? = null
-    @Volatile private var lastAddress: InetSocketAddress? = hint
+    @Volatile private var lastAddress: InetSocketAddress? = hint ?: store.lastAddress(pc.id)
+    /** The address came from memory, not from a search or a call: if it fails once, search again. */
+    private var remembered = hint == null && lastAddress != null
     private var failures = 0
 
     private var thread: Thread? = null
@@ -227,8 +229,12 @@ class LinkClient(
                     throw e
                 } catch (e: Exception) {
                     lastDrop = "connect: ${e.javaClass.simpleName} ${e.message.orEmpty()}".take(120)
-                    // The PC may have moved: after a few failures look for it again.
-                    if (++failures >= 3) {
+                    // The PC may have moved (or restarted on another port): a remembered address is
+                    // dropped at once, a known one after a few failures, and the network is searched.
+                    if (remembered) {
+                        remembered = false
+                        lastAddress = null
+                    } else if (++failures >= 3) {
                         failures = 0
                         lastAddress = null
                     }
@@ -244,15 +250,25 @@ class LinkClient(
     private fun findPc(): InetSocketAddress? {
         val discovery = Discovery(context)
         discovery.start()
+        // Android's search usually answers in a second or two; if not, ask the network ourselves too.
+        val probe = JmdnsProbe(context, pc.id)
         try {
-            val deadline = System.currentTimeMillis() + DISCOVERY_MS
+            val begin = System.currentTimeMillis()
+            val deadline = begin + DISCOVERY_MS
+            var probing = false
             while (!stopped && System.currentTimeMillis() < deadline) {
                 discovery.found.value[pc.id]?.let { return InetSocketAddress(it.host, it.port) }
-                Thread.sleep(250)
+                probe.found?.let { return it }
+                if (!probing && System.currentTimeMillis() - begin > 1_500) {
+                    probing = true
+                    probe.start()
+                }
+                Thread.sleep(200)
             }
             return null
         } finally {
             discovery.stop()
+            probe.stop()
         }
     }
 
@@ -268,7 +284,7 @@ class LinkClient(
         Lan.waitReady(1_500)
         Lan.tcp().use { socket ->
             socket.tcpNoDelay = true
-            socket.connect(address, CONNECT_MS)
+            socket.connect(address, if (remembered) REMEMBERED_CONNECT_MS else CONNECT_MS)
             val input = socket.getInputStream()
             val output = socket.getOutputStream()
 
@@ -310,6 +326,8 @@ class LinkClient(
             wifiLocks.forEach { it.acquire() }
             LinkStatus.set(LinkState(LinkPhase.CONNECTED, pc.name, pc.id))
             lastAddress = address
+            remembered = false
+            store.rememberAddress(pc.id, address)
             failures = 0
             try {
                 conn.send(buildState().put("t", "state"))
@@ -501,6 +519,7 @@ class LinkClient(
         const val HOLD_MS = 6_000L
         const val DISCOVERY_MS = 8_000L
         const val CONNECT_MS = 4_000
+        const val REMEMBERED_CONNECT_MS = 1_500
         const val PING_MS = 3_000L
         const val DEAD_MS = 10_000L
         const val STALL_MS = 2_000L

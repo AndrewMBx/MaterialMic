@@ -3,6 +3,9 @@ package io.github.andrewmbx.materialmic.net
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
+import java.net.Inet4Address
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,14 +23,23 @@ class Discovery(context: Context) {
     private val pending = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
     private var listener: NsdManager.DiscoveryListener? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var startFailures = 0
+    private var stopped = false
+    private val tries = HashMap<String, Int>()
 
     @Synchronized
     fun start() {
+        stopped = false
         if (listener != null) return
         val l = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) = Unit
             override fun onDiscoveryStopped(serviceType: String) = Unit
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                // Android sometimes refuses right after a search ended: try again in a moment.
+                synchronized(this@Discovery) { listener = null }
+                if (++startFailures <= 4) handler.postDelayed({ start() }, 700L * startFailures)
+            }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
 
             override fun onServiceFound(info: NsdServiceInfo) {
@@ -49,6 +61,8 @@ class Discovery(context: Context) {
 
     @Synchronized
     fun stop() {
+        stopped = true
+        handler.removeCallbacksAndMessages(null)
         listener?.let {
             try {
                 manager.stopServiceDiscovery(it)
@@ -59,6 +73,7 @@ class Discovery(context: Context) {
         listener = null
         pending.clear()
         resolving = false
+        tries.clear()
         _found.value = emptyMap()
     }
 
@@ -68,10 +83,22 @@ class Discovery(context: Context) {
         val next = pending.removeFirstOrNull() ?: return
         resolving = true
         manager.resolveService(next, object : NsdManager.ResolveListener {
-            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = done()
+            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                // Resolving fails now and then for no reason: ask again a few times.
+                val n = synchronized(this@Discovery) { (tries[info.serviceName] ?: 0) + 1 }
+                synchronized(this@Discovery) { tries[info.serviceName] = n }
+                if (n <= 3 && !stopped) {
+                    handler.postDelayed({
+                        synchronized(this@Discovery) { pending.addLast(info) }
+                        resolveNext()
+                    }, 400L)
+                }
+                done()
+            }
 
             override fun onServiceResolved(info: NsdServiceInfo) {
-                val host = info.host?.hostAddress
+                // Only an IPv4 address: a link-local IPv6 one cannot be used without its interface.
+                val host = (info.host as? Inet4Address)?.hostAddress
                 if (host != null) {
                     val id = idOf(info)
                     val name = info.attributes["name"]?.toString(Charsets.UTF_8) ?: id.take(6)

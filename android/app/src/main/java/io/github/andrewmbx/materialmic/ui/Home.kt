@@ -45,7 +45,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -62,6 +65,16 @@ import io.github.andrewmbx.materialmic.audio.MicSettings
 import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkState
 import io.github.andrewmbx.materialmic.net.PairedPc
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -91,7 +104,30 @@ internal fun HomeTab(
     onChange: ((MicSettings) -> MicSettings) -> Unit,
 ) {
     val running = capture.running
-    val live = running && !muted
+    // "On" means the PC has it: until it answers, the phone is only looking for it.
+    val connected = running && link.phase == LinkPhase.CONNECTED
+    val connecting = running && !connected
+    val ready = !running && settings.ready
+    val live = connected && !muted
+
+    // The orb landing in its stand (or leaving it) is felt as well as seen, however it began.
+    var wasConnected by remember { mutableStateOf(connected) }
+    LaunchedEffect(connected) {
+        if (connected != wasConnected) {
+            if (connected) Haptics.connect() else Haptics.disconnect()
+            wasConnected = connected
+        }
+    }
+
+    // After a while of looking, say what usually is wrong instead of searching in silence.
+    var lost by remember { mutableStateOf(false) }
+    LaunchedEffect(connecting) {
+        lost = false
+        if (connecting) {
+            delay(10_000)
+            lost = true
+        }
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -120,17 +156,36 @@ internal fun HomeTab(
         ) {
             LiveOrb(
                 running = running,
+                connected = connected,
+                ready = ready,
                 muted = muted,
-                level = level,
-                onClick = { if (running) onMutedChange(!muted) else onStart() },
+                level = if (connected) level else 0f,
+                onClick = {
+                    when {
+                        connected -> {
+                            Haptics.toggle(muted)
+                            onMutedChange(!muted)
+                        }
+                        connecting -> {
+                            Haptics.click(0.5f)
+                            onStop()
+                        }
+                        else -> {
+                            Haptics.click(0.5f)
+                            onStart()
+                        }
+                    }
+                },
             )
             Spacer(Modifier.height(10.dp))
             Text(
                 text = stringResource(
                     when {
-                        !running -> R.string.status_stopped
-                        muted -> R.string.control_muted
-                        else -> R.string.notification_live
+                        connecting -> R.string.status_connecting
+                        connected && muted -> R.string.control_muted
+                        connected -> R.string.notification_live
+                        ready -> R.string.hero_ready
+                        else -> R.string.status_stopped
                     },
                 ),
                 style = MaterialTheme.typography.headlineMedium,
@@ -139,15 +194,16 @@ internal fun HomeTab(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = stringResource(
-                    when {
-                        !running -> R.string.hero_tap_connect
-                        muted -> R.string.hero_tap_unmute
-                        else -> R.string.hero_tap_mute
-                    },
-                ),
+                text = when {
+                    connecting && lost -> stringResource(R.string.link_not_found)
+                    connecting -> stringResource(R.string.link_searching, link.pcName ?: pcs.firstOrNull { it.id == selectedPcId }?.name ?: "PC")
+                    connected && muted -> stringResource(R.string.hero_tap_unmute)
+                    connected -> stringResource(R.string.hero_tap_mute)
+                    ready -> stringResource(R.string.hero_ready_hint)
+                    else -> stringResource(R.string.hero_tap_connect)
+                },
                 style = MaterialTheme.typography.bodyLarge,
-                color = heroText.copy(alpha = 0.72f),
+                color = if (connecting && lost) MaterialTheme.colorScheme.error else heroText.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
             )
             capture.errorRes?.let { error ->
@@ -161,6 +217,7 @@ internal fun HomeTab(
             Spacer(Modifier.height(10.dp))
             ConnectSplitButton(
                 running = running,
+                connected = connected,
                 pcs = pcs,
                 selectedId = selectedPcId,
                 onConnect = onStart,
@@ -177,9 +234,9 @@ internal fun HomeTab(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         QuickTile(
-            checked = muted,
+            checked = muted && connected,
             danger = true,
-            icon = if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic,
+            icon = if (muted && connected) R.drawable.ic_mic_off else R.drawable.ic_mic,
             label = stringResource(R.string.control_mute),
             modifier = Modifier.weight(1f),
             onCheckedChange = onMutedChange,
@@ -211,25 +268,111 @@ internal fun HomeTab(
         }
     }
 
-    SectionCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.control_volume),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "${(volume * 100).roundToInt()}%",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    VolumeTile(volume = volume, max = LiveControls.MAX_VOLUME, onChange = onVolumeChange, onFinished = onVolumeChangeFinished)
+}
+
+/**
+ * Volume as one wide tile: the color fills from the left as far as the volume goes, and a thin mark
+ * shows 100% (the volume can go above it). Drag anywhere on it; near 100% it sticks.
+ */
+@Composable
+private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onFinished: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val fraction by animateFloatAsState(
+        targetValue = (volume / max).coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
+        label = "volumeFill",
+    )
+    val label = stringResource(R.string.control_volume)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(76.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(scheme.surfaceContainerHigh)
+            .drawBehind {
+                drawRect(scheme.primary, size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height))
+                val mark = size.width / max
+                drawLine(
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.35f),
+                    start = androidx.compose.ui.geometry.Offset(mark, size.height * 0.28f),
+                    end = androidx.compose.ui.geometry.Offset(mark, size.height * 0.72f),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+            .pointerInput(max) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    var lastStep = Int.MIN_VALUE
+                    var snapped = false
+                    fun set(x: Float) {
+                        var v = (x / size.width * max).coerceIn(0f, max)
+                        val atSnap = abs(v - 1f) < 0.05f
+                        if (atSnap) v = 1f
+                        val value = (v * 100f).roundToInt() / 100f
+                        // A mark at every 5%, a firmer one at every 25%, a thud at 100% and at the ends.
+                        val step = (value * 20f).roundToInt()
+                        if (atSnap && !snapped) {
+                            Haptics.limit()
+                        } else if (!atSnap && (value <= 0f || value >= max) && step != lastStep) {
+                            Haptics.limit()
+                        } else if (!atSnap && step != lastStep && lastStep != Int.MIN_VALUE) {
+                            Haptics.step(step, 5)
+                        }
+                        snapped = atSnap
+                        lastStep = step
+                        onChange(value)
+                    }
+                    set(down.position.x)
+                    drag(down.id) { change ->
+                        set(change.position.x)
+                        change.consume()
+                    }
+                    onFinished()
+                }
+            }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        @Composable
+        fun content(tint: Color) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_volume),
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(26.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tint,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${(volume * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = tint,
+                )
+            }
         }
-        Slider(
-            value = volume,
-            onValueChange = onVolumeChange,
-            onValueChangeFinished = onVolumeChangeFinished,
-            valueRange = 0f..LiveControls.MAX_VOLUME,
-        )
+        // The text is drawn twice: in the usual color over the empty part and in the color made for
+        // the fill over the filled part, so it can be read on both.
+        content(scheme.onSurface)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithContent {
+                    clipRect(right = size.width * fraction) { this@drawWithContent.drawContent() }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) { content(scheme.onPrimary) }
     }
 }
 
@@ -331,13 +474,16 @@ private fun QuickTile(
                 interactionSource = source,
                 indication = LocalIndication.current,
                 role = Role.Switch,
-                onValueChange = onCheckedChange,
+                onValueChange = { value ->
+                    Haptics.toggle(value)
+                    onCheckedChange(value)
+                },
             )
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OptionBadge(icon, on = checked)
+        OptionBadge(icon, on = checked, danger = danger)
         Text(text = label, style = MaterialTheme.typography.labelMedium, color = content, maxLines = 1)
     }
 }
@@ -355,18 +501,21 @@ internal fun pressScale(source: InteractionSource, pressedScale: Float = 0.94f):
 }
 
 /**
- * The logo's shape, big. Sending: the cookie turns slowly and swells with the voice. Muted: it
- * stops, in the error color. Stopped: it melts into the sun and rests (a spring takes it from one
- * shape to the other and settles the turn on the next eighth of a turn).
+ * The logo's shape, big. Connected and sending: the cookie turns slowly and swells with the voice.
+ * Looking for the PC: the cookie turns, but the phone is still out of its stand. Muted: it stops,
+ * in the error color. Ready for the PC: the sun turns very slowly. Off: the sun rests. (A spring
+ * takes it from one shape to the other and settles the turn on the next eighth of a turn.)
  */
 @Composable
-private fun LiveOrb(running: Boolean, muted: Boolean, level: Float, onClick: () -> Unit) {
+private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted: Boolean, level: Float, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val live = running && !muted
+    val live = connected && !muted
+    val searching = running && !connected
     val container by animateColorAsState(
         targetValue = when {
             live -> scheme.primary
-            running -> scheme.errorContainer
+            connected -> scheme.errorContainer
+            searching || ready -> scheme.secondaryContainer
             else -> scheme.surfaceContainerHighest
         },
         label = "orbColor",
@@ -374,7 +523,8 @@ private fun LiveOrb(running: Boolean, muted: Boolean, level: Float, onClick: () 
     val content by animateColorAsState(
         targetValue = when {
             live -> scheme.onPrimary
-            running -> scheme.onErrorContainer
+            connected -> scheme.onErrorContainer
+            searching || ready -> scheme.onSecondaryContainer
             else -> scheme.onSurfaceVariant
         },
         label = "orbIcon",
@@ -384,14 +534,22 @@ private fun LiveOrb(running: Boolean, muted: Boolean, level: Float, onClick: () 
         animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
         label = "orbShape",
     )
+    // Radians per second: the cookie while sending or looking, the sun very slowly while ready.
+    val rate = when {
+        live -> 0.6f
+        searching -> 0.9f
+        ready -> 0.12f
+        else -> 0f
+    }
     val angle = remember { Animatable(0f) }
-    // Turns only while sending, and costs nothing otherwise. When it stops it glides to a resting place.
-    LaunchedEffect(live) {
-        if (live) {
+    // Turns only while there is something to say, and costs nothing otherwise. When it stops it
+    // glides to a resting place.
+    LaunchedEffect(rate) {
+        if (rate > 0f) {
             var last = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
-                angle.snapTo(angle.value + (now - last) / 1_000_000_000f * 0.6f)
+                angle.snapTo(angle.value + (now - last) / 1_000_000_000f * rate)
                 last = now
             }
         } else {
@@ -405,7 +563,7 @@ private fun LiveOrb(running: Boolean, muted: Boolean, level: Float, onClick: () 
     // Like the receiver: the phone sits in its stand while connected; when it is not, it is lifted
     // out and leans. Connecting drops it in with a little bounce (and the shape swells with it).
     val seated by animateFloatAsState(
-        targetValue = if (running) 1f else 0f,
+        targetValue = if (connected) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow),
         label = "orbSeat",
     )
@@ -430,7 +588,7 @@ private fun LiveOrb(running: Boolean, muted: Boolean, level: Float, onClick: () 
                     scaleY = squeeze
                 },
         ) {
-            Crossfade(targetState = running && muted, label = "orbIconState") { slashed ->
+            Crossfade(targetState = connected && muted, label = "orbIconState") { slashed ->
                 if (slashed) {
                     Icon(
                         painter = painterResource(R.drawable.ic_mic_off_large),

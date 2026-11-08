@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -27,6 +28,10 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +68,7 @@ private const val AUTHOR_URL = "https://yoursit.ee/andrewmb"
 @Composable
 internal fun ConnectSplitButton(
     running: Boolean,
+    connected: Boolean,
     pcs: List<PairedPc>,
     selectedId: String?,
     onConnect: () -> Unit,
@@ -82,6 +88,26 @@ internal fun ConnectSplitButton(
     val turn by animateFloatAsState(targetValue = if (open) 180f else 0f, label = "arrow")
     val full = Modifier.fillMaxHeight()
 
+    if (running) {
+        // Connected (or looking): one wide button to end it. Choosing another PC makes no sense now.
+        val scheme = MaterialTheme.colorScheme
+        FilledTonalButton(
+            onClick = onDisconnect,
+            shape = RoundedCornerShape(outer),
+            colors = if (connected) {
+                ButtonDefaults.filledTonalButtonColors(containerColor = scheme.errorContainer, contentColor = scheme.onErrorContainer)
+            } else {
+                ButtonDefaults.filledTonalButtonColors()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp),
+        ) {
+            Text(stringResource(if (connected) R.string.action_stop else R.string.action_cancel))
+        }
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -93,9 +119,6 @@ internal fun ConnectSplitButton(
                 Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.pc_pair_first))
-            }
-            running -> FilledTonalButton(onClick = onDisconnect, shape = leading, modifier = full.weight(1f)) {
-                Text(stringResource(R.string.action_stop))
             }
             else -> Button(onClick = onConnect, shape = leading, modifier = full.weight(1f)) {
                 Icon(painterResource(R.drawable.ic_mic), contentDescription = null, modifier = Modifier.size(22.dp))
@@ -112,36 +135,60 @@ internal fun ConnectSplitButton(
                         modifier = Modifier.rotate(turn),
                     )
                 }
-                val click: () -> Unit = { open = true }
+                val click: () -> Unit = {
+                    Haptics.tick(0.6f)
+                    open = true
+                }
                 val sizeMod = Modifier
                     .width(60.dp)
                     .fillMaxHeight()
-                if (running) {
-                    FilledTonalButton(onClick = click, shape = trailing, contentPadding = PaddingValues(0.dp), modifier = sizeMod) { glyph() }
-                } else {
-                    Button(onClick = click, shape = trailing, contentPadding = PaddingValues(0.dp), modifier = sizeMod) { glyph() }
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                Button(onClick = click, shape = trailing, contentPadding = PaddingValues(0.dp), modifier = sizeMod) { glyph() }
+                val scheme = MaterialTheme.colorScheme
+                DropdownMenu(
+                    expanded = open,
+                    onDismissRequest = { open = false },
+                    shape = RoundedCornerShape(28.dp),
+                    containerColor = scheme.surfaceContainerHigh,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 8.dp,
+                    offset = DpOffset(0.dp, 8.dp),
+                ) {
                     pcs.forEach { pc ->
+                        val chosen = pc.id == selectedId
                         DropdownMenuItem(
-                            text = { Text(pc.name) },
+                            text = { Text(pc.name, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal) },
                             leadingIcon = { Icon(painterResource(R.drawable.ic_computer), contentDescription = null) },
-                            trailingIcon = if (pc.id == selectedId) {
+                            trailingIcon = if (chosen) {
                                 { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
                             } else {
                                 null
                             },
+                            colors = MenuDefaults.itemColors(
+                                textColor = if (chosen) scheme.onSecondaryContainer else scheme.onSurface,
+                                leadingIconColor = if (chosen) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                trailingIconColor = scheme.onSecondaryContainer,
+                            ),
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (chosen) scheme.secondaryContainer else Color.Transparent),
                             onClick = {
+                                Haptics.click(0.6f)
                                 open = false
                                 onSelect(pc.id)
                             },
                         )
                     }
-                    HorizontalDivider()
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = scheme.outlineVariant)
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.pc_add)) },
                         leadingIcon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                        colors = MenuDefaults.itemColors(textColor = scheme.primary, leadingIconColor = scheme.primary),
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(20.dp)),
                         onClick = {
+                            Haptics.tick(0.7f)
                             open = false
                             onPairNew()
                         },

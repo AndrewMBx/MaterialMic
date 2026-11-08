@@ -2,9 +2,6 @@ package io.github.andrewmbx.materialmic.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -78,33 +75,47 @@ internal fun OptionGroup(title: String? = null, content: OptionGroupScope.() -> 
     }
 }
 
-/** The round-ish badge in front of an option: the logo's cookie when it is on, its sun when off. */
+/**
+ * The badge in front of an option: the logo's sun (a soft scalloped shape), in the accent color when
+ * the option is on and quiet when off. [danger] is for things like mute, where "on" is red.
+ */
 @Composable
-internal fun OptionBadge(@DrawableRes icon: Int, on: Boolean, modifier: Modifier = Modifier) {
+internal fun OptionBadge(
+    @DrawableRes icon: Int,
+    on: Boolean,
+    modifier: Modifier = Modifier,
+    danger: Boolean = false,
+) {
     val scheme = MaterialTheme.colorScheme
-    val morph by animateFloatAsState(
-        targetValue = if (on) 0f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow),
-        label = "badgeShape",
-    )
     val container by animateColorAsState(
-        targetValue = if (on) scheme.primary else scheme.surfaceContainerHighest,
+        targetValue = when {
+            !on -> scheme.surfaceContainerHighest
+            danger -> scheme.error
+            else -> scheme.primary
+        },
         label = "badgeColor",
     )
     val content by animateColorAsState(
-        targetValue = if (on) scheme.onPrimary else scheme.onSurfaceVariant,
+        targetValue = when {
+            !on -> scheme.onSurfaceVariant
+            danger -> scheme.onError
+            else -> scheme.onPrimary
+        },
         label = "badgeIcon",
     )
     Box(
         modifier = modifier
             .size(44.dp)
-            .clip(LogoShape(morph))
+            .clip(SunShape)
             .background(container),
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(22.dp))
     }
 }
+
+/** The sun, as a shape that fills the box it is given. */
+internal val SunShape = LogoShape(morph = 1f)
 
 @Composable
 private fun OptionBody(
@@ -163,7 +174,10 @@ internal fun SwitchOption(
                 interactionSource = source,
                 indication = LocalIndication.current,
                 role = Role.Switch,
-                onValueChange = onCheckedChange,
+                onValueChange = { value ->
+                    Haptics.toggle(value)
+                    onCheckedChange(value)
+                },
             ),
     ) {
         OptionBody(icon, checked, title, subtitle) {
@@ -203,7 +217,10 @@ internal fun ChoiceOption(
                 interactionSource = source,
                 indication = LocalIndication.current,
                 role = Role.RadioButton,
-                onClick = onClick,
+                onClick = {
+                    if (!selected) Haptics.click(0.6f)
+                    onClick()
+                },
             ),
     ) {
         OptionBody(icon, selected, title, subtitle) {
@@ -243,7 +260,15 @@ internal fun ActionOption(
             }
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(interactionSource = source, indication = LocalIndication.current, role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = source,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = {
+                    Haptics.tick(0.7f)
+                    onClick()
+                },
+            ),
     ) {
         OptionBody(icon, highlight, title, subtitle, trailing)
     }

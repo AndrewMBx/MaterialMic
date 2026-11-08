@@ -129,6 +129,15 @@ object Lan {
         wifi = null
     }
 
+    /** This phone's IPv4 address on the Wi-Fi network, if it has one. */
+    fun localAddress(context: Context): java.net.InetAddress? = try {
+        val cm = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+        val network = wifi ?: cm?.activeNetwork
+        cm?.getLinkProperties(network)?.linkAddresses?.map { it.address }?.firstOrNull { it is java.net.Inet4Address }
+    } catch (e: Exception) {
+        null
+    }
+
     /** A new TCP socket that goes out over Wi-Fi (or over the default network if there is none). */
     fun tcp(): Socket = try {
         wifi?.socketFactory?.createSocket() ?: Socket()

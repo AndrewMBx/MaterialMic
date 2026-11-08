@@ -10,11 +10,13 @@ import kotlinx.coroutines.flow.asStateFlow
  * How the app looks. [theme]: 0 follows the phone, 1 is light, 2 is dark. [accent] is the color
  * the person chose (as 0xFFRRGGBB), or [SYSTEM] to take the colors the phone makes from the
  * wallpaper. [plain]: only the buttons and other marks have the color; the rest is gray.
+ * [haptics]: the vibrations that go with touches and animations.
  */
 data class AppearanceState(
     val theme: Int = 0,
     val accent: Int = DEFAULT_ACCENT,
     val plain: Boolean = false,
+    val haptics: Boolean = true,
 ) {
     companion object {
         /** Take the phone's own colors (Android 12 and later). */
@@ -40,6 +42,7 @@ object Appearance {
             theme = p.getInt("theme", 0).coerceIn(0, 2),
             accent = p.getInt("accent", AppearanceState.DEFAULT_ACCENT),
             plain = p.getBoolean("plain", false),
+            haptics = p.getBoolean("haptics", true),
         )
     }
 
@@ -51,6 +54,7 @@ object Appearance {
             ?.putInt("theme", next.theme)
             ?.putInt("accent", next.accent)
             ?.putBoolean("plain", next.plain)
+            ?.putBoolean("haptics", next.haptics)
             ?.apply()
     }
 }

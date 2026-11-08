@@ -26,12 +26,26 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -119,34 +133,7 @@ internal fun AppearanceOptions(state: AppearanceState) {
             }
         }
         item { shape ->
-            OptionExtra(shape) {
-                val hue = if (state.accent == AppearanceState.SYSTEM) 293f else hueChroma(state.accent).first
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(text = stringResource(R.string.color_hue), style = MaterialTheme.typography.titleMedium)
-                    val rainbow = remember { List(13) { oklch(0.65f, 0.15f, it * 30f) } }
-                    Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp)
-                                .height(16.dp)
-                                .clip(CircleShape)
-                                .background(Brush.horizontalGradient(rainbow)),
-                        )
-                        Slider(
-                            value = hue,
-                            onValueChange = { value: Float ->
-                                Appearance.update { it.copy(accent = accentOf(0.6f, 0.15f, value)) }
-                            },
-                            valueRange = 0f..360f,
-                            colors = SliderDefaults.colors(
-                                activeTrackColor = Color.Transparent,
-                                inactiveTrackColor = Color.Transparent,
-                            ),
-                        )
-                    }
-                }
-            }
+            OptionExtra(shape) { ColorPicker(state) }
         }
     }
 
@@ -161,30 +148,152 @@ internal fun AppearanceOptions(state: AppearanceState) {
                 onCheckedChange = { value -> Appearance.update { it.copy(plain = value) } },
             )
         }
+        item { shape ->
+            SwitchOption(
+                shape = shape,
+                icon = R.drawable.ic_vibration,
+                title = stringResource(R.string.haptics_title),
+                subtitle = stringResource(R.string.haptics_desc),
+                checked = state.haptics,
+                onCheckedChange = { value -> Appearance.update { it.copy(haptics = value) } },
+            )
+        }
     }
 }
 
-/** A color to pick: a sun while idle, and the logo's cookie with a check once chosen. */
+/** A color to pick: the sun in that color; the chosen one has a ring and a check. */
 @Composable
 private fun Swatch(color: Color, selected: Boolean, system: Boolean, description: String, onClick: () -> Unit) {
-    val morph by animateFloatAsState(
-        targetValue = if (selected) 0f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow),
-        label = "swatchShape",
-    )
     val ink = if (color.luminance() > 0.5f) Color.Black else Color.White
+    val ring by animateFloatAsState(if (selected) 1f else 0f, label = "swatchRing")
     Box(
         modifier = Modifier
             .size(52.dp)
-            .clip(LogoShape(morph))
-            .background(color)
             .semantics { contentDescription = description }
-            .clickable(role = Role.RadioButton, onClick = onClick),
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .drawBehind {
+                if (ring > 0f) {
+                    val outline = LogoShapes.path(1f, 0f, size.width / 2f, size.height / 2f, size.minDimension / 2f / LogoShapes.reach * 1.0f)
+                    drawPath(outline, color.copy(alpha = ring), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx() * ring))
+                }
+            }
+            .padding(5.dp)
+            .clip(SunShape)
+            .background(color),
         contentAlignment = Alignment.Center,
     ) {
         when {
-            selected -> Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
-            system -> Icon(painterResource(R.drawable.ic_palette), contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+            selected -> Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+            system -> Icon(painterResource(R.drawable.ic_palette), contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/**
+ * Any color: a pad for saturation (across) and brightness (up), and a strip under it for the hue.
+ * What is shown is read from the saved accent, so a swatch moves the marks too.
+ */
+@Composable
+private fun ColorPicker(state: AppearanceState) {
+    val hsv = FloatArray(3)
+    val shown = if (state.accent == AppearanceState.SYSTEM) AppearanceState.DEFAULT_ACCENT else state.accent
+    android.graphics.Color.colorToHSV(shown, hsv)
+    // The hue of a gray, or of black, is not in the color: it is kept from the last one chosen.
+    var hueKept by remember { mutableFloatStateOf(hsv[0]) }
+    val known = hsv[1] >= 0.05f && hsv[2] >= 0.1f
+    LaunchedEffect(shown) { if (known) hueKept = hsv[0] }
+    val hue = if (known) hsv[0] else hueKept
+    val saturation = hsv[1]
+    val value = hsv[2]
+
+    fun pick(h: Float, s: Float, v: Float) {
+        val color = android.graphics.Color.HSVToColor(floatArrayOf(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
+        Appearance.update { it.copy(accent = color) }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(text = stringResource(R.string.color_shade), style = MaterialTheme.typography.titleMedium)
+
+        val padShape = RoundedCornerShape(20.dp)
+        val pure = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+        val current = Color(shown)
+        val currentHue by rememberUpdatedState(hue)
+        val label = stringResource(R.string.color_shade)
+        val lastTick = remember { intArrayOf(-1, -1) }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .drawWithContent {
+                    drawContent()
+                    val center = Offset(saturation * size.width, (1f - value) * size.height)
+                    val radius = 13.dp.toPx()
+                    drawCircle(Color.Black.copy(alpha = 0.25f), radius + 2.dp.toPx(), center)
+                    drawCircle(Color.White, radius, center)
+                    drawCircle(current, radius - 3.dp.toPx(), center)
+                }
+                .clip(padShape)
+                .background(Brush.horizontalGradient(listOf(Color.White, pure)))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                .semantics { contentDescription = label }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        fun at(p: Offset) {
+                            val s = (p.x / size.width).coerceIn(0f, 1f)
+                            val v = 1f - (p.y / size.height).coerceIn(0f, 1f)
+                            // A mark at every tenth of the way across or up.
+                            val cx = (s * 10f).roundToInt()
+                            val cy = (v * 10f).roundToInt()
+                            if (lastTick[0] != -1 && (cx != lastTick[0] || cy != lastTick[1])) {
+                                Haptics.step(cx + cy, 5)
+                            }
+                            lastTick[0] = cx
+                            lastTick[1] = cy
+                            pick(currentHue, s, v)
+                        }
+                        lastTick[0] = -1
+                        lastTick[1] = -1
+                        at(down.position)
+                        Haptics.tick(0.5f)
+                        drag(down.id) { change ->
+                            at(change.position)
+                            change.consume()
+                        }
+                    }
+                },
+        )
+
+        Text(text = stringResource(R.string.color_hue), style = MaterialTheme.typography.titleMedium)
+        val rainbow = remember { List(13) { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 30f, 0.85f, 0.95f))) } }
+        var lastStep by remember { mutableIntStateOf(-1) }
+        Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
+                    .height(16.dp)
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(rainbow)),
+            )
+            Slider(
+                value = hue,
+                onValueChange = { h: Float ->
+                    hueKept = h
+                    val step = (h / 12f).roundToInt()
+                    if (step != lastStep) {
+                        if (lastStep != -1) Haptics.step(step, 5)
+                        lastStep = step
+                    }
+                    // Gray or black have no hue to show: give them a little color so the strip moves them.
+                    pick(h, if (saturation < 0.05f) 0.05f else saturation, if (value < 0.1f) 0.1f else value)
+                },
+                valueRange = 0f..360f,
+                colors = SliderDefaults.colors(
+                    activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent,
+                ),
+            )
         }
     }
 }

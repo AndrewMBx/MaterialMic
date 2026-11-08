@@ -26,6 +26,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,8 +68,9 @@ internal enum class Tab(
 }
 
 /**
- * A rounded dock that floats above the content. One pill slides under the chosen item (so there is
- * never a second highlight fading in while the first fades out), and only that item shows its label.
+ * A rounded dock that floats above the content. There is one pill, and it is part of the items' own
+ * motion: as one item opens its label and the other closes, the pill is the mix of the two places,
+ * so it slides and grows in the same beat. Nothing else changes color or flashes on a tap.
  */
 @Composable
 internal fun FloatingDock(
@@ -67,13 +78,14 @@ internal fun FloatingDock(
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Where each item is inside the row (left edge and width, in pixels).
-    val spots = remember { mutableStateMapOf<Int, IntRange>() }
-    val spot = spots[selected.ordinal]
-    val motion = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
-    val left by animateFloatAsState(spot?.first?.toFloat() ?: 0f, motion, label = "pillLeft")
-    val right by animateFloatAsState(((spot?.last ?: 0) + 1).toFloat(), motion, label = "pillRight")
-    val density = LocalDensity.current
+    val tabs = Tab.entries
+    val motion = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+    // 1 for the chosen item and 0 for the others; the two that change share the same spring, so they
+    // always add up to 1.
+    val open = tabs.map { animateFloatAsState(if (it == selected) 1f else 0f, motion, label = "dockOpen").value }
+    // Where each item is in the row: left edge and width, in pixels (filled in as it is laid out).
+    val spots = remember { FloatArray(tabs.size * 2) }
+    val pill = MaterialTheme.colorScheme.secondaryContainer
 
     Surface(
         modifier = modifier
@@ -84,32 +96,39 @@ internal fun FloatingDock(
         tonalElevation = 3.dp,
         shadowElevation = 10.dp,
     ) {
-        Box(modifier = Modifier.padding(8.dp)) {
-            if (spot != null) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(left.roundToInt(), 0) }
-                        .width(with(density) { (right - left).coerceAtLeast(0f).toDp() })
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tab.entries.forEach { tab ->
-                    DockItem(
-                        tab = tab,
-                        selected = tab == selected,
-                        onClick = { onSelect(tab) },
-                        modifier = Modifier.onGloballyPositioned {
-                            val x = it.positionInParent().x.roundToInt()
-                            spots[tab.ordinal] = x until x + it.size.width
-                        },
+        Row(
+            modifier = Modifier
+                .padding(8.dp)
+                .drawBehind {
+                    var left = 0f
+                    var width = 0f
+                    for (i in tabs.indices) {
+                        left += spots[2 * i] * open[i]
+                        width += spots[2 * i + 1] * open[i]
+                    }
+                    drawRoundRect(
+                        color = pill,
+                        topLeft = Offset(left, 0f),
+                        size = Size(width, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f),
                     )
-                }
+                },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEachIndexed { i, tab ->
+                DockItem(
+                    tab = tab,
+                    open = open[i],
+                    onClick = {
+                        Haptics.tick(0.7f)
+                        onSelect(tab)
+                    },
+                    modifier = Modifier.onGloballyPositioned {
+                        spots[2 * i] = it.positionInParent().x
+                        spots[2 * i + 1] = it.size.width.toFloat()
+                    },
+                )
             }
         }
     }
@@ -118,47 +137,52 @@ internal fun FloatingDock(
 @Composable
 private fun DockItem(
     tab: Tab,
-    selected: Boolean,
+    open: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        label = "dockItemColor",
-    )
+    val color = lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onSecondaryContainer, open.coerceIn(0f, 1f))
     val label = stringResource(tab.label)
+    val source = remember { MutableInteractionSource() }
+    val press = pressScale(source, 0.9f)
 
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = press
+                scaleY = press
+            }
             .clip(CircleShape)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .selectable(
+                selected = open > 0.5f,
+                interactionSource = source,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(tab.icon),
-            contentDescription = if (selected) null else label,
-            tint = contentColor,
+            contentDescription = if (open > 0.5f) null else label,
+            tint = color,
             modifier = Modifier.size(24.dp),
         )
-        AnimatedVisibility(
-            visible = selected,
-            enter = fadeIn(tween(220, delayMillis = 60)) + expandHorizontally(tween(260)),
-            exit = fadeOut(tween(90)) + shrinkHorizontally(tween(260)),
+        // The label is always laid out at its full width, and the item only shows the part that is
+        // open, so the row grows and shrinks smoothly with the pill.
+        Row(
+            modifier = Modifier
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+                    val width = (placeable.width * open.coerceIn(0f, 1f)).roundToInt()
+                    layout(width, placeable.height) { placeable.placeRelative(0, 0) }
+                }
+                .clipToBounds()
+                .graphicsLayer { alpha = ((open - 0.2f) / 0.8f).coerceIn(0f, 1f) },
         ) {
-            Row {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = contentColor,
-                    maxLines = 1,
-                )
-            }
+            Spacer(Modifier.width(8.dp))
+            Text(text = label, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1, softWrap = false)
         }
     }
 }

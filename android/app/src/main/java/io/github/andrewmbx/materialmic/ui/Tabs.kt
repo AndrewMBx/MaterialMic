@@ -3,7 +3,17 @@ package io.github.andrewmbx.materialmic.ui
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -287,10 +297,57 @@ internal fun SettingsTab(
     onAppInfo: () -> Unit,
     onNotificationSettings: () -> Unit,
 ) {
-    val appearance by Appearance.state.collectAsState()
     var open by rememberSaveable { mutableStateOf(-1) }
+    BackHandler(enabled = open >= 0) { open = -1 }
+    // A page slides in from the side it belongs to (deeper from the right, back from the left), after
+    // the old one has faded out: never two pages on screen at once.
+    AnimatedContent(
+        targetState = open,
+        transitionSpec = {
+            val deeper = targetState > initialState
+            val slide = spring<IntOffset>(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+            (
+                fadeIn(tween(180, delayMillis = 70)) +
+                    slideInHorizontally(slide) { if (deeper) it / 6 else -it / 6 }
+                ).togetherWith(
+                fadeOut(tween(70)) + slideOutHorizontally(slide) { if (deeper) -it / 10 else it / 10 },
+            )
+        },
+        label = "settingsPage",
+    ) { index ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            SettingsPage(
+                open = index,
+                setOpen = { open = it },
+                settings = settings,
+                allowed = allowed,
+                version = version,
+                onChange = onChange,
+                onAllow = onAllow,
+                onAppInfo = onAppInfo,
+                onNotificationSettings = onNotificationSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(
+    open: Int,
+    setOpen: (Int) -> Unit,
+    settings: MicSettings,
+    allowed: Boolean,
+    version: String,
+    onChange: ((MicSettings) -> MicSettings) -> Unit,
+    onAllow: () -> Unit,
+    onAppInfo: () -> Unit,
+    onNotificationSettings: () -> Unit,
+) {
+    val appearance by Appearance.state.collectAsState()
     val category = SettingsCategory.entries.getOrNull(open)
-    BackHandler(enabled = category != null) { open = -1 }
 
     if (category == null) {
         PageTitle(stringResource(R.string.tab_settings))
@@ -318,7 +375,7 @@ internal fun SettingsTab(
                             SettingsCategory.NOTIFICATIONS -> null
                             SettingsCategory.ABOUT -> stringResource(R.string.about_version, version)
                         },
-                        onClick = { open = entry.ordinal },
+                        onClick = { setOpen(entry.ordinal) },
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_expand),
@@ -334,7 +391,7 @@ internal fun SettingsTab(
     }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { open = -1 }) {
+        IconButton(onClick = { setOpen(-1) }) {
             Icon(painterResource(R.drawable.ic_back), stringResource(R.string.action_back))
         }
         PageTitle(stringResource(category.title))
