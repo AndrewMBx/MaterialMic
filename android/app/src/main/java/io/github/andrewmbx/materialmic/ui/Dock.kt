@@ -2,11 +2,22 @@ package io.github.andrewmbx.materialmic.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,6 +31,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,13 +57,24 @@ internal enum class Tab(
     SETTINGS(R.string.tab_settings, R.drawable.ic_settings),
 }
 
-/** A rounded dock that floats above the content. The selected item shows its label. */
+/**
+ * A rounded dock that floats above the content. One pill slides under the chosen item (so there is
+ * never a second highlight fading in while the first fades out), and only that item shows its label.
+ */
 @Composable
 internal fun FloatingDock(
     selected: Tab,
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Where each item is inside the row (left edge and width, in pixels).
+    val spots = remember { mutableStateMapOf<Int, IntRange>() }
+    val spot = spots[selected.ordinal]
+    val motion = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+    val left by animateFloatAsState(spot?.first?.toFloat() ?: 0f, motion, label = "pillLeft")
+    val right by animateFloatAsState(((spot?.last ?: 0) + 1).toFloat(), motion, label = "pillRight")
+    val density = LocalDensity.current
+
     Surface(
         modifier = modifier
             .navigationBarsPadding()
@@ -55,13 +84,32 @@ internal fun FloatingDock(
         tonalElevation = 3.dp,
         shadowElevation = 10.dp,
     ) {
-        Row(
-            modifier = Modifier.padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Tab.entries.forEach { tab ->
-                DockItem(tab = tab, selected = tab == selected, onClick = { onSelect(tab) })
+        Box(modifier = Modifier.padding(8.dp)) {
+            if (spot != null) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(left.roundToInt(), 0) }
+                        .width(with(density) { (right - left).coerceAtLeast(0f).toDp() })
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Tab.entries.forEach { tab ->
+                    DockItem(
+                        tab = tab,
+                        selected = tab == selected,
+                        onClick = { onSelect(tab) },
+                        modifier = Modifier.onGloballyPositioned {
+                            val x = it.positionInParent().x.roundToInt()
+                            spots[tab.ordinal] = x until x + it.size.width
+                        },
+                    )
+                }
             }
         }
     }
@@ -72,23 +120,21 @@ private fun DockItem(
     tab: Tab,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val container by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
         label = "dockItemColor",
     )
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
     val label = stringResource(tab.label)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(CircleShape)
-            .background(container)
-            .animateContentSize()
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -99,14 +145,20 @@ private fun DockItem(
             tint = contentColor,
             modifier = Modifier.size(24.dp),
         )
-        if (selected) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-                maxLines = 1,
-            )
+        AnimatedVisibility(
+            visible = selected,
+            enter = fadeIn(tween(220, delayMillis = 60)) + expandHorizontally(tween(260)),
+            exit = fadeOut(tween(90)) + shrinkHorizontally(tween(260)),
+        ) {
+            Row {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentColor,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

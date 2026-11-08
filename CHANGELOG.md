@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.52] - 2026-11-07
+
+### Android
+- The arrow next to "Connect" is now always a dropdown: the paired PCs (the chosen one has a check) and
+  "Pair a new device" at the end. With no PC paired the whole button is "Pair a PC".
+- Settings are split into categories (Background, Connection, Ready for the PC, Notifications, About):
+  a list, and each opens its own page with a back button.
+- The microphone on Home does what the receiver's does: while disconnected the phone is lifted out of its
+  stand and leans; connecting drops it in with a little bounce, the shape swells with it, and pressing
+  squeezes the icon and lets it spring back.
+- The bottom bar has one pill that slides under the chosen item (before, one pill faded out while another
+  faded in, so two showed), and changing tabs now fades the old page out before the new one comes in.
+
 ## [0.0.51] - 2026-11-07
 
 ### Android

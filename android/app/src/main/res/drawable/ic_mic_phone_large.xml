@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The microphone of the Material Mic logo: the phone in its stand. Drawn from the design file. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:translateX="-2.9"
+        android:translateY="-34.5">
+        <path android:fillColor="#FFFFFFFF" android:fillType="nonZero" android:pathData="M200.666,71H317.134A36,36 0 0,1 353.134,107V358.936A36,36 0 0,1 317.134,394.936H200.666A36,36 0 0,1 164.666,358.936V107A36,36 0 0,1 200.666,71ZM234.99457999999998,374.76A6.23458,6.23458 0 0,0 228.76,380.99458V380.99462A6.23458,6.23458 0 0,0 234.99457999999998,387.2292H282.54052A6.23458,6.23458 0 0,0 288.7751,380.99462V380.99458A6.23458,6.23458 0 0,0 282.54052,374.76ZM248.26095999999998,81.81A6.50096,6.50096 0 0,0 241.76,88.31096000000001V88.31094A6.50096,6.50096 0 0,0 248.26095999999998,94.81190000000001H269.51023999999995A6.50096,6.50096 0 0,0 276.0112,88.31094V88.31096000000001A6.50096,6.50096 0 0,0 269.51023999999995,81.81Z" />
+    </group>
+</vector>

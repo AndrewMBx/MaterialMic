@@ -15,7 +15,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
@@ -172,7 +175,15 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
         color = MaterialTheme.colorScheme.background,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Crossfade(targetState = tab, label = "tab") { current ->
+            // One screen leaves, then the next comes in (no moment with both on screen).
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    (fadeIn(tween(200, delayMillis = 90)) + scaleIn(tween(200, delayMillis = 90), initialScale = 0.97f))
+                        .togetherWith(fadeOut(tween(90)))
+                },
+                label = "tab",
+            ) { current ->
                 Column(
                     modifier = pageModifier,
                     verticalArrangement = Arrangement.spacedBy(16.dp),

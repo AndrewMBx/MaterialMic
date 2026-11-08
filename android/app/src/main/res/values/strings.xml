@@ -146,4 +146,6 @@
     <string name="tile_on">On</string>
     <string name="pc_add">Pair a new device</string>
     <string name="pc_pair_first">Pair a PC</string>
+    <string name="cat_notifications">Notifications</string>
+    <string name="cat_about">About</string>
 </resources>

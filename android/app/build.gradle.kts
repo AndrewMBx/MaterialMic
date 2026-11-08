@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.andrewmbx.materialmic"
         minSdk = 30
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.0.30"
+        versionCode = 28
+        versionName = "0.0.31"
         manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 

@@ -1,6 +1,7 @@
 package io.github.andrewmbx.materialmic.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -44,6 +45,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -400,22 +402,66 @@ private fun LiveOrb(running: Boolean, muted: Boolean, level: Float, onClick: () 
     }
     val source = remember { MutableInteractionSource() }
     val scale = pressScale(source, 0.95f)
+    // Like the receiver: the phone sits in its stand while connected; when it is not, it is lifted
+    // out and leans. Connecting drops it in with a little bounce (and the shape swells with it).
+    val seated by animateFloatAsState(
+        targetValue = if (running) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow),
+        label = "orbSeat",
+    )
+    val squeeze = pressScale(source, 0.84f)
+    val swell = 1f + (seated - 1f).coerceAtLeast(0f) * 0.35f
     Box(
         modifier = Modifier
             .size(200.dp)
             .graphicsLayer {
-                scaleX = scale * (1f + 0.05f * level)
-                scaleY = scale * (1f + 0.05f * level)
+                scaleX = scale * swell * (1f + 0.05f * level)
+                scaleY = scale * swell * (1f + 0.05f * level)
             }
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         LogoBlob(morph = morph, angle = angle.value, color = container)
-        Icon(
-            painter = painterResource(if (running && muted) R.drawable.ic_mic_off_large else R.drawable.ic_mic_large),
-            contentDescription = null,
-            tint = content,
-            modifier = Modifier.size(92.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(92.dp)
+                .graphicsLayer {
+                    scaleX = squeeze
+                    scaleY = squeeze
+                },
+        ) {
+            Crossfade(targetState = running && muted, label = "orbIconState") { slashed ->
+                if (slashed) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_mic_off_large),
+                        contentDescription = null,
+                        tint = content,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize()) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_mic_stand_large),
+                            contentDescription = null,
+                            tint = content,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Icon(
+                            painter = painterResource(R.drawable.ic_mic_phone_large),
+                            contentDescription = null,
+                            tint = content,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val away = 1f - seated
+                                    translationY = -34f / 512f * size.height * away
+                                    rotationZ = 7f * away
+                                    transformOrigin = TransformOrigin(0.5f, 0.704f)
+                                },
+                        )
+                    }
+                }
+            }
+        }
     }
 }

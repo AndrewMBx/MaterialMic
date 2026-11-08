@@ -55,9 +55,10 @@ import io.github.andrewmbx.materialmic.net.PairedPc
 private const val AUTHOR_URL = "https://yoursit.ee/andrewmb"
 
 /**
- * Connect (or disconnect) with one tap. Next to it, a second button always sits joined to it: with
- * other PCs paired it is an arrow that lists them (and "pair a new one"); with only one PC paired
- * (or none) it is a plus that goes to pairing. The two halves have small corners where they meet.
+ * Connect (or disconnect) with one tap. Next to it, a second button is joined to it: an arrow
+ * that opens a dropdown with the paired PCs (the chosen one has a check) and "Pair a new device"
+ * at the end. With no PC paired, the whole button is "Pair a PC". The two halves have small
+ * corners where they meet.
  */
 @Composable
 internal fun ConnectSplitButton(
@@ -70,8 +71,7 @@ internal fun ConnectSplitButton(
     onPairNew: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    val many = pcs.size > 1
-    val outer = 28.dp
+        val outer = 28.dp
     val inner = 6.dp
     val leading = if (pcs.isEmpty()) {
         RoundedCornerShape(outer)
@@ -106,23 +106,13 @@ internal fun ConnectSplitButton(
         if (pcs.isNotEmpty()) {
             Box(full) {
                 val glyph: @Composable () -> Unit = {
-                    if (many) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_expand),
-                            contentDescription = stringResource(R.string.pc_choose),
-                            modifier = Modifier.rotate(turn),
-                        )
-                    } else {
-                        Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.pc_add))
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_expand),
+                        contentDescription = stringResource(R.string.pc_choose),
+                        modifier = Modifier.rotate(turn),
+                    )
                 }
-                val click: () -> Unit = {
-                    if (many) {
-                        open = true
-                    } else {
-                        onPairNew()
-                    }
-                }
+                val click: () -> Unit = { open = true }
                 val sizeMod = Modifier
                     .width(60.dp)
                     .fillMaxHeight()

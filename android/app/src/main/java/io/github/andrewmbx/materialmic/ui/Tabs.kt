@@ -1,5 +1,8 @@
 package io.github.andrewmbx.materialmic.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -261,7 +264,16 @@ internal fun MicrophoneTab(
     }
 }
 
-/** Settings: staying alive in the background, the connection, and the version. */
+/** The groups the settings are split into. */
+private enum class SettingsCategory(@DrawableRes val icon: Int, @StringRes val title: Int) {
+    BACKGROUND(R.drawable.ic_battery, R.string.section_battery),
+    CONNECTION(R.drawable.ic_bolt, R.string.section_connection),
+    READY(R.drawable.ic_computer, R.string.ready_title),
+    NOTIFICATIONS(R.drawable.ic_bell, R.string.cat_notifications),
+    ABOUT(R.drawable.ic_heart, R.string.cat_about),
+}
+
+/** Settings: a list of categories; each one opens its own page with its options. */
 @Composable
 internal fun SettingsTab(
     settings: MicSettings,
@@ -272,100 +284,157 @@ internal fun SettingsTab(
     onAppInfo: () -> Unit,
     onNotificationSettings: () -> Unit,
 ) {
-    PageTitle(stringResource(R.string.tab_settings))
+    var open by rememberSaveable { mutableStateOf(-1) }
+    val category = SettingsCategory.entries.getOrNull(open)
+    BackHandler(enabled = category != null) { open = -1 }
 
-    OptionGroup(title = stringResource(R.string.section_battery)) {
-        item { shape ->
-            ActionOption(
-                shape = shape,
-                icon = R.drawable.ic_battery,
-                title = stringResource(if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted),
-                subtitle = stringResource(R.string.battery_text),
-                highlight = allowed,
-                onClick = if (allowed) onAppInfo else onAllow,
-            ) {
-                if (!allowed) {
-                    FilledTonalButton(onClick = onAllow) { Text(stringResource(R.string.battery_button)) }
+    if (category == null) {
+        PageTitle(stringResource(R.string.tab_settings))
+        OptionGroup {
+            SettingsCategory.entries.forEach { entry ->
+                item { shape ->
+                    ActionOption(
+                        shape = shape,
+                        icon = entry.icon,
+                        title = stringResource(entry.title),
+                        subtitle = when (entry) {
+                            SettingsCategory.BACKGROUND -> stringResource(
+                                if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted,
+                            )
+                            SettingsCategory.CONNECTION -> stringResource(R.string.low_latency_title) + ": " +
+                                stringResource(if (settings.lowLatency) R.string.tile_on else R.string.tile_off)
+                            SettingsCategory.READY -> stringResource(if (settings.ready) R.string.tile_on else R.string.tile_off)
+                            SettingsCategory.NOTIFICATIONS -> null
+                            SettingsCategory.ABOUT -> stringResource(R.string.about_version, version)
+                        },
+                        onClick = { open = entry.ordinal },
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_expand),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.rotate(-90f),
+                        )
+                    }
                 }
             }
         }
-        item { shape ->
-            ActionOption(
-                shape = shape,
-                icon = R.drawable.ic_settings,
-                title = stringResource(R.string.battery_app_info),
-                subtitle = stringResource(R.string.battery_samsung),
-                onClick = onAppInfo,
-            )
-        }
+        return
     }
 
-    OptionGroup(title = stringResource(R.string.section_connection)) {
-        item { shape ->
-            SwitchOption(
-                shape = shape,
-                icon = R.drawable.ic_bolt,
-                title = stringResource(R.string.low_latency_title),
-                subtitle = stringResource(R.string.low_latency_desc),
-                checked = settings.lowLatency,
-                onCheckedChange = { value -> onChange { it.copy(lowLatency = value) } },
-            )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { open = -1 }) {
+            Icon(painterResource(R.drawable.ic_back), stringResource(R.string.action_back))
         }
-        item { shape ->
-            SwitchOption(
-                shape = shape,
-                icon = R.drawable.ic_computer,
-                title = stringResource(R.string.ready_title),
-                subtitle = stringResource(R.string.ready_desc),
-                checked = settings.ready,
-                onCheckedChange = { value -> onChange { it.withReady(value) } },
-            )
-        }
-        if (settings.ready) {
-            // How long it stays ready: it turns itself off, so the notice does not stay all day.
+        PageTitle(stringResource(category.title))
+    }
+
+    when (category) {
+        SettingsCategory.BACKGROUND -> OptionGroup {
             item { shape ->
-                OptionExtra(shape) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_timer),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        READY_CHOICES.forEach { minutes ->
-                            FilterChip(
-                                selected = settings.readyMinutes == minutes,
-                                onClick = { onChange { it.copy(readyMinutes = minutes).withReady(true) } },
-                                label = { Text(readyLabel(minutes)) },
+                ActionOption(
+                    shape = shape,
+                    icon = R.drawable.ic_battery,
+                    title = stringResource(if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted),
+                    subtitle = stringResource(R.string.battery_text),
+                    highlight = allowed,
+                    onClick = if (allowed) onAppInfo else onAllow,
+                ) {
+                    if (!allowed) {
+                        FilledTonalButton(onClick = onAllow) { Text(stringResource(R.string.battery_button)) }
+                    }
+                }
+            }
+            item { shape ->
+                ActionOption(
+                    shape = shape,
+                    icon = R.drawable.ic_settings,
+                    title = stringResource(R.string.battery_app_info),
+                    subtitle = stringResource(R.string.battery_samsung),
+                    onClick = onAppInfo,
+                )
+            }
+        }
+
+        SettingsCategory.CONNECTION -> OptionGroup {
+            item { shape ->
+                SwitchOption(
+                    shape = shape,
+                    icon = R.drawable.ic_bolt,
+                    title = stringResource(R.string.low_latency_title),
+                    subtitle = stringResource(R.string.low_latency_desc),
+                    checked = settings.lowLatency,
+                    onCheckedChange = { value -> onChange { it.copy(lowLatency = value) } },
+                )
+            }
+        }
+
+        SettingsCategory.READY -> OptionGroup {
+            item { shape ->
+                SwitchOption(
+                    shape = shape,
+                    icon = R.drawable.ic_computer,
+                    title = stringResource(R.string.ready_title),
+                    subtitle = stringResource(R.string.ready_desc),
+                    checked = settings.ready,
+                    onCheckedChange = { value -> onChange { it.withReady(value) } },
+                )
+            }
+            if (settings.ready) {
+                // How long it stays ready: it turns itself off, so the notice does not stay all day.
+                item { shape ->
+                    OptionExtra(shape) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_timer),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            READY_CHOICES.forEach { minutes ->
+                                FilterChip(
+                                    selected = settings.readyMinutes == minutes,
+                                    onClick = { onChange { it.copy(readyMinutes = minutes).withReady(true) } },
+                                    label = { Text(readyLabel(minutes)) },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-        item { shape ->
-            ActionOption(
-                shape = shape,
-                icon = R.drawable.ic_bell,
-                title = stringResource(R.string.notification_settings),
-                subtitle = stringResource(R.string.notification_settings_hint),
-                onClick = onNotificationSettings,
-            )
+
+        SettingsCategory.NOTIFICATIONS -> OptionGroup {
+            item { shape ->
+                ActionOption(
+                    shape = shape,
+                    icon = R.drawable.ic_bell,
+                    title = stringResource(R.string.notification_settings),
+                    subtitle = stringResource(R.string.notification_settings_hint),
+                    onClick = onNotificationSettings,
+                )
+            }
+        }
+
+        SettingsCategory.ABOUT -> OptionGroup {
+            item { shape ->
+                OptionExtra(shape) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.about_version, version),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        CreditLine()
+                    }
+                }
+            }
         }
     }
-
-    Text(
-        text = stringResource(R.string.about_version, version),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 8.dp),
-    )
-    CreditLine(modifier = Modifier.padding(horizontal = 8.dp))
 }
 
 private fun sourceTitle(option: SourceOption): Int = when (option) {

@@ -146,4 +146,6 @@
     <string name="tile_on">Ligado</string>
     <string name="pc_add">Parear novo dispositivo</string>
     <string name="pc_pair_first">Parear um PC</string>
+    <string name="cat_notifications">Notificações</string>
+    <string name="cat_about">Sobre</string>
 </resources>
