@@ -65,7 +65,8 @@ that make both codes match.
 | `{"t":"ping"}` / `{"t":"pong"}` | phone / PC | Every 3 s. No message for 10 s means the link is dead. |
 | `{"t":"bye"}` | either | Closing on purpose. |
 
-`state` fields: `muted` (bool), `muted_at` (milliseconds since 1970 of the last change of the mute, on
+`state` fields: `muted` (bool), `pc_volume` (bool: the PC applies the volume, also below 100%, after the noise suppression; false or
+absent: the phone applies it below 100% and the PC only adds above), `muted_at` (milliseconds since 1970 of the last change of the mute, on
 the phone or asked by the PC; 0 if never), `volume` (number, 1.0 = unchanged, 0 to 2),
 `echo`, `noise`, `gain` (bool, whether the effect is on), `can` (`{"echo":bool,"gain":bool,"stereo":bool}`,
 what the phone offers), `mic` (id or `null` for automatic), `mics` (`[{"id":int,"label":text}]`),

@@ -121,29 +121,21 @@ internal fun HomeTab(
     val connecting = running && !connected
     val ready = !running && settings.ready
 
-    // The orb landing in its stand (or leaving it) is felt as well as seen, however it began. A
-    // phone that connects already muted lands first and is muted a moment after, like the PC's.
+    // The orb landing in its stand (or leaving it) is felt as well as seen, however it began. A phone
+    // that connects already muted lands muted, with the bar already there; later changes get the
+    // bar's animation and a feeling of their own.
+    val shownMuted = connected && muted
     var wasConnected by remember { mutableStateOf(connected) }
-    var landing by remember { mutableStateOf(false) }
-    LaunchedEffect(connected) {
+    var wasShownMuted by remember { mutableStateOf(shownMuted) }
+    LaunchedEffect(connected, shownMuted) {
         if (connected != wasConnected) {
             if (connected) Haptics.connect() else Haptics.disconnect()
-            wasConnected = connected
-            landing = connected
-            if (connected) {
-                delay(650)
-                landing = false
-            }
-        }
-    }
-    val shownMuted = connected && muted && !landing
-    var wasShownMuted by remember { mutableStateOf(shownMuted) }
-    LaunchedEffect(shownMuted) {
-        if (shownMuted != wasShownMuted) {
+        } else if (shownMuted != wasShownMuted) {
             // The bar coming in is a soft fall; going out, a step up.
             Haptics.toggle(!shownMuted)
-            wasShownMuted = shownMuted
         }
+        wasConnected = connected
+        wasShownMuted = shownMuted
     }
 
     // After a while of looking, say what usually is wrong instead of searching in silence.
@@ -617,11 +609,20 @@ private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted:
     val phase = remember { Animatable(if (muted) 1f else 0f) }
     val tilt = remember { Animatable(0f) }
     var changes by remember { mutableFloatStateOf(if (muted) 1f else 0f) }
-    LaunchedEffect(muted) {
+    var wasConnected by remember { mutableStateOf(connected) }
+    LaunchedEffect(muted, connected) {
+        // The bar comes with the orb when the phone connects or leaves: it is part of the state, not
+        // something that happened. Only a change while connected plays the animation.
+        val instant = connected != wasConnected
+        wasConnected = connected
         if ((changes % 2f == 1f) != muted) {
             changes += 1f
-            launch { tilt.animateTo(0f, spring(dampingRatio = 0.22f, stiffness = 420f), initialVelocity = tilt.velocity + 4.5f) }
-            phase.animateTo(changes, spring(dampingRatio = 1f, stiffness = 170f))
+            if (instant) {
+                phase.snapTo(changes)
+            } else {
+                launch { tilt.animateTo(0f, spring(dampingRatio = 0.22f, stiffness = 420f), initialVelocity = tilt.velocity + 4.5f) }
+                phase.animateTo(changes, spring(dampingRatio = 1f, stiffness = 170f))
+            }
         }
     }
     val swell = 1f + (seated - 1f).coerceAtLeast(0f) * 0.35f

@@ -489,6 +489,9 @@ class MicCaptureService : Service() {
             .put("muted", live.muted)
             .put("muted_at", live.mutedAt)
             .put("volume", live.volume.toDouble())
+            // With noise suppression on (done on the PC) the PC also sets the volume, after it: the
+            // cleaner works worse on a sound that was made quiet first (it takes the voice for noise).
+            .put("pc_volume", settings.noiseSuppression)
             .put("echo", settings.echoCancellation)
             .put("noise", settings.noiseSuppression)
             .put("gain", settings.autoGain)
@@ -785,7 +788,7 @@ class MicCaptureService : Service() {
         val live = LiveControls.state.value
         if (live.muted) {
             buffer.fill(0, 0, count)
-        } else if (live.volume < 1f) {
+        } else if (live.volume < 1f && !SettingsHub.settings.value.noiseSuppression) {
             val factor = live.volume
             for (i in 0 until count) {
                 buffer[i] = (buffer[i] * factor).toInt()

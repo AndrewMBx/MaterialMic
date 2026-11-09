@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.57] - 2026-11-09
+
+### Android (0.0.36)
+- A phone that connects already muted lands muted: the orb is red and the bar is already there, instead of
+  landing normal and getting muted a moment after. Only a change made while connected plays the bar's
+  animation (and its vibration).
+- With noise suppression on, the phone sends the sound at full level and the PC sets the volume after the
+  cleaning (`pc_volume`). Cleaning a sound that was made quiet first made it take the voice for noise,
+  which is why the suppressor sometimes seemed on but did not work right.
+
+### Windows (0.0.45)
+- Same landing already muted on the PC (no delay between landing and the muted look).
+- The first time the window is closed to the tray, a balloon says the receiver went there (and that
+  Windows may put a new icon under "^", hidden icons).
+- The PC applies the volume below 100% when the phone asks (see above).
+
 ## [0.0.56] - 2026-11-09
 
 ### Android (0.0.35)

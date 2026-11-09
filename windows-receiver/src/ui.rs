@@ -1327,9 +1327,9 @@ impl Frame<'_> {
         // Mute button and what it says. It morphs from a rounded square to a rounder shape.
         let mute_id = id("mute");
         let muted = self.held(mute_id, phone.muted as u8 as f32) > 0.5;
-        // A phone that was already muted when it connected shows it after it has landed: the
-        // color changes and the bar comes in then, instead of being there from the first frame.
-        let shown_muted = muted && (!self.ui.joining || !self.ui.want);
+        // A phone that was already muted when it connected lands muted: the color and the bar are
+        // part of how it arrives, not something that happens after.
+        let shown_muted = muted;
         let btn = Rect::new(x, r.y + PAD + 4.0, 60.0, 60.0);
         let (hover, clicked) = self.click_area(mute_id, btn, true);
         let t = self.anim(id("mute-shape"), (shown_muted || hover) as u8 as f32);

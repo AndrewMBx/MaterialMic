@@ -159,15 +159,21 @@ impl Controller {
         }
     }
 
-    /// The extra volume the PC adds when the phone's volume is above 100%.
+    /// The volume the PC adds: above 100% always (the phone sends the sound as it is), and also
+    /// below it when the phone says the PC sets the volume (`pc_volume`, with noise suppression on).
     pub fn boost(&self) -> f32 {
-        let value = f32::from_bits(self.boost_bits.load(Ordering::Relaxed));
-        if value.is_finite() && value >= 1.0 { value.min(3.0) } else { 1.0 }
+        let bits = self.boost_bits.load(Ordering::Relaxed);
+        // Nothing stored yet (the default) is no change.
+        let value = if bits == 0 { 1.0 } else { f32::from_bits(bits) };
+        if value.is_finite() && value > 0.0 { value.min(3.0) } else { 1.0 }
     }
 
     fn new_state(&self, msg: Value) {
         let volume = msg["volume"].as_f64().unwrap_or(1.0) as f32;
-        self.boost_bits.store(volume.max(1.0).to_bits(), Ordering::Relaxed);
+        let pc_volume = msg["pc_volume"].as_bool().unwrap_or(false);
+        // Never exactly 0 (that is how "nothing stored" looks): a volume of 0 is a tiny one.
+        let wanted = if pc_volume { volume.max(1e-6) } else { volume.max(1.0) };
+        self.boost_bits.store(wanted.to_bits(), Ordering::Relaxed);
         let muted = msg["muted"].as_bool().unwrap_or(false);
         let before = {
             let mut state = self.state.lock().unwrap();
@@ -631,7 +637,7 @@ fn receive_audio(input: AudioInput) {
         // Above 100% the phone only sends the sound as it is, and the volume is added here, with a
         // limiter so loud parts bend instead of breaking up.
         let boost = controller.boost();
-        if boost > 1.001 {
+        if (boost - 1.0).abs() > 0.001 {
             boosted.clear();
             boosted.extend(out.iter().map(|&x| soft_limit(x * boost)));
             out = &boosted;
