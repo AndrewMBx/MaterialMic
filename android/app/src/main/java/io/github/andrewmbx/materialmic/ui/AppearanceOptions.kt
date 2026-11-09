@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -72,17 +69,11 @@ internal fun AppearanceOptions(state: AppearanceState) {
     OptionGroup(title = stringResource(R.string.theme_title)) {
         item { shape ->
             OptionExtra(shape) {
-                val labels = listOf(R.string.theme_auto, R.string.theme_light, R.string.theme_dark)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    labels.forEachIndexed { index, label ->
-                        SegmentedButton(
-                            selected = state.theme == index,
-                            onClick = { Appearance.update { it.copy(theme = index) } },
-                            shape = SegmentedButtonDefaults.itemShape(index, labels.size),
-                            label = { Text(stringResource(label), maxLines = 1) },
-                        )
-                    }
-                }
+                PillChoice(
+                    labels = listOf(R.string.theme_auto, R.string.theme_light, R.string.theme_dark).map { stringResource(it) },
+                    selected = state.theme,
+                    onSelect = { index -> Appearance.update { it.copy(theme = index) } },
+                )
             }
         }
     }

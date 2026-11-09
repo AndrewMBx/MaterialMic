@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.60] - 2026-11-09
+
+### Android (0.0.38)
+- The three-option choosers (theme, and where the sound goes) now look like the PC's: joined buttons where
+  the chosen one is a full pill, the others have small corners where they touch, and each one squeezes a
+  little while pressed. They replace the stock segmented buttons.
+
 ## [0.0.59] - 2026-11-09
 
 ### Windows receiver (0.0.47)

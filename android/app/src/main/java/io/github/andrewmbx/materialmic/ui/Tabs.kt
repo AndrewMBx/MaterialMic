@@ -28,9 +28,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -301,16 +298,11 @@ private fun MicrophoneAdvanced(
             modifier = Modifier.padding(start = 12.dp),
         )
         val directions = DirectionOption.entries
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            directions.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = settings.direction == option,
-                    onClick = { onChange { it.copy(direction = option) } },
-                    shape = SegmentedButtonDefaults.itemShape(index, directions.size),
-                    label = { Text(stringResource(directionTitle(option)), maxLines = 1) },
-                )
-            }
-        }
+        PillChoice(
+            labels = directions.map { stringResource(directionTitle(it)) },
+            selected = directions.indexOf(settings.direction),
+            onSelect = { index -> onChange { it.copy(direction = directions[index]) } },
+        )
         Text(
             text = stringResource(R.string.direction_hint),
             style = MaterialTheme.typography.bodyMedium,
