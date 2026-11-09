@@ -3,6 +3,32 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.55] - 2026-11-09
+
+### Android (0.0.34)
+- Mute can be changed while not connected, on the phone (tile) or on the PC (shortcut). When they connect,
+  the last change wins, wherever it was made.
+- Muting animation like the PC's: the bar grows across the phone and stand, cutting a gap around itself,
+  the icon shakes a little, and unmuting takes the bar away through the other end. A phone that connects
+  already muted lands first and is muted a moment after (with its own vibration).
+- The big card on Home no longer turns to the accent color when connected; the color is in the orb.
+- "Ready for the PC" is now a tile on Home, where the echo canceler was (the echo canceler stays in the
+  Microphone tab).
+- Volume: no gray mark at 100%; the fill is a rounded pill inside the tile, springy (it overshoots on a
+  tap far away and gets slimmer while it moves fast).
+- Colors: the hue strip has a handle that stays on the strip and follows the finger; the saturation and
+  brightness pad no longer sticks to the corner when going to black (it keeps the three numbers and does
+  not read them back from the color).
+- Switches show a check inside the thumb when on. The arrow of the connect button rounds out with a spring
+  when pressed or open. The "Advanced" section opens and closes like a drawer.
+- The notification no longer says "muted" or "connected" when the phone is not connected.
+- Haptics: also felt on phones that report no support for the fine primitives (short pulses instead), sent
+  as media haptics, and they no longer depend on the system's "touch feedback" switch (the one in the
+  Appearance page decides).
+
+### Windows (0.0.43)
+- The mute shortcuts work with no phone connected: the change waits for the next one, with its time.
+
 ## [0.0.54] - 2026-11-08
 
 ### Android

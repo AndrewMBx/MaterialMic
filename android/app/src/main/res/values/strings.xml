@@ -160,6 +160,8 @@
     <string name="color_shade">Saturation and brightness</string>
     <string name="haptics_title">Haptic feedback</string>
     <string name="haptics_desc">Small vibrations that go with touches and animations.</string>
+    <string name="notification_not_connected">Not connected to the PC</string>
+    <string name="tile_ready">Ready</string>
     <string name="plain_title">Plain surfaces</string>
     <string name="plain_desc">Only buttons and marks have the color; the rest is gray.</string>
     <string name="notification_waiting_pc">Waiting for the PC</string>

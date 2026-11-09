@@ -5,6 +5,8 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -214,7 +216,14 @@ internal fun MicrophoneTab(
             }
         }
     }
-    AnimatedVisibility(visible = advanced) {
+    AnimatedVisibility(
+        visible = advanced,
+        // Opens like a drawer with a little give, closes quicker and without bounce.
+        enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), expandFrom = Alignment.Top) +
+            fadeIn(tween(220, delayMillis = 60)),
+        exit = shrinkVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium), shrinkTowards = Alignment.Top) +
+            fadeOut(tween(110)),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OptionGroup(title = stringResource(R.string.section_capture_mode)) {
                 SourceOption.entries.forEach { option ->

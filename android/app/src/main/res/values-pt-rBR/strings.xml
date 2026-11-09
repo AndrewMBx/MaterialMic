@@ -160,6 +160,8 @@
     <string name="color_shade">Saturação e brilho</string>
     <string name="haptics_title">Vibração ao tocar</string>
     <string name="haptics_desc">Pequenas vibrações que acompanham toques e animações.</string>
+    <string name="notification_not_connected">Sem conexão com o PC</string>
+    <string name="tile_ready">Pronto</string>
     <string name="plain_title">Superfícies neutras</string>
     <string name="plain_desc">Só os botões e marcas têm a cor; o resto fica cinza.</string>
     <string name="notification_waiting_pc">Aguardando o PC</string>

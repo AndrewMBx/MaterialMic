@@ -57,6 +57,10 @@ pub struct SendPrefs {
     pub last: std::collections::BTreeMap<String, bool>,
     #[serde(default)]
     pub queued: std::collections::BTreeMap<String, bool>,
+    /// When (milliseconds since 1970) the waiting mute was changed here: the phone keeps its own
+    /// mute if it was changed after that, so the last change wins, wherever it was made.
+    #[serde(default)]
+    pub muted_at: u64,
 }
 
 impl SendPrefs {
@@ -319,17 +323,34 @@ impl Store {
         });
     }
 
+    /// Mute changed with no phone connected: it waits for the next one, with the time it was changed.
+    pub fn queue_mute(&self, value: bool) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let _ = self.update_settings(|s| {
+            s.send.queued.insert("muted".to_string(), value);
+            s.send.muted_at = now;
+        });
+    }
+
     /// The changes that waited for a phone, as the fields of a "set" message (and forgets them).
+    /// A waiting mute carries `at`, the time it was changed.
     pub fn take_queued_send(&self) -> Option<serde_json::Value> {
-        let queued = {
+        let (queued, muted_at) = {
             let mut data = self.data.lock().unwrap();
-            std::mem::take(&mut data.settings.send.queued)
+            (std::mem::take(&mut data.settings.send.queued), data.settings.send.muted_at)
         };
         if queued.is_empty() {
             return None;
         }
         let _ = self.save();
-        Some(serde_json::json!(queued))
+        let mut fields = serde_json::json!(queued);
+        if queued.contains_key("muted") && muted_at > 0 {
+            fields["at"] = serde_json::json!(muted_at);
+        }
+        Some(fields)
     }
 
     pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings> {

@@ -38,6 +38,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -108,14 +120,29 @@ internal fun HomeTab(
     val connected = running && link.phase == LinkPhase.CONNECTED
     val connecting = running && !connected
     val ready = !running && settings.ready
-    val live = connected && !muted
 
-    // The orb landing in its stand (or leaving it) is felt as well as seen, however it began.
+    // The orb landing in its stand (or leaving it) is felt as well as seen, however it began. A
+    // phone that connects already muted lands first and is muted a moment after, like the PC's.
     var wasConnected by remember { mutableStateOf(connected) }
+    var landing by remember { mutableStateOf(false) }
     LaunchedEffect(connected) {
         if (connected != wasConnected) {
             if (connected) Haptics.connect() else Haptics.disconnect()
             wasConnected = connected
+            landing = connected
+            if (connected) {
+                delay(650)
+                landing = false
+            }
+        }
+    }
+    val shownMuted = connected && muted && !landing
+    var wasShownMuted by remember { mutableStateOf(shownMuted) }
+    LaunchedEffect(shownMuted) {
+        if (shownMuted != wasShownMuted) {
+            // The bar coming in is a soft fall; going out, a step up.
+            Haptics.toggle(!shownMuted)
+            wasShownMuted = shownMuted
         }
     }
 
@@ -137,11 +164,9 @@ internal fun HomeTab(
         PcChip(link = link, hasPc = pcs.isNotEmpty(), onClick = onOpenPc)
     }
 
-    val heroColor by animateColorAsState(
-        targetValue = if (live) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        label = "heroColor",
-    )
-    val heroText = if (live) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    // The big card stays calm; the color is in the orb.
+    val heroColor = MaterialTheme.colorScheme.surfaceContainer
+    val heroText = MaterialTheme.colorScheme.onSurface
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(40.dp),
@@ -158,14 +183,11 @@ internal fun HomeTab(
                 running = running,
                 connected = connected,
                 ready = ready,
-                muted = muted,
+                muted = shownMuted,
                 level = if (connected) level else 0f,
                 onClick = {
                     when {
-                        connected -> {
-                            Haptics.toggle(muted)
-                            onMutedChange(!muted)
-                        }
+                        connected -> onMutedChange(!muted)
                         connecting -> {
                             Haptics.click(0.5f)
                             onStop()
@@ -182,7 +204,7 @@ internal fun HomeTab(
                 text = stringResource(
                     when {
                         connecting -> R.string.status_connecting
-                        connected && muted -> R.string.control_muted
+                        shownMuted -> R.string.control_muted
                         connected -> R.string.notification_live
                         ready -> R.string.hero_ready
                         else -> R.string.status_stopped
@@ -197,7 +219,7 @@ internal fun HomeTab(
                 text = when {
                     connecting && lost -> stringResource(R.string.link_not_found)
                     connecting -> stringResource(R.string.link_searching, link.pcName ?: pcs.firstOrNull { it.id == selectedPcId }?.name ?: "PC")
-                    connected && muted -> stringResource(R.string.hero_tap_unmute)
+                    shownMuted -> stringResource(R.string.hero_tap_unmute)
                     connected -> stringResource(R.string.hero_tap_mute)
                     ready -> stringResource(R.string.hero_ready_hint)
                     else -> stringResource(R.string.hero_tap_connect)
@@ -234,11 +256,13 @@ internal fun HomeTab(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         QuickTile(
-            checked = muted && connected,
+            checked = muted,
             danger = true,
-            icon = if (muted && connected) R.drawable.ic_mic_off else R.drawable.ic_mic,
+            icon = if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic,
             label = stringResource(R.string.control_mute),
             modifier = Modifier.weight(1f),
+            // Connected, the bar coming in is what vibrates (it is also felt when the PC mutes).
+            haptic = !connected,
             onCheckedChange = onMutedChange,
         )
         QuickTile(
@@ -248,15 +272,15 @@ internal fun HomeTab(
             modifier = Modifier.weight(1f),
             onCheckedChange = { value -> onChange { it.copy(noiseSuppression = value) } },
         )
-        if (effects.echo) {
-            QuickTile(
-                checked = settings.echoCancellation,
-                icon = R.drawable.ic_echo,
-                label = stringResource(R.string.tile_echo),
-                modifier = Modifier.weight(1f),
-                onCheckedChange = { value -> onChange { it.copy(echoCancellation = value) } },
-            )
-        }
+        // "Ready for the PC" is a thing to leave on, so it has its place here; the echo canceler is
+        // in the Microphone tab.
+        QuickTile(
+            checked = settings.ready,
+            icon = R.drawable.ic_computer,
+            label = stringResource(R.string.tile_ready),
+            modifier = Modifier.weight(1f),
+            onCheckedChange = { value -> onChange { it.withReady(value) } },
+        )
         if (effects.gain) {
             QuickTile(
                 checked = settings.autoGain,
@@ -272,34 +296,41 @@ internal fun HomeTab(
 }
 
 /**
- * Volume as one wide tile: the color fills from the left as far as the volume goes, and a thin mark
- * shows 100% (the volume can go above it). Drag anywhere on it; near 100% it sticks.
+ * Volume as one wide tile: a pill of color fills it from the left as far as the volume goes (the
+ * volume can go above 100%). Drag anywhere on it; near 100% it sticks. The fill is a spring: a tap
+ * far away makes it overshoot and settle, and while it moves fast it gets slimmer, like something
+ * elastic being stretched.
  */
 @Composable
 private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onFinished: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val fraction by animateFloatAsState(
-        targetValue = (volume / max).coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
-        label = "volumeFill",
-    )
+    val target = (volume / max).coerceIn(0f, 1f)
+    val fraction = remember { Animatable(target) }
+    LaunchedEffect(target) {
+        // Looser for a big jump, tighter for a small one, so what you do is what you feel.
+        fraction.animateTo(target, spring(dampingRatio = 0.5f, stiffness = 420f))
+    }
     val label = stringResource(R.string.control_volume)
+    val inset = 6.dp
+    // The pill: it never gets narrower than it is tall (so it is round at 0), and it is slimmer
+    // while it moves fast.
+    fun DrawScope.pill(): Rect {
+        val gap = inset.toPx()
+        val stretch = (abs(fraction.velocity) * 3.5f).coerceAtMost(1f) * 5.dp.toPx()
+        val h = size.height - 2f * gap - 2f * stretch
+        val minW = size.height - 2f * gap
+        val w = minW + (size.width - 2f * gap - minW) * fraction.value.coerceIn(0f, 1.04f)
+        return Rect(gap, gap + stretch, gap + w.coerceAtMost(size.width - 2f * gap), gap + stretch + h)
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(76.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(38.dp))
             .background(scheme.surfaceContainerHigh)
             .drawBehind {
-                drawRect(scheme.primary, size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height))
-                val mark = size.width / max
-                drawLine(
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.35f),
-                    start = androidx.compose.ui.geometry.Offset(mark, size.height * 0.28f),
-                    end = androidx.compose.ui.geometry.Offset(mark, size.height * 0.72f),
-                    strokeWidth = 2.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                )
+                val r = pill()
+                drawRoundRect(scheme.primary, r.topLeft, r.size, CornerRadius(r.height / 2f))
             }
             .pointerInput(max) {
                 awaitEachGesture {
@@ -338,7 +369,7 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
         @Composable
         fun content(tint: Color) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -369,7 +400,9 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
             modifier = Modifier
                 .matchParentSize()
                 .drawWithContent {
-                    clipRect(right = size.width * fraction) { this@drawWithContent.drawContent() }
+                    val r = pill()
+                    val path = Path().apply { addRoundRect(RoundRect(r, CornerRadius(r.height / 2f))) }
+                    clipPath(path) { this@drawWithContent.drawContent() }
                 },
             contentAlignment = Alignment.CenterStart,
         ) { content(scheme.onPrimary) }
@@ -435,6 +468,7 @@ private fun QuickTile(
     label: String,
     modifier: Modifier = Modifier,
     danger: Boolean = false,
+    haptic: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -475,7 +509,7 @@ private fun QuickTile(
                 indication = LocalIndication.current,
                 role = Role.Switch,
                 onValueChange = { value ->
-                    Haptics.toggle(value)
+                    if (haptic) Haptics.toggle(value)
                     onCheckedChange(value)
                 },
             )
@@ -568,6 +602,17 @@ private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted:
         label = "orbSeat",
     )
     val squeeze = pressScale(source, 0.84f)
+    // The bar counts every change (muting is one more, unmuting one more), as on the PC.
+    val phase = remember { Animatable(if (muted) 1f else 0f) }
+    val tilt = remember { Animatable(0f) }
+    var changes by remember { mutableFloatStateOf(if (muted) 1f else 0f) }
+    LaunchedEffect(muted) {
+        if ((changes % 2f == 1f) != muted) {
+            changes += 1f
+            launch { tilt.animateTo(0f, spring(dampingRatio = 0.22f, stiffness = 420f), initialVelocity = tilt.velocity + 4.5f) }
+            phase.animateTo(changes, spring(dampingRatio = 1f, stiffness = 170f))
+        }
+    }
     val swell = 1f + (seated - 1f).coerceAtLeast(0f) * 0.35f
     Box(
         modifier = Modifier
@@ -586,40 +631,49 @@ private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted:
                 .graphicsLayer {
                     scaleX = squeeze
                     scaleY = squeeze
+                    // Every change shakes the icon, leaning to the side the bar is going.
+                    rotationZ = tilt.value * (180f / Math.PI.toFloat())
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    // The muting bar grows from the lower left; unmuting takes it away through the
+                    // upper right, so each change goes on the way the one before did. It cuts a gap
+                    // around itself in the phone and the stand.
+                    val q = phase.value.mod(2f)
+                    val from = if (q <= 1f) 0f else q - 1f
+                    val to = if (q <= 1f) q else 1f
+                    if (to - from > 0.01f) {
+                        val k = size.width / 512f
+                        fun at(t: Float) = Offset(
+                            (93.93f + (423.93f - 93.93f) * t - 2.9f) * k,
+                            (455.47f + (125.47f - 455.47f) * t - 34.5f) * k,
+                        )
+                        drawLine(Color.Black, at(from), at(to), strokeWidth = 48.64f * k, cap = StrokeCap.Round, blendMode = BlendMode.Clear)
+                        drawLine(content, at(from), at(to), strokeWidth = 25.6f * k, cap = StrokeCap.Round)
+                    }
                 },
         ) {
-            Crossfade(targetState = connected && muted, label = "orbIconState") { slashed ->
-                if (slashed) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_mic_off_large),
-                        contentDescription = null,
-                        tint = content,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize()) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_mic_stand_large),
-                            contentDescription = null,
-                            tint = content,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Icon(
-                            painter = painterResource(R.drawable.ic_mic_phone_large),
-                            contentDescription = null,
-                            tint = content,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val away = 1f - seated
-                                    translationY = -34f / 512f * size.height * away
-                                    rotationZ = 7f * away
-                                    transformOrigin = TransformOrigin(0.5f, 0.704f)
-                                },
-                        )
-                    }
-                }
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_mic_stand_large),
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Icon(
+                painter = painterResource(R.drawable.ic_mic_phone_large),
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val away = 1f - seated
+                        translationY = -34f / 512f * size.height * away
+                        rotationZ = 7f * away
+                        transformOrigin = TransformOrigin(0.5f, 0.704f)
+                    },
+            )
         }
     }
 }
+

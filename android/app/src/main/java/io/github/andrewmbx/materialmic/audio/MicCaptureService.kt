@@ -336,6 +336,8 @@ class MicCaptureService : Service() {
         val link = LinkStatus.state.value
         val connected = link.pcName != null && link.phase == LinkPhase.CONNECTED
         val searching = link.pcName != null && link.phase != LinkPhase.OFF && !connected
+        // Muted is only said while connected: a phone that is not connected is not sending anything.
+        val muted = live.muted && connected
         // One line for each thing the phone can be doing, so the notice always says what is true now.
         val title = when {
             connected -> getString(R.string.link_connected, link.pcName)
@@ -344,11 +346,12 @@ class MicCaptureService : Service() {
         }
         val text = when {
             searching -> getString(R.string.notification_waiting_pc)
-            live.muted -> getString(R.string.control_muted)
+            !connected -> getString(R.string.notification_not_connected)
+            muted -> getString(R.string.control_muted)
             else -> getString(R.string.notification_live)
         }
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(if (live.muted && !searching) R.drawable.ic_mic_off else R.drawable.ic_mic)
+            .setSmallIcon(if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp)
@@ -357,9 +360,9 @@ class MicCaptureService : Service() {
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (searching) {
-            // Nothing is being sent yet: only a way out.
-            builder.addAction(0, getString(R.string.action_cancel), servicePending(1, ACTION_STOP))
+        if (!connected) {
+            // Nothing is being sent: only a way out.
+            builder.addAction(0, getString(if (searching) R.string.action_cancel else R.string.action_stop), servicePending(1, ACTION_STOP))
         } else {
             builder
                 .addAction(0, getString(if (live.muted) R.string.action_unmute else R.string.control_mute), servicePending(3, ACTION_MUTE))
@@ -484,6 +487,7 @@ class MicCaptureService : Service() {
         AudioInputs.list(this).forEach { mics.put(JSONObject().put("id", it.id).put("label", it.label)) }
         return JSONObject()
             .put("muted", live.muted)
+            .put("muted_at", live.mutedAt)
             .put("volume", live.volume.toDouble())
             .put("echo", settings.echoCancellation)
             .put("noise", settings.noiseSuppression)
@@ -503,7 +507,14 @@ class MicCaptureService : Service() {
 
     /** The PC asked to change something. Runs on the link's reader thread. */
     private fun applyRemoteSet(message: JSONObject) {
-        if (message.has("muted")) LiveControls.setMuted(message.optBoolean("muted"))
+        if (message.has("muted")) {
+            // A change the PC made while no phone was here has its time ("at"); if the phone was
+            // changed after that, the phone's stays. A change made now has no time.
+            val at = message.optLong("at", 0L)
+            if (at == 0L || at > LiveControls.state.value.mutedAt) {
+                LiveControls.setMuted(message.optBoolean("muted"), if (at == 0L) System.currentTimeMillis() else at)
+            }
+        }
         if (message.has("volume")) {
             val volume = message.optDouble("volume", 1.0).toFloat()
             LiveControls.setVolume(volume)

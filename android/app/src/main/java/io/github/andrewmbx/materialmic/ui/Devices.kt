@@ -2,6 +2,11 @@ package io.github.andrewmbx.materialmic.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -84,7 +89,16 @@ internal fun ConnectSplitButton(
     } else {
         RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = inner, bottomEnd = inner)
     }
-    val trailing = RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = outer, bottomEnd = outer)
+    // The arrow's button is a round one while it is pressed or its menu is open: its inner side
+    // opens up (with a spring) to match the outer.
+    val trailSource = remember { MutableInteractionSource() }
+    val trailPressed by trailSource.collectIsPressedAsState()
+    val trailInner by animateDpAsState(
+        targetValue = if (open || trailPressed) outer else inner,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        label = "arrowShape",
+    )
+    val trailing = RoundedCornerShape(topStart = trailInner, bottomStart = trailInner, topEnd = outer, bottomEnd = outer)
     val turn by animateFloatAsState(targetValue = if (open) 180f else 0f, label = "arrow")
     val full = Modifier.fillMaxHeight()
 
@@ -142,7 +156,7 @@ internal fun ConnectSplitButton(
                 val sizeMod = Modifier
                     .width(60.dp)
                     .fillMaxHeight()
-                Button(onClick = click, shape = trailing, contentPadding = PaddingValues(0.dp), modifier = sizeMod) { glyph() }
+                Button(onClick = click, shape = trailing, contentPadding = PaddingValues(0.dp), interactionSource = trailSource, modifier = sizeMod) { glyph() }
                 val scheme = MaterialTheme.colorScheme
                 DropdownMenu(
                     expanded = open,

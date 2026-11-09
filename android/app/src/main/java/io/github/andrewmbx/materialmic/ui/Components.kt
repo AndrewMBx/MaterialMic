@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -146,6 +147,21 @@ internal fun SwitchRow(
             )
         }
         Spacer(Modifier.width(16.dp))
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(
+                checked = checked,
+                onCheckedChange = null,
+                // The thumb holds a check while it is on.
+                thumbContent = if (checked) {
+                    {
+                        androidx.compose.material3.Icon(
+                            painter = androidx.compose.ui.res.painterResource(io.github.andrewmbx.materialmic.R.drawable.ic_check),
+                            contentDescription = null,
+                            modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize),
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
     }
 }

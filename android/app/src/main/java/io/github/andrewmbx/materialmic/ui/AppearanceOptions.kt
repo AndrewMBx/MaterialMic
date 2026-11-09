@@ -189,35 +189,54 @@ private fun Swatch(color: Color, selected: Boolean, system: Boolean, description
     }
 }
 
+/** What the picker holds while it is used: hue, saturation and brightness, and the color they made. */
+private class Hsv(var h: Float, var s: Float, var v: Float, var made: Int) {
+    fun color(): Int = android.graphics.Color.HSVToColor(floatArrayOf(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
+}
+
 /**
  * Any color: a pad for saturation (across) and brightness (up), and a strip under it for the hue.
- * What is shown is read from the saved accent, so a swatch moves the marks too.
+ * The three numbers are kept here while they are dragged (a color saved with 8 bits per channel
+ * cannot tell them apart near black or gray, so reading them back made the handles jump); they are
+ * read again from the saved accent only when something else changed it, like a swatch.
  */
 @Composable
 private fun ColorPicker(state: AppearanceState) {
-    val hsv = FloatArray(3)
     val shown = if (state.accent == AppearanceState.SYSTEM) AppearanceState.DEFAULT_ACCENT else state.accent
-    android.graphics.Color.colorToHSV(shown, hsv)
-    // The hue of a gray, or of black, is not in the color: it is kept from the last one chosen.
-    var hueKept by remember { mutableFloatStateOf(hsv[0]) }
-    val known = hsv[1] >= 0.05f && hsv[2] >= 0.1f
-    LaunchedEffect(shown) { if (known) hueKept = hsv[0] }
-    val hue = if (known) hsv[0] else hueKept
-    val saturation = hsv[1]
-    val value = hsv[2]
+    val hsv = remember {
+        val v = FloatArray(3)
+        android.graphics.Color.colorToHSV(shown, v)
+        Hsv(v[0], v[1], v[2], shown)
+    }
+    // Redrawn when it changes; the numbers themselves are not state.
+    var version by remember { mutableIntStateOf(0) }
+    if (shown != hsv.made) {
+        // Changed from outside: keep the hue when the new color has none (gray, black).
+        val v = FloatArray(3)
+        android.graphics.Color.colorToHSV(shown, v)
+        if (v[1] >= 0.05f && v[2] >= 0.1f) hsv.h = v[0]
+        hsv.s = v[1]
+        hsv.v = v[2]
+        hsv.made = shown
+    }
+    // Read here (and in the drawing below) so a change redraws the handles.
+    @Suppress("UNUSED_VARIABLE") val seen = version
 
-    fun pick(h: Float, s: Float, v: Float) {
-        val color = android.graphics.Color.HSVToColor(floatArrayOf(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
-        Appearance.update { it.copy(accent = color) }
+    fun commit(h: Float = hsv.h, s: Float = hsv.s, v: Float = hsv.v) {
+        hsv.h = h.coerceIn(0f, 360f)
+        hsv.s = s.coerceIn(0f, 1f)
+        hsv.v = v.coerceIn(0f, 1f)
+        hsv.made = hsv.color()
+        version++
+        Appearance.update { it.copy(accent = hsv.made) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(text = stringResource(R.string.color_shade), style = MaterialTheme.typography.titleMedium)
 
         val padShape = RoundedCornerShape(20.dp)
-        val pure = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
-        val current = Color(shown)
-        val currentHue by rememberUpdatedState(hue)
+        val pure = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv.h, 1f, 1f)))
+        val current = Color(hsv.made)
         val label = stringResource(R.string.color_shade)
         val lastTick = remember { intArrayOf(-1, -1) }
         Box(
@@ -225,8 +244,9 @@ private fun ColorPicker(state: AppearanceState) {
                 .fillMaxWidth()
                 .height(168.dp)
                 .drawWithContent {
+                    @Suppress("UNUSED_VARIABLE") val seen = version
                     drawContent()
-                    val center = Offset(saturation * size.width, (1f - value) * size.height)
+                    val center = Offset(hsv.s * size.width, (1f - hsv.v) * size.height)
                     val radius = 13.dp.toPx()
                     drawCircle(Color.Black.copy(alpha = 0.25f), radius + 2.dp.toPx(), center)
                     drawCircle(Color.White, radius, center)
@@ -250,7 +270,7 @@ private fun ColorPicker(state: AppearanceState) {
                             }
                             lastTick[0] = cx
                             lastTick[1] = cy
-                            pick(currentHue, s, v)
+                            commit(s = s, v = v)
                         }
                         lastTick[0] = -1
                         lastTick[1] = -1
@@ -266,34 +286,52 @@ private fun ColorPicker(state: AppearanceState) {
 
         Text(text = stringResource(R.string.color_hue), style = MaterialTheme.typography.titleMedium)
         val rainbow = remember { List(13) { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 30f, 0.85f, 0.95f))) } }
-        var lastStep by remember { mutableIntStateOf(-1) }
-        Box(modifier = Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp)
-                    .height(16.dp)
-                    .clip(CircleShape)
-                    .background(Brush.horizontalGradient(rainbow)),
-            )
-            Slider(
-                value = hue,
-                onValueChange = { h: Float ->
-                    hueKept = h
-                    val step = (h / 12f).roundToInt()
-                    if (step != lastStep) {
-                        if (lastStep != -1) Haptics.step(step, 5)
-                        lastStep = step
+        val hueLabel = stringResource(R.string.color_hue)
+        val lastStep = remember { intArrayOf(-1) }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .semantics { contentDescription = hueLabel }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        // The handle's center runs between its radius from each end of the strip.
+                        val edge = 14.dp.toPx()
+                        fun at(x: Float) {
+                            val h = ((x - edge) / (size.width - 2f * edge)).coerceIn(0f, 1f) * 360f
+                            val step = (h / 12f).roundToInt()
+                            if (lastStep[0] != -1 && step != lastStep[0]) Haptics.step(step, 5)
+                            lastStep[0] = step
+                            commit(h = h)
+                        }
+                        lastStep[0] = -1
+                        at(down.position.x)
+                        Haptics.tick(0.5f)
+                        drag(down.id) { change ->
+                            at(change.position.x)
+                            change.consume()
+                        }
                     }
-                    // Gray or black have no hue to show: give them a little color so the strip moves them.
-                    pick(h, if (saturation < 0.05f) 0.05f else saturation, if (value < 0.1f) 0.1f else value)
+                }
+                .drawWithContent {
+                    @Suppress("UNUSED_VARIABLE") val seen = version
+                    val edge = 14.dp.toPx()
+                    val trackH = 16.dp.toPx()
+                    val top = (size.height - trackH) / 2f
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(rainbow, startX = edge, endX = size.width - edge),
+                        topLeft = Offset(edge - trackH / 2f, top),
+                        size = androidx.compose.ui.geometry.Size(size.width - 2f * edge + trackH, trackH),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(trackH / 2f),
+                    )
+                    // Under the handle the hue is shown as it is, bright, whatever the brightness chosen.
+                    val x = edge + hsv.h / 360f * (size.width - 2f * edge)
+                    val c = Offset(x, size.height / 2f)
+                    drawCircle(Color.Black.copy(alpha = 0.25f), 15.dp.toPx(), c)
+                    drawCircle(Color.White, 13.dp.toPx(), c)
+                    drawCircle(Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv.h, 0.85f, 0.95f))), 10.dp.toPx(), c)
                 },
-                valueRange = 0f..360f,
-                colors = SliderDefaults.colors(
-                    activeTrackColor = Color.Transparent,
-                    inactiveTrackColor = Color.Transparent,
-                ),
-            )
-        }
+        )
     }
 }

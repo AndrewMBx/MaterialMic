@@ -181,7 +181,22 @@ internal fun SwitchOption(
             ),
     ) {
         OptionBody(icon, checked, title, subtitle) {
-            Switch(checked = checked, onCheckedChange = null)
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                // The thumb holds a check while it is on.
+                thumbContent = if (checked) {
+                    {
+                        androidx.compose.material3.Icon(
+                            painter = androidx.compose.ui.res.painterResource(io.github.andrewmbx.materialmic.R.drawable.ic_check),
+                            contentDescription = null,
+                            modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize),
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
         }
     }
 }

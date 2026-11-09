@@ -561,6 +561,8 @@ impl App {
             }
             "mute" if phone_on => self.set_phone(json!({"muted": true})),
             "unmute" if phone_on => self.set_phone(json!({"muted": false})),
+            "mute" => self.server.store.queue_mute(true),
+            "unmute" => self.server.store.queue_mute(false),
             "volume_up" | "volume_down" if phone_on => {
                 let now = phone["volume"].as_f64().unwrap_or(1.0) as f32;
                 let step = if action == "volume_up" { 0.1 } else { -0.1 };
@@ -578,10 +580,14 @@ impl App {
         }
     }
 
-    /// Mutes or unmutes the phone (for the shortcut). False if no phone is connected.
+    /// Mutes or unmutes the phone (for the shortcut). With no phone connected the change waits for
+    /// the next one (the last change, made here or on the phone, is the one that counts). False
+    /// when it only waited.
     pub fn toggle_mute(&self) -> bool {
         let (connected, _, phone) = self.phone_json();
         if !connected || !phone.is_object() {
+            let waiting = self.server.store.settings().send.queued.get("muted").copied().unwrap_or(false);
+            self.server.store.queue_mute(!waiting);
             return false;
         }
         let muted = phone["muted"].as_bool().unwrap_or(false);

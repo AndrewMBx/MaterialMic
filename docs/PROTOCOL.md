@@ -65,12 +65,17 @@ that make both codes match.
 | `{"t":"ping"}` / `{"t":"pong"}` | phone / PC | Every 3 s. No message for 10 s means the link is dead. |
 | `{"t":"bye"}` | either | Closing on purpose. |
 
-`state` fields: `muted` (bool), `volume` (number, 1.0 = unchanged, 0 to 2),
+`state` fields: `muted` (bool), `muted_at` (milliseconds since 1970 of the last change of the mute, on
+the phone or asked by the PC; 0 if never), `volume` (number, 1.0 = unchanged, 0 to 2),
 `echo`, `noise`, `gain` (bool, whether the effect is on), `can` (`{"echo":bool,"gain":bool,"stereo":bool}`,
 what the phone offers), `mic` (id or `null` for automatic), `mics` (`[{"id":int,"label":text}]`),
 `stereo` (bool, use both built-in microphones as left and right), `low_latency` (bool, send raw audio
 instead of Opus).
 `set` accepts `muted`, `volume`, `echo`, `noise`, `gain`, `mic`, `stereo`, `low_latency`.
+
+`A `set` that carries `muted` may also carry `at`: when the PC changed the mute while no phone was
+connected (sent right after `ready`). The phone applies it only if `at` is later than its own
+`muted_at`, so the last change wins wherever it was made. Without `at` it applies at once.
 
 `noise` is noise suppression done **by the PC** (RNNoise), not by the phone: the phone only keeps
 the setting and the PC cleans the audio when it is on. `echo` and `gain` use the phone's own
