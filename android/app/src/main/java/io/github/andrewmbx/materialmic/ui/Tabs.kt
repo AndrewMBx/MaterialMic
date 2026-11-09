@@ -73,7 +73,7 @@ import io.github.andrewmbx.materialmic.net.PairedPc
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** Microphone: which one, stereo, effects, and (folded away) the advanced options. */
+/** Microphone: which one, stereo, effects; the advanced options are a page of their own. */
 @Composable
 internal fun MicrophoneTab(
     settings: MicSettings,
@@ -83,6 +83,62 @@ internal fun MicrophoneTab(
     capture: CaptureState,
     effects: EffectsAvailability,
     micDetails: List<String>,
+    onChange: ((MicSettings) -> MicSettings) -> Unit,
+) {
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = advanced) { advanced = false }
+    // The same page change as in Settings: deeper comes from the right, back from the left.
+    AnimatedContent(
+        targetState = advanced,
+        transitionSpec = {
+            val deeper = targetState
+            val slide = spring<IntOffset>(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+            (
+                fadeIn(tween(180, delayMillis = 70)) +
+                    slideInHorizontally(slide) { if (deeper) it / 6 else -it / 6 }
+                ).togetherWith(
+                fadeOut(tween(70)) + slideOutHorizontally(slide) { if (deeper) -it / 10 else it / 10 },
+            )
+        },
+        label = "microphonePage",
+    ) { page ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (page) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { advanced = false }) {
+                        Icon(painterResource(R.drawable.ic_back), stringResource(R.string.action_back))
+                    }
+                    PageTitle(stringResource(R.string.section_advanced))
+                }
+                MicrophoneAdvanced(settings, micDetails, onChange)
+            } else {
+                MicrophoneMain(
+                    settings = settings,
+                    devices = devices,
+                    selectedDeviceId = selectedDeviceId,
+                    autoDeviceLabel = autoDeviceLabel,
+                    capture = capture,
+                    effects = effects,
+                    onOpenAdvanced = { advanced = true },
+                    onChange = onChange,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MicrophoneMain(
+    settings: MicSettings,
+    devices: List<InputDevice>,
+    selectedDeviceId: Int?,
+    autoDeviceLabel: String?,
+    capture: CaptureState,
+    effects: EffectsAvailability,
+    onOpenAdvanced: () -> Unit,
     onChange: ((MicSettings) -> MicSettings) -> Unit,
 ) {
     PageTitle(stringResource(R.string.tab_microphone))
@@ -198,85 +254,81 @@ internal fun MicrophoneTab(
         }
     }
 
-    var advanced by rememberSaveable { mutableStateOf(false) }
     OptionGroup {
         item { shape ->
             ActionOption(
                 shape = shape,
                 icon = R.drawable.ic_tune,
                 title = stringResource(R.string.section_advanced),
-                highlight = advanced,
-                onClick = { advanced = !advanced },
+                onClick = onOpenAdvanced,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_expand),
                     contentDescription = null,
-                    modifier = Modifier.rotate(if (advanced) 180f else 0f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.rotate(-90f),
                 )
             }
         }
     }
-    AnimatedVisibility(
-        visible = advanced,
-        // Opens like a drawer with a little give, closes quicker and without bounce.
-        enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), expandFrom = Alignment.Top) +
-            fadeIn(tween(220, delayMillis = 60)),
-        exit = shrinkVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium), shrinkTowards = Alignment.Top) +
-            fadeOut(tween(110)),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            OptionGroup(title = stringResource(R.string.section_capture_mode)) {
-                SourceOption.entries.forEach { option ->
-                    item { shape ->
-                        ChoiceOption(
-                            shape = shape,
-                            icon = R.drawable.ic_mic,
-                            title = stringResource(sourceTitle(option)),
-                            subtitle = stringResource(sourceDescription(option)),
-                            selected = settings.source == option,
-                            onClick = { onChange { it.copy(source = option) } },
-                        )
-                    }
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.section_direction),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 12.dp),
-                )
-                val directions = DirectionOption.entries
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    directions.forEachIndexed { index, option ->
-                        SegmentedButton(
-                            selected = settings.direction == option,
-                            onClick = { onChange { it.copy(direction = option) } },
-                            shape = SegmentedButtonDefaults.itemShape(index, directions.size),
-                            label = { Text(stringResource(directionTitle(option)), maxLines = 1) },
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.direction_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp),
+}
+
+@Composable
+private fun MicrophoneAdvanced(
+    settings: MicSettings,
+    micDetails: List<String>,
+    onChange: ((MicSettings) -> MicSettings) -> Unit,
+) {
+    OptionGroup(title = stringResource(R.string.section_capture_mode)) {
+        SourceOption.entries.forEach { option ->
+            item { shape ->
+                ChoiceOption(
+                    shape = shape,
+                    icon = R.drawable.ic_mic,
+                    title = stringResource(sourceTitle(option)),
+                    subtitle = stringResource(sourceDescription(option)),
+                    selected = settings.source == option,
+                    onClick = { onChange { it.copy(source = option) } },
                 )
             }
-            if (micDetails.isNotEmpty()) {
-                OptionGroup(title = stringResource(R.string.mic_details)) {
-                    item { shape ->
-                        OptionExtra(shape) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                micDetails.forEach {
-                                    Text(
-                                        text = it,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.section_direction),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+        val directions = DirectionOption.entries
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            directions.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = settings.direction == option,
+                    onClick = { onChange { it.copy(direction = option) } },
+                    shape = SegmentedButtonDefaults.itemShape(index, directions.size),
+                    label = { Text(stringResource(directionTitle(option)), maxLines = 1) },
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.direction_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+    if (micDetails.isNotEmpty()) {
+        OptionGroup(title = stringResource(R.string.mic_details)) {
+            item { shape ->
+                OptionExtra(shape) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        micDetails.forEach {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

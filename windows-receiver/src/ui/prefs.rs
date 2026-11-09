@@ -235,29 +235,13 @@ impl Frame<'_> {
         self.cv.stroke_rrect(r, 20.0, 1.0, with_alpha(p.outline, 90));
         let sq = Rect::new(r.x + 10.0, r.y + 10.0, r.w - 20.0, 72.0);
         let strip = Rect::new(sq.x, sq.bottom() + 8.0, sq.w, 16.0);
-        // The pictures of the colors: made once (they only depend on the size).
-        let scale = self.cv.scale;
-        let px = |v: f32| (v * scale).round().max(1.0) as u32;
-        let key = (px(sq.w), px(sq.h), px(strip.w), px(strip.h));
-        if self.ui.picker_img.as_ref().map(|i| i.key) != Some(key) {
-            let square = rounded_picture(key.0, key.1, 14.0 * scale, |fx, fy| crate::gfx::hsv(fx * 360.0, 1.0 - fy, 0.9));
-            let gray = rounded_picture(key.2, key.3, key.3 as f32 / 2.0, |fx, _| {
-                let v = (fx * 255.0).round() as u8;
-                [v, v, v, 255]
-            });
-            self.ui.picker_img = square.zip(gray).map(|(square, strip)| super::PickerImg { key, square, strip });
-        }
-        if let Some(img) = self.ui.picker_img.take() {
-            self.cv.composite(&img.square, (sq.x * scale).round() as i32, (sq.y * scale).round() as i32);
-            self.cv.composite(&img.strip, (strip.x * scale).round() as i32, (strip.y * scale).round() as i32);
-            self.ui.picker_img = Some(img);
-        }
-        let (sid, gid) = (id("picker-square"), id("picker-gray"));
+        // What is shown: the color being made (or, with the Windows color, a middle one).
+        let (sid, gid) = (id("picker-square"), id("picker-hue"));
         let sq_drag = self.active_start == Some(sid) && self.input.down;
-        let gray_drag = self.active_start == Some(gid) && self.input.down;
-        self.ui.picker_drag = sq_drag || gray_drag;
+        let hue_drag = self.active_start == Some(gid) && self.input.down;
+        self.ui.picker_drag = sq_drag || hue_drag;
         let mut new_square = None;
-        let mut new_gray = None;
+        let mut new_hue = None;
         let at = |(x, y): (f32, f32), r: Rect| (((x - r.x) / r.w).clamp(0.0, 1.0), ((y - r.y) / r.h).clamp(0.0, 1.0));
         // The dot on the strip stays 8 px inside it: the mouse is measured the same way.
         let strip_at = |x: f32| ((x - strip.x - 8.0) / (strip.w - 16.0)).clamp(0.0, 1.0);
@@ -274,32 +258,57 @@ impl Frame<'_> {
             self.out.hot = gid;
             if self.input.pressed {
                 self.ui.active = Some(gid);
-                new_gray = Some(strip_at(self.input.mouse.0));
+                new_hue = Some(strip_at(self.input.mouse.0));
             }
         }
         if sq_drag {
             new_square = Some(at(self.input.mouse, sq));
         }
-        if gray_drag {
-            new_gray = Some(strip_at(self.input.mouse.0));
+        if hue_drag {
+            new_hue = Some(strip_at(self.input.mouse.0));
         }
-        let rgb = match (new_square, new_gray) {
-            (Some((fx, fy)), _) => {
-                self.ui.pick = (fx * 360.0, 1.0 - fy);
-                self.ui.pick_gray = None;
-                let c = crate::gfx::hsv(fx * 360.0, 1.0 - fy, 0.9);
-                Some([c[0], c[1], c[2]])
-            }
-            (_, Some(g)) => {
-                self.ui.pick_gray = Some(g);
-                // What is kept is the gray as it is on the light theme; the dark one turns it around.
-                let v = (g * 255.0).round() as u8;
-                let v = if p.dark { 255 - v } else { v };
-                Some([v, v, v])
-            }
-            _ => None,
+        // The three numbers are kept as they were picked (a color saved in 8 bits cannot tell the
+        // hue of a gray or a black, so reading them back would make the dots jump).
+        let (mut h, mut sat, mut val) = if chosen.is_some() || new_square.is_some() || new_hue.is_some() {
+            self.ui.pick
+        } else {
+            (270.0, 0.5, 0.8)
         };
-        if let Some(rgb) = rgb {
+        let changed = new_square.is_some() || new_hue.is_some();
+        if let Some((fx, fy)) = new_square {
+            sat = fx;
+            val = 1.0 - fy;
+        }
+        if let Some(fx) = new_hue {
+            h = fx * 360.0;
+        }
+        if changed {
+            self.ui.pick = (h, sat, val);
+        }
+        // The pictures of the colors: made again only when the size or the hue changes.
+        let scale = self.cv.scale;
+        let px = |v: f32| (v * scale).round().max(1.0) as u32;
+        let key = (px(sq.w), px(sq.h), px(strip.w), px(strip.h), h.round() as i32);
+        if self.ui.picker_img.as_ref().map(|i| i.key) != Some(key) {
+            let square = rounded_picture(key.0, key.1, 14.0 * scale, |fx, fy| crate::gfx::hsv(h, fx, 1.0 - fy));
+            let rainbow = rounded_picture(key.2, key.3, key.3 as f32 / 2.0, |fx, _| crate::gfx::hsv(fx * 360.0, 0.85, 0.95));
+            self.ui.picker_img = square.zip(rainbow).map(|(square, strip)| super::PickerImg { key, square, strip });
+        }
+        if let Some(img) = self.ui.picker_img.take() {
+            self.cv.composite(&img.square, (sq.x * scale).round() as i32, (sq.y * scale).round() as i32);
+            self.cv.composite(&img.strip, (strip.x * scale).round() as i32, (strip.y * scale).round() as i32);
+            self.ui.picker_img = Some(img);
+        }
+        if changed {
+            let c = crate::gfx::hsv(h, sat, val);
+            let rgb = if sat <= 0.004 {
+                // A gray: chosen as it looks on the light theme, turned around on the dark one.
+                let v = (val * 255.0).round() as u8;
+                let v = if p.dark { 255 - v } else { v };
+                [v, v, v]
+            } else {
+                [c[0], c[1], c[2]]
+            };
             // The window follows soon (at most 20 times a second; the dot itself always sits under the mouse); the file is written later.
             self.ui.picker_dirty = Some(rgb);
             let last = self.ui.last_send.get(&sid).copied().unwrap_or(0);
@@ -312,23 +321,14 @@ impl Frame<'_> {
                 self.out.actions.push(Action::Accent(Some(rgb)));
             }
         }
-        // Where the chosen color is: a dot in the square, or on the strip when it is a gray.
+        // Where the chosen color is: a dot in the square and one on the strip of hues.
         let press = self.anim(sid ^ 1, self.ui.picker_drag as u8 as f32);
-        let gray = self.ui.pick_gray.filter(|_| chosen.is_some() || new_gray.is_some());
-        match gray {
-            Some(g) => {
-                let v = (g * 255.0).round() as u8;
-                let (mx, my) = (strip.x + 8.0 + g * (strip.w - 16.0), strip.cy());
-                self.cv.fill_circle(mx, my, 9.0 + 2.0 * press, [255, 255, 255, 255]);
-                self.cv.fill_circle(mx, my, 6.0 + 2.0 * press, [v, v, v, 255]);
-            }
-            None => {
-                let (h, s) = if chosen.is_some() || new_square.is_some() { self.ui.pick } else { (270.0, 0.5) };
-                let (mx, my) = (sq.x + h / 360.0 * sq.w, sq.y + (1.0 - s) * sq.h);
-                self.cv.fill_circle(mx, my, 10.0 + 3.0 * press, [255, 255, 255, 255]);
-                self.cv.fill_circle(mx, my, 7.0 + 3.0 * press, crate::gfx::hsv(h, s, 0.9));
-            }
-        }
+        let (mx, my) = (sq.x + sat * sq.w, sq.y + (1.0 - val) * sq.h);
+        self.cv.fill_circle(mx, my, 10.0 + 3.0 * press, [255, 255, 255, 255]);
+        self.cv.fill_circle(mx, my, 7.0 + 3.0 * press, crate::gfx::hsv(h, sat, val));
+        let (hx, hy) = (strip.x + 8.0 + h / 360.0 * (strip.w - 16.0), strip.cy());
+        self.cv.fill_circle(hx, hy, 9.0 + 2.0 * press, [255, 255, 255, 255]);
+        self.cv.fill_circle(hx, hy, 6.0 + 2.0 * press, crate::gfx::hsv(h, 0.85, 0.95));
         self.text(self.s.pick_hint, r.x + 14.0, r.bottom() - 13.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Left);
         // A click outside the picker closes it.
         let (px, py) = self.input.mouse;
@@ -409,10 +409,14 @@ impl Frame<'_> {
             if self.ui.picker_open {
                 if let Some(c) = chosen {
                     let (h, s) = crate::gfx::hue_sat([c[0], c[1], c[2], 255]);
-                    // A gray has no hue: it goes on the strip of grays.
                     let gray = c[0] == c[1] && c[1] == c[2];
-                    self.ui.pick = (h, s);
-                    self.ui.pick_gray = gray.then_some(if dark { 1.0 - c[0] as f32 / 255.0 } else { c[0] as f32 / 255.0 });
+                    if gray {
+                        // A gray has no hue (the last one stays) and was chosen as on the light theme.
+                        let v = c[0] as f32 / 255.0;
+                        self.ui.pick = (self.ui.pick.0, 0.0, if dark { 1.0 - v } else { v });
+                    } else {
+                        self.ui.pick = (h, s, c[0].max(c[1]).max(c[2]) as f32 / 255.0);
+                    }
                 }
             }
         }

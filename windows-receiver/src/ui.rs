@@ -138,7 +138,7 @@ struct Frozen {
 }
 
 struct PickerImg {
-    key: (u32, u32, u32, u32),
+    key: (u32, u32, u32, u32, i32),
     square: tiny_skia::Pixmap,
     strip: tiny_skia::Pixmap,
 }
@@ -194,9 +194,8 @@ pub struct Ui {
     /// The tray menu's list of phones is open (and where its button is).
     tray_list: bool,
     tray_side: Rect,
-    pick: (f32, f32),
+    pick: (f32, f32, f32),
     /// The gray last chosen in the picker (0 black to 1 white), when it was a gray.
-    pick_gray: Option<f32>,
     /// Being dragged in the picker now; the color to save when the drag ends.
     picker_drag: bool,
     picker_dirty: Option<[u8; 3]>,
@@ -322,8 +321,7 @@ impl Ui {
             picker_open: false,
             tray_list: false,
             tray_side: Rect::new(0.0, 0.0, 0.0, 0.0),
-            pick: (270.0, 0.5),
-            pick_gray: None,
+            pick: (270.0, 0.5, 0.8),
             picker_drag: false,
             picker_dirty: None,
             picker_img: None,

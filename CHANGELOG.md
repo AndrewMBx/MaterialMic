@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.56] - 2026-11-09
+
+### Android (0.0.35)
+- "Advanced" in the Microphone tab is a page of its own (with a back button and the same page change as in
+  Settings), instead of a section that unfolds.
+- Volume: the fill follows the finger exactly (before, a loose spring made it wobble and trail behind),
+  and only a big jump (a tap far away, or the PC changing it) makes it overshoot and settle.
+
+### Windows (0.0.44)
+- The color picker is made like the phone's: a square of saturation (across) and brightness (up) for the
+  hue chosen, and a strip of hues under it. Grays come from the left edge of the square. The brightness
+  chosen also moves the main color a little up or down.
+
 ## [0.0.55] - 2026-11-09
 
 ### Android (0.0.34)

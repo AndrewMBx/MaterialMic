@@ -57,6 +57,23 @@ impl Palette {
 /// The accent color of Material Mic when Windows gives none: the logo's purple.
 pub const DEFAULT_ACCENT: [u8; 3] = [0x67, 0x50, 0xa4];
 
+/// How light an sRGB color looks (OKLab lightness, 0 to 1).
+pub fn lightness(rgb: [u8; 3]) -> f32 {
+    let lin = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (lin(rgb[0]), lin(rgb[1]), lin(rgb[2]));
+    let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s
+}
+
 /// Hue (degrees) and chroma of an sRGB color, in the OKLCH color space.
 pub fn hue_chroma(rgb: [u8; 3]) -> (f32, f32) {
     let lin = |v: u8| {
@@ -137,9 +154,16 @@ pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette
     let n = |l: f32, chroma: f32| oklch(l, if neutral || plain { 0.0 } else { chroma }, h);
     // The soft fills behind selected and idle buttons: gray too when the surfaces are plain.
     let soft = |l: f32, k: f32| if plain { oklch(l, 0.0, h) } else { t(l, k) };
+    // The brightness chosen in the color picker moves the main color a little up or down; the
+    // logo's purple and the colors to choose from are the middle.
+    let shift = if neutral || seed == DEFAULT_ACCENT {
+        0.0
+    } else {
+        ((lightness(seed) - 0.6) * 0.5).clamp(-0.08, 0.08)
+    };
     let primary_l = match (neutral, dark) {
-        (false, true) => 0.80,
-        (false, false) => 0.50,
+        (false, true) => 0.80 + shift,
+        (false, false) => 0.50 + shift,
         (true, true) => 0.58 + 0.39 * gray,
         (true, false) => 0.18 + 0.40 * gray,
     };

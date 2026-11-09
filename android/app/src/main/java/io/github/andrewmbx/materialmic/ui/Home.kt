@@ -306,9 +306,16 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
     val scheme = MaterialTheme.colorScheme
     val target = (volume / max).coerceIn(0f, 1f)
     val fraction = remember { Animatable(target) }
+    var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(target) {
-        // Looser for a big jump, tighter for a small one, so what you do is what you feel.
-        fraction.animateTo(target, spring(dampingRatio = 0.5f, stiffness = 420f))
+        // Following a finger it must not wobble: a stiff spring that does not overshoot. A big jump
+        // (a tap far away, or the PC changing it) is looser, so it overshoots and settles.
+        val jump = abs(target - fraction.value)
+        if (dragging && jump < 0.2f) {
+            fraction.animateTo(target, spring(dampingRatio = 1f, stiffness = Spring.StiffnessHigh))
+        } else {
+            fraction.animateTo(target, spring(dampingRatio = 0.55f, stiffness = 380f))
+        }
     }
     val label = stringResource(R.string.control_volume)
     val inset = 6.dp
@@ -316,11 +323,13 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
     // while it moves fast.
     fun DrawScope.pill(): Rect {
         val gap = inset.toPx()
-        val stretch = (abs(fraction.velocity) * 3.5f).coerceAtMost(1f) * 5.dp.toPx()
+        // Slimmer only while it moves fast (a drag at a steady pace does not change it).
+        val stretch = ((abs(fraction.velocity) - 0.6f) * 1.5f).coerceIn(0f, 1f) * 5.dp.toPx()
         val h = size.height - 2f * gap - 2f * stretch
         val minW = size.height - 2f * gap
-        val w = minW + (size.width - 2f * gap - minW) * fraction.value.coerceIn(0f, 1.04f)
-        return Rect(gap, gap + stretch, gap + w.coerceAtMost(size.width - 2f * gap), gap + stretch + h)
+        // The end of the fill is where the finger is; it is round (never narrower than tall) at 0.
+        val w = (size.width * fraction.value.coerceIn(0f, 1.04f) - gap).coerceIn(minW, size.width - 2f * gap)
+        return Rect(gap, gap + stretch, gap + w, gap + stretch + h)
     }
     Box(
         modifier = Modifier
@@ -335,6 +344,7 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
             .pointerInput(max) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    dragging = true
                     var lastStep = Int.MIN_VALUE
                     var snapped = false
                     fun set(x: Float) {
@@ -360,6 +370,7 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
                         set(change.position.x)
                         change.consume()
                     }
+                    dragging = false
                     onFinished()
                 }
             }
