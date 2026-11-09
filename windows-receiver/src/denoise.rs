@@ -7,10 +7,22 @@ use std::collections::VecDeque;
 
 const BLOCK: usize = nnnoiseless::FRAME_SIZE; // 480 samples = 10 ms at 48 kHz
 
+/// RNNoise says for every 10 ms how likely it is a voice. At or above this the gate is open.
+const VOICE: f32 = 0.35;
+/// How long the gate stays open after the last voice (blocks of 10 ms), so the ends of words and
+/// quiet syllables are not cut.
+const HOLD: u32 = 14;
+/// How far the sound is brought down when there is no voice (about -20 dB): what RNNoise could not
+/// take out (keys, a fan's rumble between words) is far below the voice.
+const FLOOR: f32 = 0.1;
+
 pub struct Denoiser {
     states: [Box<DenoiseState<'static>>; 2],
     input: [Vec<f32>; 2],
     output: [VecDeque<f32>; 2],
+    /// The gate after the cleaner: its gain now, and how many blocks it stays open.
+    gate: [f32; 2],
+    hold: [u32; 2],
 }
 
 impl Default for Denoiser {
@@ -19,6 +31,8 @@ impl Default for Denoiser {
             states: [DenoiseState::new(), DenoiseState::new()],
             input: [Vec::new(), Vec::new()],
             output: [VecDeque::new(), VecDeque::new()],
+            gate: [FLOOR, FLOOR],
+            hold: [0, 0],
         }
     }
 }
@@ -36,7 +50,21 @@ impl Denoiser {
             while self.input[c].len() >= BLOCK {
                 let block: Vec<f32> = self.input[c].drain(..BLOCK).collect();
                 let mut cleaned = [0f32; BLOCK];
-                self.states[c].process_frame(&mut cleaned, &block);
+                let voice = self.states[c].process_frame(&mut cleaned, &block);
+                // After the cleaner, a gate that follows its own idea of "voice": opens at once,
+                // closes slowly, and never all the way (so nothing sounds cut off).
+                if voice >= VOICE {
+                    self.hold[c] = HOLD;
+                } else {
+                    self.hold[c] = self.hold[c].saturating_sub(1);
+                }
+                let target = if self.hold[c] > 0 { 1.0 } else { FLOOR };
+                let from = self.gate[c];
+                let to = from + (target - from) * if target > from { 0.7 } else { 0.18 };
+                for (i, sample) in cleaned.iter_mut().enumerate() {
+                    *sample *= from + (to - from) * (i as f32 + 1.0) / BLOCK as f32;
+                }
+                self.gate[c] = to;
                 self.output[c].extend(cleaned);
             }
         }

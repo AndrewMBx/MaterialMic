@@ -304,7 +304,8 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
         // (a tap far away, or the PC changing it) is looser, so it overshoots and settles.
         val jump = abs(target - fraction.value)
         if (dragging && jump < 0.2f) {
-            fraction.animateTo(target, spring(dampingRatio = 1f, stiffness = Spring.StiffnessHigh))
+            // Under the finger it is the finger: no spring, so it cannot wobble.
+            fraction.snapTo(target)
         } else {
             fraction.animateTo(target, spring(dampingRatio = 0.55f, stiffness = 380f))
         }
@@ -316,7 +317,7 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
     fun DrawScope.pill(): Rect {
         val gap = inset.toPx()
         // Slimmer only while it moves fast (a drag at a steady pace does not change it).
-        val stretch = ((abs(fraction.velocity) - 0.6f) * 1.5f).coerceIn(0f, 1f) * 5.dp.toPx()
+        val stretch = if (dragging) 0f else ((abs(fraction.velocity) - 0.6f) * 1.5f).coerceIn(0f, 1f) * 5.dp.toPx()
         val h = size.height - 2f * gap - 2f * stretch
         val minW = size.height - 2f * gap
         // The end of the fill is where the finger is; it is round (never narrower than tall) at 0.

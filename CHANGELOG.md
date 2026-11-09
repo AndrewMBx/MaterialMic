@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.58] - 2026-11-09
+
+### Android (0.0.37)
+- The volume bar no longer wobbles like jelly while dragging: under the finger it follows the finger
+  exactly (no spring, no stretch). The spring is only used when the value jumps (a tap far away, or the
+  PC changing it).
+
+### Windows receiver (0.0.46)
+- Noise suppression has a gate after the cleaner, driven by RNNoise's own "is this a voice" estimate:
+  between words and in silence the sound is brought down about 20 dB (opens at once, closes slowly, never
+  fully), so what the cleaner lets through (keys, fan rumble) no longer shows when it is "on".
+
 ## [0.0.57] - 2026-11-09
 
 ### Android (0.0.36)
