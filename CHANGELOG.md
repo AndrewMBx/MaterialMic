@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.59] - 2026-11-09
+
+### Windows receiver (0.0.47)
+- Installing VB-CABLE is now one click: the "Install" button downloads the official package from
+  vb-audio.com (nothing is bundled), unpacks it and opens VB-Audio's own installer with the Windows
+  permission prompt. You only click "Install Driver" and restart Windows. If the download fails, the
+  official page opens instead.
+
 ## [0.0.58] - 2026-11-09
 
 ### Android (0.0.37)

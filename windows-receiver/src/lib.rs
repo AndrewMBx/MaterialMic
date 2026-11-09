@@ -4,6 +4,7 @@
 pub mod accent;
 pub mod app;
 pub mod autostart;
+pub mod cable;
 pub mod chime;
 pub mod crypto;
 pub mod agc;

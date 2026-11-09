@@ -1514,7 +1514,13 @@ impl Frame<'_> {
         }
         let y = field.bottom() + 8.0;
         if !out.devices.iter().any(|d| d.to_lowercase().contains("cable")) {
-            let lines = self.cv.wrap(self.s.cable_missing, left.w - 112.0, 12.0, Weight::Regular);
+            let cable = crate::cable::state();
+            let message = match cable {
+                crate::cable::DOWNLOADING => self.s.cable_downloading,
+                crate::cable::INSTALLER_OPEN => self.s.cable_installer,
+                _ => self.s.cable_missing,
+            };
+            let lines = self.cv.wrap(message, left.w - 112.0, 12.0, Weight::Regular);
             let box_ = Rect::new(left.x, y, left.w, (lines.len() as f32 * 15.0 + 18.0).max(48.0));
             self.cv.fill_rrect(box_, 18.0, p.primary_container);
             let top = box_.cy() - (lines.len() as f32 - 1.0) * 7.5;
@@ -1522,7 +1528,7 @@ impl Frame<'_> {
                 self.text(line, box_.x + 14.0, top + k as f32 * 15.0, 12.0, Weight::Regular, p.on_primary_container, Align::Left);
             }
             let btn = Rect::new(box_.right() - 86.0, box_.cy() - 16.0, 76.0, 32.0);
-            if self.button("cable", btn, self.s.cable_download, true) {
+            if cable == crate::cable::IDLE && self.button("cable", btn, self.s.cable_download, true) {
                 self.out.actions.push(Action::GetVbCable);
             }
         } else {

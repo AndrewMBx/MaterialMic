@@ -453,7 +453,7 @@ impl App {
             Action::Pair(same) => {
                 self.ui.answer(same);
             }
-            Action::GetVbCable => crate::open_link("https://vb-audio.com/Cable/"),
+            Action::GetVbCable => crate::cable::start(),
             Action::Connect(id) => {
                 if let Some(key) = self.server.store.key_for(&id) {
                     self.wake.connect(id, key, self.server.store.pc_id());

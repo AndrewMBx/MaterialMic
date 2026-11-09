@@ -37,8 +37,9 @@ paid EV code-signing certificate. To avoid that for now, the receiver sends audi
 virtual audio device that is already signed:
 
 1. **VB-CABLE** (default). Free from [vb-audio.com](https://vb-audio.com/Cable/). This
-   project does not bundle or redistribute it; the receiver will point you to the
-   official download.
+   project does not bundle or redistribute it: the receiver has an **Install** button that
+   downloads the official package from vb-audio.com and opens VB-Audio's own installer
+   (if the download fails, it opens the download page instead).
 2. **Virtual Mic Driver** from [VirtualDrivers/Virtual-Audio-Driver](https://github.com/VirtualDrivers/Virtual-Audio-Driver)
    (experimental, may require Windows test-signing mode, and it is not yet known how
    to feed audio into it).
