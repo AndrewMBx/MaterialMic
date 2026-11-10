@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Rect
@@ -665,9 +666,13 @@ private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready:
         contentAlignment = Alignment.Center,
     ) {
         LogoBlob(morph = morph, angle = angle.value, color = androidx.compose.ui.graphics.lerp(container, scheme.errorContainer, flash.value))
+        // The picture is 92 dp; the layer is bigger, with room around it, so the phone is not cut off
+        // at the edge when it moves (the layer clips to its own bounds).
+        val room = 24.dp
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(92.dp)
+                .size(92.dp + room * 2)
                 .graphicsLayer {
                     scaleX = squeeze
                     scaleY = squeeze
@@ -685,13 +690,15 @@ private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready:
                     val from = if (q <= 1f) 0f else q - 1f
                     val to = if (q <= 1f) q else 1f
                     if (to - from > 0.01f) {
-                        val k = size.width / 512f
+                        val k = 92.dp.toPx() / 512f
                         fun at(t: Float) = Offset(
                             (93.93f + (423.93f - 93.93f) * t - 2.9f) * k,
                             (455.47f + (125.47f - 455.47f) * t - 34.5f) * k,
                         )
-                        drawLine(Color.Black, at(from), at(to), strokeWidth = 48.64f * k, cap = StrokeCap.Round, blendMode = BlendMode.Clear)
-                        drawLine(iconColor, at(from), at(to), strokeWidth = 25.6f * k, cap = StrokeCap.Round)
+                        translate(room.toPx(), room.toPx()) {
+                            drawLine(Color.Black, at(from), at(to), strokeWidth = 48.64f * k, cap = StrokeCap.Round, blendMode = BlendMode.Clear)
+                            drawLine(iconColor, at(from), at(to), strokeWidth = 25.6f * k, cap = StrokeCap.Round)
+                        }
                     }
                 },
         ) {
@@ -699,14 +706,14 @@ private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready:
                 painter = painterResource(R.drawable.ic_mic_stand_large),
                 contentDescription = null,
                 tint = iconColor,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.size(92.dp),
             )
             Icon(
                 painter = painterResource(R.drawable.ic_mic_phone_large),
                 contentDescription = null,
                 tint = iconColor,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .size(92.dp)
                     .graphicsLayer {
                         // The lift never goes past its usual height (the picture is cut off at its edge);
                         // winding up (seated below 0) leans it back further and makes it a little smaller,

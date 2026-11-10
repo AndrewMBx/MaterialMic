@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.65] - 2026-11-10
+
+### Android (0.0.43)
+- The phone in the orb is no longer cut off at the top while it winds up while connecting: the picture
+  was drawn in a layer exactly its size, which clips whatever moves outside. The layer now has room around it.
+
 ## [0.0.64] - 2026-11-10
 
 ### Android (0.0.42)
