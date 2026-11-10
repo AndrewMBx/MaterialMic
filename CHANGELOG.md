@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.63] - 2026-11-10
+
+### Android (0.0.41)
+- "Connecting" no longer lasts forever: after 20 seconds without finding the PC the capture stops, the card
+  says so, and the orb flashes red while its icon shakes sideways and settles. The same happens on any
+  other problem.
+- The wind-up while connecting no longer gets the phone cut off at the top: it leans back and gets a little
+  smaller instead of going higher.
+- Volume bar lag: the notification was being posted again for every volume step (it only shows mute), and
+  the whole screen redrew for every step. Now only the tile redraws, and the fill follows the finger from
+  the touch itself, without waiting for the value to go round.
+- Messages are neutral ("PC not found", "Pairing failed") instead of speaking in the first person.
+
+### Windows receiver (0.0.50)
+- "Did not answer" is now "No answer" (Portuguese: "Sem resposta").
+
 ## [0.0.62] - 2026-11-10
 
 ### Android (0.0.40)

@@ -74,7 +74,7 @@
     <string name="pair_compare">Is this the same code as on the PC?</string>
     <string name="pair_match">Same</string>
     <string name="pair_no_match">Different</string>
-    <string name="pair_failed">Pairing did not work. Try again.</string>
+    <string name="pair_failed">Pairing failed. Try again.</string>
     <string name="pair_ok">OK</string>
     <string name="tab_settings">Settings</string>
     <string name="action_back">Back</string>
@@ -166,7 +166,7 @@
     <string name="plain_desc">Only buttons and marks have the color; the rest is gray.</string>
     <string name="notification_waiting_pc">Waiting for the PC</string>
     <string name="status_connecting">Connecting…</string>
-    <string name="link_not_found">Could not find the PC. Check that Material Mic is open on it and that both are on the same Wi-Fi.</string>
+    <string name="link_not_found">PC not found. Check that Material Mic is open on it and that both are on the same Wi-Fi.</string>
     <string name="hero_ready">Ready for the PC</string>
     <string name="hero_ready_hint">The PC can connect on its own</string>
 </resources>

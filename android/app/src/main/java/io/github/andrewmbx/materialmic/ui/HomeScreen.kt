@@ -61,9 +61,7 @@ import io.github.andrewmbx.materialmic.audio.LiveControls
 import io.github.andrewmbx.materialmic.audio.MicCaptureService
 import io.github.andrewmbx.materialmic.net.AppWake
 import io.github.andrewmbx.materialmic.audio.MicSettings
-import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkStatus
-import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.settings.SettingsHub
 
 @Composable
@@ -74,18 +72,13 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val link by LinkStatus.state.collectAsStateWithLifecycle()
     val level by animateFloatAsState(targetValue = max(capture.levelL, capture.levelR), label = "level")
     val live by LiveControls.state.collectAsStateWithLifecycle()
+    // Only what changes the screen: the volume moves very often while dragging.
+    val muted by remember { androidx.compose.runtime.derivedStateOf { live.muted } }
 
     // Problems come as a notice that floats over the screen (nothing under it moves): the capture
-    // failing, and the PC not being found after a while of looking.
+    // failing, and the PC not being found (the service gives up after a while).
     androidx.compose.runtime.LaunchedEffect(capture.errorRes) {
         capture.errorRes?.let { Notices.show(it) }
-    }
-    val searching = capture.running && link.phase != LinkPhase.CONNECTED
-    androidx.compose.runtime.LaunchedEffect(searching) {
-        if (searching) {
-            kotlinx.coroutines.delay(10_000)
-            Notices.show(R.string.link_not_found)
-        }
     }
 
     var tabIndex by rememberSaveable { mutableStateOf(0) }
@@ -211,8 +204,8 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             link = link,
                             pcs = viewModel.pcs,
                             selectedPcId = viewModel.selectedPcId,
-                            muted = live.muted,
-                            volume = live.volume,
+                            muted = muted,
+                            volume = { live.volume },
                             onMutedChange = { LiveControls.setMuted(it) },
                             onVolumeChange = { LiveControls.setVolume(it) },
                             onVolumeChangeFinished = { SettingsHub.saveVolume(live.volume) },

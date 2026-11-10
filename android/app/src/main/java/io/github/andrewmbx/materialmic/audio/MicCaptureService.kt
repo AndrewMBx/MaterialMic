@@ -36,6 +36,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -78,6 +79,7 @@ class MicCaptureService : Service() {
 
     /** Keeps the notification in line with the capture (mute, noise, the PC) while it runs. */
     private var notifyJob: Job? = null
+    private var giveUpJob: Job? = null
 
     /** True while the notification is the one of a running capture (not the quiet waiting one). */
     @Volatile
@@ -168,6 +170,7 @@ class MicCaptureService : Service() {
     /** Starts (or restarts) the capture and the link to the selected PC. */
     private fun beginCapture(hint: InetSocketAddress? = null): Int {
         standby = false
+        CaptureStatus.update { it.copy(errorRes = null) }
         try {
             startInForeground(capturing = true)
         } catch (e: Exception) {
@@ -211,6 +214,8 @@ class MicCaptureService : Service() {
         showingCapture = false
         notifyJob?.cancel()
         notifyJob = null
+        giveUpJob?.cancel()
+        giveUpJob = null
         endNow()
         wakeListener?.stop()
         wakeListener = null
@@ -295,9 +300,12 @@ class MicCaptureService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification(capturing), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         if (capturing) {
             watchNotification()
+            watchGiveUp()
         } else {
             notifyJob?.cancel()
             notifyJob = null
+            giveUpJob?.cancel()
+            giveUpJob = null
         }
     }
 
@@ -372,12 +380,41 @@ class MicCaptureService : Service() {
         return builder.build()
     }
 
+    /**
+     * Looking for the PC does not go on forever: after a while without finding it, the capture stops
+     * and the screen is told why (it shows the problem and the orb shakes).
+     */
+    private fun watchGiveUp() {
+        if (giveUpJob != null) return
+        giveUpJob = scope.launch {
+            combine(
+                LinkStatus.state.map { it.phase == LinkPhase.CONNECTED }.distinctUntilChanged(),
+                CaptureStatus.state.map { it.running }.distinctUntilChanged(),
+            ) { connected, running -> running && !connected }
+                .distinctUntilChanged()
+                .collectLatest { waiting ->
+                    if (waiting) {
+                        delay(GIVE_UP_MS)
+                        mainHandler.post { giveUp() }
+                    }
+                }
+        }
+    }
+
+    private fun giveUp() {
+        if (!CaptureStatus.state.value.running || LinkStatus.state.value.phase == LinkPhase.CONNECTED) return
+        CaptureStatus.update { it.copy(errorRes = R.string.link_not_found) }
+        endNow()
+        if (SettingsHub.settings.value.ready) goStandby() else shutDown()
+    }
+
     /** Posts the notice again whenever mute, noise suppression or the connection changes. */
     private fun watchNotification() {
         if (notifyJob != null) return
         notifyJob = scope.launch {
             combine(
-                LiveControls.state,
+                // Only mute shows in the notice; the volume moves many times a second while dragging.
+                LiveControls.state.map { it.muted }.distinctUntilChanged(),
                 SettingsHub.settings,
                 LinkStatus.state,
                 CaptureStatus.state.map { it.running }.distinctUntilChanged(),
@@ -801,6 +838,8 @@ class MicCaptureService : Service() {
     companion object {
         /** How long a quick restart of the link may take before the screens show it as lost. */
         private const val RESTART_HOLD_MS = 6_000L
+        /** How long it looks for the PC before it gives up. */
+        private const val GIVE_UP_MS = 20_000L
         private const val ACTION_START = "io.github.andrewmbx.materialmic.action.START"
         private const val ACTION_STANDBY = "io.github.andrewmbx.materialmic.action.STANDBY"
         private const val ACTION_WAKE = "io.github.andrewmbx.materialmic.action.WAKE"

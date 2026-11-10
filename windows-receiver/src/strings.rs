@@ -245,7 +245,7 @@ pub static PT: Strings = Strings {
     connect_button: "Conectar",
     ready: "Pronto para conectar",
     calling: "Chamando…",
-    no_answer: "Não respondeu",
+    no_answer: "Sem resposta",
     all_phones: "Todos os celulares",
     failed_hint: "Abra o Material Mic no celular e ative \"Pronto para o PC\", ou toque em Iniciar.",
 };

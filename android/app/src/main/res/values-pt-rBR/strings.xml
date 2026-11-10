@@ -74,7 +74,7 @@
     <string name="pair_compare">O código é o mesmo do PC?</string>
     <string name="pair_match">Igual</string>
     <string name="pair_no_match">Diferente</string>
-    <string name="pair_failed">Não deu certo. Tente de novo.</string>
+    <string name="pair_failed">Falha ao parear. Tente de novo.</string>
     <string name="pair_ok">OK</string>
     <string name="tab_settings">Configurações</string>
     <string name="action_back">Voltar</string>
@@ -166,7 +166,7 @@
     <string name="plain_desc">Só os botões e marcas têm a cor; o resto fica cinza.</string>
     <string name="notification_waiting_pc">Aguardando o PC</string>
     <string name="status_connecting">Conectando…</string>
-    <string name="link_not_found">Não achei o PC. Confira se o Material Mic está aberto nele e se os dois estão no mesmo Wi-Fi.</string>
+    <string name="link_not_found">PC não encontrado. Confira se o Material Mic está aberto nele e se os dois estão no mesmo Wi-Fi.</string>
     <string name="hero_ready">Pronto para o PC</string>
     <string name="hero_ready_hint">O PC pode conectar sozinho</string>
 </resources>

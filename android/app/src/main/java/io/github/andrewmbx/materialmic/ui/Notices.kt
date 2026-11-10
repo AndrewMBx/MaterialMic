@@ -60,9 +60,14 @@ internal object Notices {
     val state: StateFlow<Notice?> = current.asStateFlow()
     private var counter = 0L
 
+    /** How many notices there have been: the orb shakes whenever this goes up. */
+    private val total = MutableStateFlow(0L)
+    val count: StateFlow<Long> = total.asStateFlow()
+
     fun show(@StringRes text: Int) {
         counter += 1
         current.value = Notice(counter, text)
+        total.value = counter
     }
 
     fun dismiss(id: Long) {

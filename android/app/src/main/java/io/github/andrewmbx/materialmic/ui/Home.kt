@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -105,7 +107,7 @@ internal fun HomeTab(
     pcs: List<PairedPc>,
     selectedPcId: String?,
     muted: Boolean,
-    volume: Float,
+    volume: () -> Float,
     onMutedChange: (Boolean) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onVolumeChangeFinished: () -> Unit,
@@ -161,7 +163,9 @@ internal fun HomeTab(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val errors by Notices.count.collectAsStateWithLifecycle()
             LiveOrb(
+                errorKey = errors,
                 running = running,
                 connected = connected,
                 ready = ready,
@@ -275,10 +279,14 @@ internal fun HomeTab(
  * follows it exactly, so it never wobbles. The height of the fill never changes.
  */
 @Composable
-private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onFinished: () -> Unit) {
+private fun VolumeTile(volume: () -> Float, max: Float, onChange: (Float) -> Unit, onFinished: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val target = (volume / max).coerceIn(0f, 1f)
+    // Read here, so that only this tile redraws as the volume changes, not the whole screen.
+    val shownVolume = volume()
+    val target = (shownVolume / max).coerceIn(0f, 1f)
     val targetNow by rememberUpdatedState(target)
+    // Where the finger is, set at once by the touch (it does not wait for the volume to go round).
+    var finger by remember { mutableFloatStateOf(target) }
     val fraction = remember { Animatable(target) }
     // True once the finger has actually moved (a drag, not a tap).
     var moved by remember { mutableStateOf(false) }
@@ -297,7 +305,7 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
                     if (start < 0) start = now
                     val p = ((now - start) / 140_000_000f).coerceIn(0f, 1f)
                     val eased = 1f - (1f - p) * (1f - p) * (1f - p)
-                    from + (targetNow - from) * eased
+                    from + (finger - from) * eased
                 }
                 fraction.snapTo(shown)
             }
@@ -338,6 +346,7 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
                         val atSnap = abs(v - 1f) < 0.05f
                         if (atSnap) v = 1f
                         val value = (v * 100f).roundToInt() / 100f
+                        finger = (value / max).coerceIn(0f, 1f)
                         // A mark at every 5%, a firmer one at every 25%, a thud at 100% and at the ends.
                         val step = (value * 20f).roundToInt()
                         if (atSnap && !snapped) {
@@ -384,7 +393,7 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${(volume * 100).roundToInt()}%",
+                    text = "${(shownVolume * 100).roundToInt()}%",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = tint,
@@ -539,10 +548,23 @@ internal fun pressScale(source: InteractionSource, pressedScale: Float = 0.94f):
  * takes it from one shape to the other and settles the turn on the next eighth of a turn.)
  */
 @Composable
-private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted: Boolean, level: Float, onClick: () -> Unit) {
+private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready: Boolean, muted: Boolean, level: Float, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val live = connected && !muted
     val searching = running && !connected
+    // A problem makes the orb flash red and the icon shake sideways (and settle).
+    val shake = remember { Animatable(0f) }
+    val flash = remember { Animatable(0f) }
+    val firstKey = remember { errorKey }
+    LaunchedEffect(errorKey) {
+        if (errorKey == firstKey) return@LaunchedEffect
+        launch {
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(1300))
+        }
+        shake.snapTo(1f)
+        shake.animateTo(0f, spring(dampingRatio = 0.2f, stiffness = 420f))
+    }
     val container by animateColorAsState(
         targetValue = when {
             live -> scheme.primary
@@ -561,6 +583,7 @@ private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted:
         },
         label = "orbIcon",
     )
+    val iconColor = androidx.compose.ui.graphics.lerp(content, scheme.onErrorContainer, flash.value)
     val morph by animateFloatAsState(
         targetValue = if (running) 0f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
@@ -641,13 +664,14 @@ private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted:
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        LogoBlob(morph = morph, angle = angle.value, color = container)
+        LogoBlob(morph = morph, angle = angle.value, color = androidx.compose.ui.graphics.lerp(container, scheme.errorContainer, flash.value))
         Box(
             modifier = Modifier
                 .size(92.dp)
                 .graphicsLayer {
                     scaleX = squeeze
                     scaleY = squeeze
+                    translationX = shake.value * 0.1f * size.width
                     // Every change shakes the icon, leaning to the side the bar is going.
                     rotationZ = tilt.value * (180f / Math.PI.toFloat())
                     compositingStrategy = CompositingStrategy.Offscreen
@@ -667,26 +691,32 @@ private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted:
                             (455.47f + (125.47f - 455.47f) * t - 34.5f) * k,
                         )
                         drawLine(Color.Black, at(from), at(to), strokeWidth = 48.64f * k, cap = StrokeCap.Round, blendMode = BlendMode.Clear)
-                        drawLine(content, at(from), at(to), strokeWidth = 25.6f * k, cap = StrokeCap.Round)
+                        drawLine(iconColor, at(from), at(to), strokeWidth = 25.6f * k, cap = StrokeCap.Round)
                     }
                 },
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_mic_stand_large),
                 contentDescription = null,
-                tint = content,
+                tint = iconColor,
                 modifier = Modifier.fillMaxSize(),
             )
             Icon(
                 painter = painterResource(R.drawable.ic_mic_phone_large),
                 contentDescription = null,
-                tint = content,
+                tint = iconColor,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val away = 1f - seated
-                        translationY = -34f / 512f * size.height * away
-                        rotationZ = 7f * away
+                        // The lift never goes past its usual height (the picture is cut off at its edge);
+                        // winding up (seated below 0) leans it back further and makes it a little smaller,
+                        // as if it moved away.
+                        val lift = (1f - seated).coerceIn(-0.3f, 1f)
+                        val wind = (-seated).coerceAtLeast(0f)
+                        translationY = -34f / 512f * size.height * lift
+                        rotationZ = 7f * lift + 26f * wind
+                        scaleX = 1f - 0.4f * wind
+                        scaleY = 1f - 0.4f * wind
                         transformOrigin = TransformOrigin(0.5f, 0.704f)
                     },
             )
