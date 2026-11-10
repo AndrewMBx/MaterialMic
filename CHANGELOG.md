@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.61] - 2026-11-10
+
+### Android (0.0.39)
+- Volume bar: the fill keeps the same height now (it used to get thinner when it moved fast, which made
+  it look odd). A tap far away still springs there; a drag that starts far away slides to the finger in
+  a moment and then follows it exactly, with nothing chasing it.
+- While it looks for the PC, the phone in the orb pulls back like a spring being wound up, and when the PC
+  answers it is let go and snaps into the stand.
+
+### Windows receiver (0.0.48)
+- The Install button for VB-CABLE now shows when only "VB-Audio Cable A/B" are installed (those are other
+  products); before, any device with "cable" in the name hid it.
+- Gentler noise gate (about -10 dB instead of -20 dB, opens at a lower voice estimate and stays open
+  longer), because the first one could cut the voice.
+- The notice that the window went to the tray is gone.
+
 ## [0.0.60] - 2026-11-09
 
 ### Android (0.0.38)

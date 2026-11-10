@@ -123,8 +123,6 @@ const SM_CXSMICON: i32 = 49;
 const NIF_MESSAGE: u32 = 1;
 const NIF_ICON: u32 = 2;
 const NIF_TIP: u32 = 4;
-const NIF_INFO: u32 = 0x10;
-const NIIF_INFO: u32 = 1;
 const HWND_MESSAGE: isize = -3;
 const TIMER_POLL: usize = 1;
 const TIMER_ANIM: usize = 2;
@@ -654,20 +652,6 @@ fn tray_data(hwnd: HWND, icon: *mut core::ffi::c_void) -> NOTIFYICONDATAW {
 unsafe fn add_tray_icon(hwnd: HWND, icon: *mut core::ffi::c_void) {
     let nid = tray_data(hwnd, icon);
     Shell_NotifyIconW(NIM_ADD, &nid);
-}
-
-/// A balloon from the tray icon (it is told the icon went to the tray, once).
-unsafe fn tray_balloon(hwnd: HWND, text: &str) {
-    let mut nid = tray_data(hwnd, null_mut());
-    nid.uFlags = NIF_INFO;
-    nid.dwInfoFlags = NIIF_INFO;
-    for (i, c) in "Material Mic".encode_utf16().take(63).enumerate() {
-        nid.szInfoTitle[i] = c;
-    }
-    for (i, c) in text.encode_utf16().take(255).enumerate() {
-        nid.szInfo[i] = c;
-    }
-    Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 
 unsafe fn remove_tray_icon(hwnd: HWND) {
@@ -2296,14 +2280,6 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 PostQuitMessage(0);
                 return 0;
             }
-            // The first time, say where it went: Windows often puts a new icon under "^".
-            with_shell(|sh| {
-                if !sh.snap.prefs.close_to_tray || sh.app.server.store.settings().tray_hint {
-                    return;
-                }
-                let _ = sh.app.server.store.update_settings(|s| s.tray_hint = true);
-                unsafe { tray_balloon(sh.tray, sh.strings.tray_balloon) };
-            });
             // The rounded window fades out first; the classic one just goes.
             let fading = with_shell(|sh| {
                 let Some(win) = sh.win.as_mut() else { return false };

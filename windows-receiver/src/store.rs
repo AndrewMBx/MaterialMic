@@ -97,9 +97,6 @@ pub struct Settings {
     /// The close button (X) hides the window and the receiver goes on in the tray; off, it quits.
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
-    /// The balloon that says the receiver went to the tray has been shown once.
-    #[serde(default)]
-    pub tray_hint: bool,
     /// The name phones see for this computer; empty means the computer's own name.
     #[serde(default)]
     pub pc_name: String,
@@ -172,7 +169,6 @@ impl Default for Settings {
             shortcuts: Vec::new(),
             shortcuts_ready: false,
             close_to_tray: true,
-            tray_hint: false,
             pc_name: String::new(),
             theme: 0,
             animations: true,

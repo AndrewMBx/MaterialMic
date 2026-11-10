@@ -52,6 +52,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -289,40 +290,53 @@ internal fun HomeTab(
 
 /**
  * Volume as one wide tile: a pill of color fills it from the left as far as the volume goes (the
- * volume can go above 100%). Drag anywhere on it; near 100% it sticks. The fill is a spring: a tap
- * far away makes it overshoot and settle, and while it moves fast it gets slimmer, like something
- * elastic being stretched.
+ * volume can go above 100%). Drag anywhere on it; near 100% it sticks. A tap far away makes the fill
+ * spring there and settle. A drag that starts far away first slides to the finger in a moment and then
+ * follows it exactly, so it never wobbles. The height of the fill never changes.
  */
 @Composable
 private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onFinished: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val target = (volume / max).coerceIn(0f, 1f)
+    val targetNow by rememberUpdatedState(target)
     val fraction = remember { Animatable(target) }
-    var dragging by remember { mutableStateOf(false) }
+    // True once the finger has actually moved (a drag, not a tap).
+    var moved by remember { mutableStateOf(false) }
+    // Changes that do not come from a drag (a tap, or the PC changing it) spring into place.
     LaunchedEffect(target) {
-        // Following a finger it must not wobble: a stiff spring that does not overshoot. A big jump
-        // (a tap far away, or the PC changing it) is looser, so it overshoots and settles.
-        val jump = abs(target - fraction.value)
-        if (dragging && jump < 0.2f) {
-            // Under the finger it is the finger: no spring, so it cannot wobble.
-            fraction.snapTo(target)
+        if (!moved) fraction.animateTo(target, spring(dampingRatio = 0.55f, stiffness = 380f))
+    }
+    LaunchedEffect(moved) {
+        if (moved) {
+            // From where the fill is now to the finger in about 140 ms, then exactly the finger: there is
+            // nothing left chasing it, so nothing to wobble.
+            val from = fraction.value
+            var start = -1L
+            while (true) {
+                val shown = withFrameNanos { now ->
+                    if (start < 0) start = now
+                    val p = ((now - start) / 140_000_000f).coerceIn(0f, 1f)
+                    val eased = 1f - (1f - p) * (1f - p) * (1f - p)
+                    from + (targetNow - from) * eased
+                }
+                fraction.snapTo(shown)
+            }
         } else {
-            fraction.animateTo(target, spring(dampingRatio = 0.55f, stiffness = 380f))
+            // The finger lifted: settle on the value without bouncing.
+            fraction.animateTo(targetNow, spring(dampingRatio = 1f, stiffness = 700f))
         }
     }
     val label = stringResource(R.string.control_volume)
     val inset = 6.dp
-    // The pill: it never gets narrower than it is tall (so it is round at 0), and it is slimmer
-    // while it moves fast.
+    // The pill: it never gets narrower than it is tall (so it is round at 0), and it always has the
+    // same height.
     fun DrawScope.pill(): Rect {
         val gap = inset.toPx()
-        // Slimmer only while it moves fast (a drag at a steady pace does not change it).
-        val stretch = if (dragging) 0f else ((abs(fraction.velocity) - 0.6f) * 1.5f).coerceIn(0f, 1f) * 5.dp.toPx()
-        val h = size.height - 2f * gap - 2f * stretch
+        val h = size.height - 2f * gap
         val minW = size.height - 2f * gap
         // The end of the fill is where the finger is; it is round (never narrower than tall) at 0.
         val w = (size.width * fraction.value.coerceIn(0f, 1.04f) - gap).coerceIn(minW, size.width - 2f * gap)
-        return Rect(gap, gap + stretch, gap + w, gap + stretch + h)
+        return Rect(gap, gap, gap + w, gap + h)
     }
     Box(
         modifier = Modifier
@@ -337,7 +351,6 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
             .pointerInput(max) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    dragging = true
                     var lastStep = Int.MIN_VALUE
                     var snapped = false
                     fun set(x: Float) {
@@ -360,10 +373,11 @@ private fun VolumeTile(volume: Float, max: Float, onChange: (Float) -> Unit, onF
                     }
                     set(down.position.x)
                     drag(down.id) { change ->
+                        moved = true
                         set(change.position.x)
                         change.consume()
                     }
-                    dragging = false
+                    moved = false
                     onFinished()
                 }
             }
@@ -600,9 +614,19 @@ private fun LiveOrb(running: Boolean, connected: Boolean, ready: Boolean, muted:
     val scale = pressScale(source, 0.95f)
     // Like the receiver: the phone sits in its stand while connected; when it is not, it is lifted
     // out and leans. Connecting drops it in with a little bounce (and the shape swells with it).
+    // While it looks for the PC it pulls back, further than the resting lean, like a spring being
+    // wound up; when the PC answers it is let go and snaps into the stand.
     val seated by animateFloatAsState(
-        targetValue = if (connected) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = when {
+            connected -> 1f
+            searching -> -0.45f
+            else -> 0f
+        },
+        animationSpec = if (connected) {
+            spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow)
+        } else {
+            spring(dampingRatio = 0.85f, stiffness = 90f)
+        },
         label = "orbSeat",
     )
     val squeeze = pressScale(source, 0.84f)

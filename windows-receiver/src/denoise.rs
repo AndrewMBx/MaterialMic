@@ -8,13 +8,13 @@ use std::collections::VecDeque;
 const BLOCK: usize = nnnoiseless::FRAME_SIZE; // 480 samples = 10 ms at 48 kHz
 
 /// RNNoise says for every 10 ms how likely it is a voice. At or above this the gate is open.
-const VOICE: f32 = 0.35;
+const VOICE: f32 = 0.2;
 /// How long the gate stays open after the last voice (blocks of 10 ms), so the ends of words and
 /// quiet syllables are not cut.
-const HOLD: u32 = 14;
-/// How far the sound is brought down when there is no voice (about -20 dB): what RNNoise could not
+const HOLD: u32 = 30;
+/// How far the sound is brought down when there is no voice (about -10 dB): what RNNoise could not
 /// take out (keys, a fan's rumble between words) is far below the voice.
-const FLOOR: f32 = 0.1;
+const FLOOR: f32 = 0.3;
 
 pub struct Denoiser {
     states: [Box<DenoiseState<'static>>; 2],

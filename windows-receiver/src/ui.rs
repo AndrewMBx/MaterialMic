@@ -1513,7 +1513,8 @@ impl Frame<'_> {
             self.open_popup(PopKind::Output, field, items, selected);
         }
         let y = field.bottom() + 8.0;
-        if !out.devices.iter().any(|d| d.to_lowercase().contains("cable")) {
+        // "CABLE-A Input" and "CABLE-B Input" are other products of VB-Audio; only this one is the cable.
+        if !out.devices.iter().any(|d| d.to_lowercase().contains("cable input")) {
             let cable = crate::cable::state();
             let message = match cable {
                 crate::cable::DOWNLOADING => self.s.cable_downloading,
