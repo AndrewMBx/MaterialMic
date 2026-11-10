@@ -212,6 +212,52 @@ fn blob(morph: f32, angle: f32) -> Option<Path> {
     pb.finish()
 }
 
+/// The cookie/sun outline at (cx, cy) reaching about `half` from the center, turned by `angle`. With
+/// `blend = (half_w, half_h, radius, t)` it is drawn between a rounded rectangle (t = 0) and the
+/// cookie (t = 1), so a button can turn into the cookie.
+pub fn shape_path(cx: f32, cy: f32, half: f32, morph: f32, angle: f32, blend: Option<(f32, f32, f32, f32)>) -> Option<Path> {
+    let p = profiles();
+    let reach = p.cookie.iter().chain(p.sun.iter()).cloned().fold(1.0f32, f32::max);
+    let scale = half / reach * 1.04;
+    let n = 180;
+    let mut pb = PathBuilder::new();
+    for k in 0..n {
+        let a = k as f32 / n as f32 * std::f32::consts::TAU;
+        let mut r = (at(&p.cookie, a - angle) * (1.0 - morph) + at(&p.sun, a - angle) * morph) * scale;
+        if let Some((hw, hh, rc, t)) = blend {
+            r = rounded_reach(hw, hh, rc, a) * (1.0 - t) + r * t;
+        }
+        let (x, y) = (cx + r * a.cos(), cy + r * a.sin());
+        if k == 0 {
+            pb.move_to(x, y);
+        } else {
+            pb.line_to(x, y);
+        }
+    }
+    pb.close();
+    pb.finish()
+}
+
+/// How far a ray from the center of a rounded rectangle goes before it leaves it.
+fn rounded_reach(hw: f32, hh: f32, rc: f32, angle: f32) -> f32 {
+    let rc = rc.min(hw).min(hh);
+    let (dx, dy) = (angle.cos(), angle.sin());
+    let inside = |t: f32| {
+        let (qx, qy) = ((t * dx).abs() - (hw - rc), (t * dy).abs() - (hh - rc));
+        (qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - rc) <= 0.0
+    };
+    let (mut lo, mut hi) = (0.0f32, hw.hypot(hh) + 1.0);
+    for _ in 0..18 {
+        let mid = (lo + hi) / 2.0;
+        if inside(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
 // ----- the phone and microphone ----------------------------------------------------------------
 
 fn rrect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {

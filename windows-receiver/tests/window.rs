@@ -503,6 +503,17 @@ fn the_connected_window_shows_how_the_sound_is_sent() {
     if let Ok(dir) = std::env::var("MM_PREVIEW") {
         screen.cv.pixmap().save_png(format!("{dir}/info.png")).unwrap();
     }
+    // Muted, and listening on the PC: the other look of the same window.
+    let mut snap = demo_snapshot();
+    snap.phone.as_mut().unwrap().muted = true;
+    snap.monitor.enabled = true;
+    let mut other = Screen::new(snap);
+    for _ in 0..12 {
+        other.frame(Input::default());
+    }
+    if let Ok(dir) = std::env::var("MM_PREVIEW") {
+        other.cv.pixmap().save_png(format!("{dir}/muted.png")).unwrap();
+    }
     // The four tiles exist where the layout puts them: something other than the card color is drawn.
     let w = screen.cv.width() as usize;
     let data = screen.cv.pixmap().data();

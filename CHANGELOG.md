@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.67] - 2026-11-10
+
+### Windows (0.0.53)
+- The sound tiles use the same pictures as the phone (noise bars, echo, volume, stereo). They pop when
+  switched on (outline turns filled), grow under the mouse and shrink when pressed.
+- The bottom card is redesigned: each device field has a cookie with a picture that turns under the mouse and
+  becomes a sun while its list is open; "Ouvir no PC" is now a toggle tile with headphones.
+- The mute button turns from a rounded square into the cookie when muted, and the connected-phone chip shows a cookie.
+- Tooltips glide to the next button at once instead of fading out and in again.
+
 ## [0.0.66] - 2026-11-10
 
 ### Android (0.0.44)

@@ -585,51 +585,93 @@ impl Canvas {
         self.line(cx - d, cy + d, cx + d, cy - d, 0.1 * s, c);
     }
 
-    /// An echo: a dot with ripples going out.
-    pub fn icon_echo(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
-        let (ox, r1, r2) = (cx - 0.24 * s, 0.24 * s, 0.42 * s);
-        self.fill_circle(ox, cy, 0.075 * s, c);
-        for r in [r1, r2] {
+    /// The phone's noise icon: five bars of different heights. `fill` goes from 0 (thin lines) to 1
+    /// (full bars), so it can grow as it is turned on.
+    pub fn icon_noise(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        let w = (1.4 + 1.3 * fill) * k;
+        for (x, y0, y1) in [(8.0f32, 6.0f32, 18.0f32), (12.0, 2.0, 22.0), (4.0, 10.0, 14.0), (16.0, 6.0, 18.0), (20.0, 10.0, 14.0)] {
+            self.line(cx + (x - 12.0) * k, cy + (y0 - 12.0) * k + w / 2.0, cx + (x - 12.0) * k, cy + (y1 - 12.0) * k - w / 2.0, w, c);
+        }
+    }
+
+    /// The phone's echo icon: a dot with waves on both sides; the dot fills in when on.
+    pub fn icon_echo(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        self.stroke_rrect(Rect::new(cx - 2.5 * k, cy - 2.5 * k, 5.0 * k, 5.0 * k), 2.5 * k, 1.5 * k, with_alpha(c, ((1.0 - fill) * c[3] as f32) as u8));
+        self.fill_circle(cx, cy, 2.5 * k * (0.4 + 0.6 * fill), with_alpha(c, (fill * c[3] as f32) as u8));
+        let q = std::f32::consts::FRAC_PI_4;
+        for (r, a0, a1) in [(5.0f32, -q, q), (5.0, 3.0 * q, 5.0 * q), (9.0, -q, q), (9.0, 3.0 * q, 5.0 * q)] {
             let mut pb = PathBuilder::new();
-            Self::arc(&mut pb, ox, cy, r, -0.85, 0.85);
+            Self::arc(&mut pb, cx, cy, r * k, a0, a1);
             if let Some(p) = pb.finish() {
-                self.stroke(&p, 0.085 * s, c);
+                self.stroke(&p, (1.4 + 0.9 * fill) * k, c);
             }
         }
     }
 
-    /// A sparkle with a small one beside it: the AI that cleans the noise.
-    pub fn icon_sparkle(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
-        let star = |this: &mut Self, x: f32, y: f32, k: f32| {
+    /// The phone's volume icon (a speaker with waves), used for gain: outline when off, solid when on.
+    pub fn icon_volume(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        let (x, y) = (|v: f32| cx + (v - 12.0) * k, |v: f32| cy + (v - 12.0) * k);
+        let mut pb = PathBuilder::new();
+        pb.move_to(x(3.0), y(9.0));
+        pb.line_to(x(7.0), y(9.0));
+        pb.line_to(x(12.0), y(4.0));
+        pb.line_to(x(12.0), y(20.0));
+        pb.line_to(x(7.0), y(15.0));
+        pb.line_to(x(3.0), y(15.0));
+        pb.close();
+        if let Some(p) = pb.finish() {
+            self.fill(&p, with_alpha(c, (fill * c[3] as f32) as u8));
+            self.stroke(&p, 1.5 * k, with_alpha(c, ((1.0 - fill * 0.0) * c[3] as f32) as u8));
+        }
+        let q = 0.85f32;
+        for r in [5.5f32, 9.5] {
             let mut pb = PathBuilder::new();
-            let pts = [(0.0, -1.0), (0.2, -0.2), (1.0, 0.0), (0.2, 0.2), (0.0, 1.0), (-0.2, 0.2), (-1.0, 0.0), (-0.2, -0.2)];
-            for (i, (px, py)) in pts.iter().enumerate() {
-                let (qx, qy) = (x + px * k, y + py * k);
-                if i == 0 { pb.move_to(qx, qy) } else { pb.line_to(qx, qy) }
-            }
-            pb.close();
+            Self::arc(&mut pb, x(10.5), y(12.0), r * k, -q, q);
             if let Some(p) = pb.finish() {
-                this.fill(&p, c);
+                self.stroke(&p, (1.4 + 0.9 * fill) * k, c);
             }
-        };
-        star(self, cx - 0.06 * s, cy + 0.06 * s, 0.34 * s);
-        star(self, cx + 0.27 * s, cy - 0.28 * s, 0.14 * s);
+        }
     }
 
-    /// Three bars growing: gain.
-    pub fn icon_gain(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
-        let bottom = cy + 0.34 * s;
-        for (i, h) in [0.28f32, 0.52, 0.76].iter().enumerate() {
-            let x = cx + (i as f32 - 1.0) * 0.26 * s;
-            self.line(x, bottom, x, bottom - h * s, 0.15 * s, c);
+    /// Headphones: a band and two ear cups; the cups fill in when on.
+    pub fn icon_headphones(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        let mut pb = PathBuilder::new();
+        Self::arc(&mut pb, cx, cy + 1.0 * k, 9.0 * k, std::f32::consts::PI, std::f32::consts::TAU);
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, (1.5 + 0.8 * fill) * k, c);
+        }
+        for x in [3.0f32, 17.0] {
+            let r = Rect::new(cx + (x - 12.0) * k, cy + 1.0 * k, 4.0 * k, 8.0 * k);
+            self.fill_rrect(r, 2.0 * k, with_alpha(c, (fill * c[3] as f32) as u8));
+            self.stroke_rrect(r, 2.0 * k, 1.5 * k, c);
         }
     }
 
     /// Two rings that overlap: two microphones, left and right.
-    pub fn icon_stereo(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+    pub fn icon_stereo(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let r = 0.27 * s;
         for dx in [-0.17f32, 0.17] {
-            let r = 0.27 * s;
-            self.stroke_rrect(Rect::new(cx + dx * s - r, cy - r, 2.0 * r, 2.0 * r), r, 0.09 * s, c);
+            let rect = Rect::new(cx + dx * s - r, cy - r, 2.0 * r, 2.0 * r);
+            self.fill_rrect(rect, r, with_alpha(c, (fill * 0.35 * c[3] as f32) as u8));
+            self.stroke_rrect(rect, r, (1.4 + 1.0 * fill) * s / 24.0, c);
+        }
+    }
+
+    /// The cookie (or, with `morph` toward 1, the sun) of the logo, as a shape of any size.
+    pub fn fill_cookie(&mut self, cx: f32, cy: f32, half: f32, morph: f32, angle: f32, c: Color) {
+        if let Some(p) = crate::logo::shape_path(cx, cy, half, morph, angle, None) {
+            self.fill(&p, c);
+        }
+    }
+
+    /// A rounded square that turns into the cookie as `t` goes from 0 to 1.
+    pub fn fill_squircookie(&mut self, r: Rect, radius: f32, t: f32, angle: f32, c: Color) {
+        if let Some(p) = crate::logo::shape_path(r.cx(), r.cy(), r.w.max(r.h) / 2.0, 0.0, angle, Some((r.w / 2.0, r.h / 2.0, radius, t))) {
+            self.fill(&p, c);
         }
     }
 

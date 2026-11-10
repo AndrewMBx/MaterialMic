@@ -120,6 +120,7 @@ enum TileIcon {
     Sparkle,
     Gain,
     Stereo,
+    Headphones,
 }
 
 #[derive(Clone)]
@@ -236,6 +237,7 @@ pub struct Ui {
     seen_failed: bool,
     /// How fast each animated value is moving (they are springs).
     anim_speed: HashMap<u32, f32>,
+    tip_placed: bool,
     holds: HashMap<u32, (f32, u64)>,
     last_send: HashMap<u32, u64>,
     /// The logo: how far its shape has turned and how it looks now.
@@ -326,6 +328,7 @@ impl Ui {
             nodrag: Vec::new(),
             anim: HashMap::new(),
             anim_speed: HashMap::new(),
+            tip_placed: false,
             phases: HashMap::new(),
             toast: None,
             seen_output_error: false,
@@ -527,8 +530,10 @@ impl Frame<'_> {
         match self.tip.take() {
             Some((tid, r, text)) if self.ui.active.is_none() => {
                 if self.ui.tip_id != tid {
+                    // Already showing one (or just fading): the new one takes over at once.
+                    let showing = self.ui.anim.get(&wid).copied().unwrap_or(0.0) > 0.25;
                     self.ui.tip_id = tid;
-                    self.ui.tip_since = now;
+                    self.ui.tip_since = if showing { now.saturating_sub(500) } else { now };
                 }
                 want = now.saturating_sub(self.ui.tip_since) >= 500;
                 if !want {
@@ -543,6 +548,7 @@ impl Frame<'_> {
             self.out.animating = true;
         }
         if t < 0.02 {
+            self.ui.tip_placed = false;
             return;
         }
         let Some((r, text)) = self.ui.tip_last.clone() else { return };
@@ -553,6 +559,18 @@ impl Frame<'_> {
         let x = (r.cx() - w / 2.0).clamp(6.0, (sw - w - 6.0).max(6.0));
         let below = r.bottom() + 8.0;
         let y = if below + h <= sh - 6.0 { below } else { r.y - 8.0 - h };
+        // It glides from one button to the next; a new tooltip starts where it belongs.
+        let (kx, ky, kw) = (wid ^ 11, wid ^ 12, wid ^ 13);
+        if !self.ui.tip_placed {
+            for (k, v) in [(kx, x), (ky, y), (kw, w)] {
+                self.ui.anim.insert(k, v);
+                self.ui.anim_speed.insert(k, 0.0);
+            }
+        }
+        self.ui.tip_placed = true;
+        let x = self.anim_with(kx, x, 700.0);
+        let y = self.anim_with(ky, y, 700.0);
+        let w = self.anim_with(kw, w, 700.0);
         let y = y + (1.0 - t) * if below + h <= sh - 6.0 { -4.0 } else { 4.0 };
         let a = (t * 255.0) as u8;
         let box_ = Rect::new(x, y, w, h);
@@ -835,14 +853,12 @@ impl Frame<'_> {
         if hover {
             self.overlay(rr, radius, 14);
         }
-        let (ix, iy) = (rr.x + 28.0, rr.cy());
+        // The icon pops with the shape spring, grows a little under the mouse and shrinks when pressed.
+        let hov = self.anim(wid ^ 5, hover as u8 as f32);
+        let isz = 24.0 * (0.9 + 0.1 * shape) * (1.0 + 0.1 * hov) * (1.0 - 0.12 * press);
+        let (ix, iy) = (rr.x + 28.0, rr.cy() - 1.5 * hov);
         let fg = with_alpha(fg, a);
-        match icon {
-            TileIcon::Echo => self.cv.icon_echo(ix, iy, 24.0, fg),
-            TileIcon::Sparkle => self.cv.icon_sparkle(ix, iy, 24.0, fg),
-            TileIcon::Gain => self.cv.icon_gain(ix, iy, 24.0, fg),
-            TileIcon::Stereo => self.cv.icon_stereo(ix, iy, 24.0, fg),
-        }
+        self.tile_icon(icon, ix, iy, isz, fg, color);
         let text = self.cv.fit(label, rr.w - 56.0, 13.0, Weight::Semi);
         self.text(&text, rr.x + 50.0, rr.cy(), 13.0, Weight::Semi, fg, Align::Left);
         if clicked {
@@ -916,6 +932,56 @@ impl Frame<'_> {
             with_alpha(p.primary, a),
         );
         emit
+    }
+
+    fn tile_icon(&mut self, icon: TileIcon, x: f32, y: f32, size: f32, c: Color, fill: f32) {
+        match icon {
+            TileIcon::Echo => self.cv.icon_echo(x, y, size, c, fill),
+            TileIcon::Sparkle => self.cv.icon_noise(x, y, size, c, fill),
+            TileIcon::Gain => self.cv.icon_volume(x, y, size, c, fill),
+            TileIcon::Stereo => self.cv.icon_stereo(x, y, size, c, fill),
+            TileIcon::Headphones => self.cv.icon_headphones(x, y, size, c, fill),
+        }
+    }
+
+    /// A field that opens a list of devices: a cookie with a picture on the left, the name of the
+    /// field small above the chosen item. The cookie turns when the mouse is on it and becomes a
+    /// sun while the list is open. True when clicked.
+    fn device_tile(&mut self, name: &str, r: Rect, label: &str, text: &str, icon: TileIcon, enabled: bool, open: bool) -> bool {
+        let wid = id(name);
+        let (hover, clicked) = self.click_area(wid, r, enabled);
+        let a = self.dim(enabled);
+        let p = self.pal;
+        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        let hov = self.anim(wid ^ 5, hover as u8 as f32);
+        let o = self.spring_with(wid ^ 6, open as u8 as f32, 300.0, 0.6);
+        let k = 1.0 - 0.03 * press;
+        let rr = Rect::new(r.cx() - r.w * k / 2.0, r.cy() - r.h * k / 2.0, r.w * k, r.h * k);
+        let radius = 22.0 - 6.0 * o;
+        self.cv.fill_rrect(rr, radius, with_alpha(p.card_high, a));
+        if hover {
+            self.overlay(rr, radius, 14);
+        }
+        if open {
+            self.cv.stroke_rrect(rr, radius, 2.0, p.primary);
+        }
+        // The cookie.
+        let c = self.anim(wid ^ 7, open as u8 as f32);
+        let (cx, cy) = (rr.x + 14.0 + 21.0, rr.cy());
+        let bg = lerp(p.secondary_container, p.primary_container, c);
+        let fg = lerp(p.on_secondary_container, p.on_primary_container, c);
+        let turn = self.spring_with(wid ^ 8, hover as u8 as f32 * 0.6 + o * 0.9, 120.0, 0.5);
+        let half = 21.0 * (1.0 + 0.06 * hov) * (1.0 - 0.1 * press);
+        self.cv.fill_cookie(cx, cy, half, o.clamp(0.0, 1.0), turn, with_alpha(bg, a));
+        self.tile_icon(icon, cx, cy, 22.0 * (1.0 + 0.1 * hov), with_alpha(fg, a), c);
+        let tx = rr.x + 14.0 + 42.0 + 12.0;
+        let label_color = if open { p.primary } else { p.on_surface_variant };
+        self.text(label, tx, rr.cy() - 10.0, 11.5, Weight::Regular, with_alpha(label_color, a), Align::Left);
+        let shown = self.cv.fit(text, rr.right() - 44.0 - tx, 14.0, Weight::Regular);
+        self.text(&shown, tx, rr.cy() + 9.0, 14.0, Weight::Regular, with_alpha(p.on_surface, a), Align::Left);
+        let t = self.anim(wid ^ 2, open as u8 as f32);
+        self.cv.icon_chevron_turn(rr.right() - 24.0, rr.cy(), 16.0, with_alpha(p.on_surface_variant, a), t);
+        clicked
     }
 
     /// A filled field with its label inside, showing the chosen item. True when clicked.
@@ -1169,7 +1235,15 @@ impl Frame<'_> {
         self.ui.nodrag.push(chip);
         let (bg, fg) = if connected { (p.primary_container, p.on_primary_container) } else { (p.card_high, p.on_surface_variant) };
         self.cv.fill_rrect(chip, 18.0, bg);
-        self.cv.fill_circle(chip.x + 19.0, chip.cy(), 5.0, if connected { p.primary } else { p.outline });
+        // A cookie when a phone is connected, a plain dot when it waits (nothing keeps turning: that would cost CPU).
+        let cc = self.spring_with(id("chip-cookie"), connected as u8 as f32, 200.0, 0.5);
+        let turn = cc * 0.8;
+        let dot = if connected { p.primary } else { p.outline };
+        if cc > 0.02 {
+            self.cv.fill_cookie(chip.x + 19.0, chip.cy(), 4.0 + 5.0 * cc.clamp(0.0, 1.3), 0.0, turn, dot);
+        } else {
+            self.cv.fill_circle(chip.x + 19.0, chip.cy(), 4.0, dot);
+        }
         self.text(&text, chip.x + 33.0, chip.cy(), 13.5, Weight::Semi, fg, Align::Left);
     }
 
@@ -1459,7 +1533,10 @@ impl Frame<'_> {
         let radius = (18.0 + 12.0 * t) * (1.0 - 0.35 * press);
         // Landing: the button swells a little while the phone settles into the stand.
         let swell = if self.ui.joining && self.ui.want { (self.ui.coil - 1.0).max(0.0) * 18.0 } else { 0.0 };
-        self.cv.fill_rrect(Rect::new(btn.x - swell, btn.y - swell, btn.w + 2.0 * swell, btn.h + 2.0 * swell), radius + swell, bg);
+        // Muted, the squircle turns into the cookie (and coils a little as it does).
+        let cookie = self.spring_with(id("mute-cookie"), shown_muted as u8 as f32, 260.0, 0.55);
+        let spin = self.spring_with(id("mute-spin"), shown_muted as u8 as f32 * 0.5 + hover as u8 as f32 * 0.12, 110.0, 0.45);
+        self.cv.fill_squircookie(Rect::new(btn.x - swell, btn.y - swell, btn.w + 2.0 * swell, btn.h + 2.0 * swell), radius + swell, cookie.clamp(0.0, 1.0), spin, bg);
         self.ui.mic_btn = Some((btn, bg, fg, radius));
         let (slash, tilt) = self.slash_and_tilt("mute-slash", shown_muted, 170.0);
         let join = self.ui.join;
@@ -1703,10 +1780,8 @@ impl Frame<'_> {
         let half = (r.w - 3.0 * PAD) / 2.0;
         let left = Rect::new(r.x + PAD + 6.0, r.y, half - 6.0, r.h);
         let right = Rect::new(r.x + 2.0 * PAD + half + 6.0, r.y, half - 6.0, r.h);
-        self.cv.fill_rrect(Rect::new(r.x + PAD + half + PAD / 2.0 - 0.5, r.y + 22.0, 1.0, r.h - 44.0), 0.5, with_alpha(p.outline, 60));
 
         // Output for the apps.
-        self.text(self.s.output, left.x, r.y + 26.0, 13.0, Weight::Semi, p.primary, Align::Left);
         let out = self.snap.output.clone();
         let current = out
             .devices
@@ -1716,14 +1791,14 @@ impl Frame<'_> {
             .cloned()
             .or_else(|| (!out.current.is_empty()).then(|| out.current.clone()))
             .unwrap_or_else(|| self.s.no_output.to_string());
-        let field = Rect::new(left.x, r.y + 38.0, left.w, 52.0);
+        let field = Rect::new(left.x, r.y + 18.0, left.w, 60.0);
         let open = matches!(&self.ui.popup, Some(pop) if pop.kind == PopKind::Output);
-        if self.dropdown("output-field", field, self.s.device, &current, !out.devices.is_empty(), open) {
+        if self.device_tile("output-field", field, self.s.output, &current, TileIcon::Gain, !out.devices.is_empty(), open) {
             let items: Vec<(String, String)> = out.devices.iter().map(|d| (d.clone(), d.clone())).collect();
             let selected = items.iter().position(|(_, v)| *v == current);
             self.open_popup(PopKind::Output, field, items, selected);
         }
-        let y = field.bottom() + 8.0;
+        let y = field.bottom() + 10.0;
         // "CABLE-A Input" and "CABLE-B Input" are other products of VB-Audio; only this one is the cable.
         if !out.devices.iter().any(|d| d.to_lowercase().contains("cable input")) {
             let cable = crate::cable::state();
@@ -1752,20 +1827,17 @@ impl Frame<'_> {
 
         // Listening on the PC.
         let m = self.snap.monitor.clone();
-        self.text(self.s.listen, right.x, r.y + 26.0, 13.0, Weight::Semi, p.primary, Align::Left);
-        let row = Rect::new(right.x, r.y + 38.0, right.w, 40.0);
-        let on = match self.switch_row("listen", row, self.s.listen_hint, m.enabled, true) {
-            Some(v) => {
-                self.out.actions.push(Action::Monitor(v));
-                v
-            }
-            None => self.held(id("listen"), m.enabled as u8 as f32) > 0.5,
-        };
+        let row = Rect::new(right.x, r.y + 18.0, right.w, 60.0);
+        self.tip(id("listen-tip"), row, self.s.listen_hint);
+        if let Some(v) = self.toggle_tile("listen", row, self.s.listen, TileIcon::Headphones, m.enabled, true) {
+            self.out.actions.push(Action::Monitor(v));
+        }
+        let on = self.held(id("listen"), m.enabled as u8 as f32) > 0.5;
         if on {
-            let field = Rect::new(right.x, r.y + 90.0, right.w * 0.5, 52.0);
+            let field = Rect::new(right.x, row.bottom() + 10.0, right.w * 0.62, 56.0);
             let current = if m.device.is_empty() { self.s.windows_default.to_string() } else { m.device.clone() };
             let open = matches!(&self.ui.popup, Some(pop) if pop.kind == PopKind::MonitorDevice);
-            if self.dropdown("monitor-field", field, self.s.device, &current, true, open) {
+            if self.device_tile("monitor-field", field, self.s.device, &current, TileIcon::Headphones, true, open) {
                 let mut items = vec![(self.s.windows_default.to_string(), String::new())];
                 items.extend(self.snap.output.devices.iter().map(|d| (d.clone(), d.clone())));
                 let selected = items.iter().position(|(_, v)| *v == m.device);
