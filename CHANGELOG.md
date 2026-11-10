@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.64] - 2026-11-10
+
+### Android (0.0.42)
+- The Connection page is now a block of live information: codec (Opus or PCM), bitrate, channels, frequency
+  (48 kHz) and the peak level in dB (red when close to clipping). Codec, bitrate and channels open a small
+  menu when tapped. New: choose the Opus bitrate (16 to 256 kbps, or automatic).
+- Volume bar: a tap far away settles with a gentler spring (less bounce).
+
+### Windows receiver (0.0.51)
+- Under the level meter: four tiles with the codec, bitrate, frequency and channels that are really being
+  received. Codec, bitrate and channels open a menu and change the phone's setting. The peak level in dB is
+  shown next to the meter.
+- Protocol: `bitrate` in `state` and `set`.
+
 ## [0.0.63] - 2026-11-10
 
 ### Android (0.0.41)

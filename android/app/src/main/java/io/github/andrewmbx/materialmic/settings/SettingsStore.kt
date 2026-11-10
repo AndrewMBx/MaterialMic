@@ -19,6 +19,7 @@ class SettingsStore(context: Context) {
         autoGain = prefs.getBoolean(KEY_GAIN, false),
         stereo = prefs.getBoolean(KEY_STEREO, false),
         lowLatency = prefs.getBoolean(KEY_LOW_LATENCY, false),
+        bitrateKbps = prefs.getInt(KEY_BITRATE, 0),
         ready = prefs.getBoolean(KEY_READY, false),
         readyMinutes = prefs.getInt(KEY_READY_MINUTES, 240),
         readyUntil = prefs.getLong(KEY_READY_UNTIL, 0L),
@@ -35,6 +36,7 @@ class SettingsStore(context: Context) {
         editor.putBoolean(KEY_GAIN, settings.autoGain)
         editor.putBoolean(KEY_STEREO, settings.stereo)
         editor.putBoolean(KEY_LOW_LATENCY, settings.lowLatency)
+        editor.putInt(KEY_BITRATE, settings.bitrateKbps)
         editor.putBoolean(KEY_READY, settings.ready)
         editor.putInt(KEY_READY_MINUTES, settings.readyMinutes)
         editor.putLong(KEY_READY_UNTIL, settings.readyUntil)
@@ -61,6 +63,7 @@ class SettingsStore(context: Context) {
         const val KEY_VOLUME = "volume"
         const val KEY_STEREO = "stereo"
         const val KEY_LOW_LATENCY = "low_latency"
+        const val KEY_BITRATE = "bitrate_kbps"
         const val KEY_READY = "ready"
         const val KEY_READY_MINUTES = "ready_minutes"
         const val KEY_READY_UNTIL = "ready_until"

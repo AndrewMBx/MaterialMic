@@ -83,8 +83,8 @@ object Diag {
     @Volatile var mic: String = ""
 }
 
-/** How the audio is sent: mono or stereo, and Opus or raw samples. */
-data class LinkFormat(val channels: Int, val raw: Boolean)
+/** How the audio is sent: mono or stereo, Opus (at this bitrate, 0 = automatic) or raw samples. */
+data class LinkFormat(val channels: Int, val raw: Boolean, val bitrateKbps: Int = 0)
 
 /**
  * Keeps a connection to one paired PC: finds it, connects, sends the audio and keeps the
@@ -303,7 +303,7 @@ class LinkClient(
             val seal = Crypto.Sealer(keys.phoneToPc)
             val open = Crypto.Sealer(keys.pcToPhone)
 
-            val encoder = if (format.raw) null else OpusEncoder.create(format.channels)
+            val encoder = if (format.raw) null else OpusEncoder.create(format.channels, format.bitrateKbps)
             Wire.write(
                 output,
                 JSONObject().put("t", "stream").put("codec", if (encoder != null) "opus" else "pcm16")

@@ -27,6 +27,8 @@ data class MicSettings(
     val stereo: Boolean = false,
     /** Send raw audio instead of Opus: less delay, more Wi-Fi. */
     val lowLatency: Boolean = false,
+    /** Opus bitrate in kbps for the whole stream; 0 = automatic (32 kbps per channel). */
+    val bitrateKbps: Int = 0,
     /** Stay ready in the background so the PC can ask the phone to connect. */
     val ready: Boolean = false,
     /** How long "ready" stays on once switched on, in minutes. 0 = until the person turns it off. */

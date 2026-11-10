@@ -15,7 +15,7 @@ use p256::{EncodedPoint, PublicKey};
 use rand::{rngs::OsRng, Rng, RngCore};
 use serde_json::{json, Value};
 use std::net::{TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -198,6 +198,9 @@ pub struct Stats {
     pub rejected: AtomicU64,
     /// Network jitter (RFC 3550 style) and the delay chosen from it, in milliseconds x10.
     pub jitter_ms10: AtomicU64,
+    /// What the phone is sending now: codec (1 Opus, 2 PCM) and channels, for the window.
+    pub codec: AtomicU8,
+    pub channels: AtomicU8,
 }
 
 pub struct Server {
@@ -314,6 +317,8 @@ impl Server {
         };
 
         let channels = if stream_msg["channels"].as_u64() == Some(2) { 2 } else { 1 };
+        self.stats.codec.store(if matches!(codec, Codec::Opus) { 1 } else { 2 }, Ordering::Relaxed);
+        self.stats.channels.store(channels as u8, Ordering::Relaxed);
 
         let udp = UdpSocket::bind("0.0.0.0:0")?;
         udp.set_read_timeout(Some(Duration::from_millis(250)))?;

@@ -106,6 +106,9 @@ enum PopKind {
     Mic,
     Output,
     MonitorDevice,
+    Codec,
+    Bitrate,
+    Channels,
     /// The action of one row of the shortcuts list.
     ShortcutAction(usize),
 }
@@ -1460,19 +1463,29 @@ impl Frame<'_> {
             self.out.actions.push(Action::Volume(v));
         }
 
-        // Level meters: one bar, or one per side in stereo.
+        // Level meters: one bar, or one per side in stereo; the peak in dB at the end of the first.
         let my = vy + 64.0;
+        let peak = self.snap.levels[0].max(self.snap.levels[1]);
+        // The levels are the square root of the amplitude: dB = 40 * log10(level).
+        let smooth = self.smooth_level("db", peak as f32) / 64.0;
+        let db_text = if phone.muted || smooth < 0.0316 { "— dB".to_string() } else { format!("{} dB", (40.0 * smooth.log10()).round() as i32) };
+        let hot = !phone.muted && smooth >= 0.708; // above -6 dB
+        self.text(&db_text, x + inner, my + 4.0, 11.5, Weight::Semi, if hot { p.error } else { p.on_surface_variant }, Align::Right);
+        let bar_w = inner - 52.0;
         if phone.stereo {
             for (i, label) in ["L", "R"].iter().enumerate() {
                 let y = my + i as f32 * 14.0;
                 self.text(label, x, y + 4.0, 10.5, Weight::Semi, p.on_surface_variant, Align::Left);
                 let key = if i == 0 { "meter-l" } else { "meter-r" };
-                self.meter(key, Rect::new(x + 16.0, y, inner - 16.0, 8.0), self.snap.levels[i], true);
+                self.meter(key, Rect::new(x + 16.0, y, bar_w - 16.0, 8.0), self.snap.levels[i], true);
             }
         } else {
-            let level = self.snap.levels[0].max(self.snap.levels[1]);
-            self.meter("meter", Rect::new(x, my, inner, 8.0), level, true);
+            self.meter("meter", Rect::new(x, my, bar_w, 8.0), peak, true);
         }
+
+        // How the sound is sent: codec, bitrate, frequency and channels. Tap one to change it.
+        let chips_y = my + if phone.stereo { 34.0 } else { 22.0 };
+        self.info_chips(Rect::new(x, chips_y, inner, 44.0), &phone);
 
         // Microphone choice.
         let dy = r.bottom() - PAD - 52.0;
@@ -1491,6 +1504,68 @@ impl Frame<'_> {
             items.extend(phone.mics.iter().map(|(i, l)| (l.clone(), i.to_string())));
             let selected = items.iter().position(|(_, v)| *v == if mic < 0.0 { String::new() } else { (mic as i64).to_string() });
             self.open_popup(PopKind::Mic, field, items, selected);
+        }
+    }
+
+    /// Four small tiles under the level: codec, bitrate, frequency and channels, with what is really
+    /// being received. The first, second and fourth open a menu to change it.
+    fn info_chips(&mut self, r: Rect, phone: &crate::app::PhoneState) {
+        let p = self.pal;
+        let t = self.s;
+        let st = self.snap.stats.clone();
+        let pcm = match st.codec {
+            1 => false,
+            2 => true,
+            _ => phone.low_latency,
+        };
+        let channels = if st.channels != 0 { st.channels as u32 } else if phone.stereo { 2 } else { 1 };
+        let rate = if pcm { 48 * 16 * channels } else if phone.bitrate > 0 { phone.bitrate } else { 32 * channels };
+        let gap = 6.0;
+        let w = (r.w - 3.0 * gap) / 4.0;
+        let cells: [(&str, &str, String, bool, PopKind); 4] = [
+            ("chip-codec", t.info_codec, if pcm { "PCM".to_string() } else { "Opus".to_string() }, true, PopKind::Codec),
+            ("chip-rate", t.info_bitrate, format!("{rate} kbps"), !pcm, PopKind::Bitrate),
+            ("chip-hz", t.info_rate, "48 kHz".to_string(), false, PopKind::Codec),
+            ("chip-ch", t.info_channels, (if channels == 2 { t.info_stereo } else { t.info_mono }).to_string(), phone.can_stereo, PopKind::Channels),
+        ];
+        for (i, (name, label, value, clickable, kind)) in cells.into_iter().enumerate() {
+            let cell = Rect::new(r.x + i as f32 * (w + gap), r.y, w, r.h);
+            let open = clickable && matches!(&self.ui.popup, Some(pop) if pop.kind == kind);
+            let (hover, clicked) = self.click_area(id(name), cell, clickable);
+            let press = self.anim(id(name) ^ 1, (hover && self.pressed(id(name))) as u8 as f32);
+            let shrink = 1.0 - 0.03 * press;
+            let c = Rect::new(cell.cx() - cell.w * shrink / 2.0, cell.cy() - cell.h * shrink / 2.0, cell.w * shrink, cell.h * shrink);
+            self.cv.fill_rrect(c, 14.0, p.card_high);
+            if hover {
+                self.overlay(c, 14.0, 14);
+            }
+            if open {
+                self.cv.stroke_rrect(c, 14.0, 2.0, p.primary);
+            }
+            let label_color = if open { p.primary } else { p.on_surface_variant };
+            self.text(&self.cv.fit(label, c.w - 16.0, 10.5, Weight::Regular), c.x + 9.0, c.y + 14.0, 10.5, Weight::Regular, label_color, Align::Left);
+            self.text(&self.cv.fit(&value, c.w - 14.0, 12.5, Weight::Semi), c.x + 9.0, c.y + 31.0, 12.5, Weight::Semi, p.on_surface, Align::Left);
+            if clicked {
+                let (items, selected): (Vec<(String, String)>, Option<usize>) = match kind {
+                    PopKind::Codec => (
+                        vec![(t.info_opus.to_string(), "opus".to_string()), (t.info_pcm.to_string(), "pcm".to_string())],
+                        Some(pcm as usize),
+                    ),
+                    PopKind::Bitrate => {
+                        let options = [0u32, 16, 24, 32, 48, 64, 96, 128, 192, 256];
+                        let items = options
+                            .iter()
+                            .map(|k| (if *k == 0 { format!("{} ({} kbps)", t.info_auto, 32 * channels) } else { format!("{k} kbps") }, k.to_string()))
+                            .collect();
+                        (items, options.iter().position(|k| *k == phone.bitrate))
+                    }
+                    _ => (
+                        vec![(t.info_mono.to_string(), "1".to_string()), (t.info_stereo.to_string(), "2".to_string())],
+                        Some((channels == 2) as usize),
+                    ),
+                };
+                self.open_popup(kind, cell, items, selected);
+            }
         }
     }
 
@@ -1712,6 +1787,9 @@ impl Frame<'_> {
                             self.hold(id("mic"), mic.map(|m| m as f32).unwrap_or(-1.0));
                             Action::Mic(mic)
                         }
+                        PopKind::Codec => Action::LowLatency(value == "pcm"),
+                        PopKind::Bitrate => Action::Bitrate(value.parse().unwrap_or(0)),
+                        PopKind::Channels => Action::Stereo(value == "2"),
                         PopKind::Output => Action::Output(value),
                         PopKind::MonitorDevice => Action::MonitorDevice(value),
                         PopKind::ShortcutAction(row) => Action::ShortcutAction(row, value),

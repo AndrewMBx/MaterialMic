@@ -72,7 +72,8 @@ the phone or asked by the PC; 0 if never), `volume` (number, 1.0 = unchanged, 0 
 what the phone offers), `mic` (id or `null` for automatic), `mics` (`[{"id":int,"label":text}]`),
 `stereo` (bool, use both built-in microphones as left and right), `low_latency` (bool, send raw audio
 instead of Opus).
-`set` accepts `muted`, `volume`, `echo`, `noise`, `gain`, `mic`, `stereo`, `low_latency`.
+`bitrate` (int, Opus bitrate in kbps for the whole stream, 0 = automatic, 32 kbps per channel).
+`set` accepts `muted`, `volume`, `echo`, `noise`, `gain`, `mic`, `stereo`, `low_latency`, `bitrate`.
 
 `A `set` that carries `muted` may also carry `at`: when the PC changed the mute while no phone was
 connected (sent right after `ready`). The phone applies it only if `at` is later than its own

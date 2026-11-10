@@ -169,4 +169,17 @@
     <string name="link_not_found">PC not found. Check that Material Mic is open on it and that both are on the same Wi-Fi.</string>
     <string name="hero_ready">Ready for the PC</string>
     <string name="hero_ready_hint">The PC can connect on its own</string>
+    <string name="info_codec">Codec</string>
+    <string name="info_bitrate">Bitrate</string>
+    <string name="info_rate">Frequency</string>
+    <string name="info_channels">Channels</string>
+    <string name="info_level">Peak level</string>
+    <string name="info_auto">Auto</string>
+    <string name="info_mono">Mono</string>
+    <string name="info_stereo">Stereo</string>
+    <string name="info_codec_opus">Opus: small, good for Wi-Fi</string>
+    <string name="info_codec_pcm">PCM 16 bits: no compression, less delay</string>
+    <string name="info_rate_fixed">Fixed</string>
+    <string name="info_level_idle">Not sending</string>
+    <string name="info_level_hot">Close to clipping</string>
 </resources>

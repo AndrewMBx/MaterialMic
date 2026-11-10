@@ -84,7 +84,7 @@ impl Demo {
             connected: AtomicBool::new(connected),
             phone: Mutex::new(json!({
                 "t": "state", "muted": false, "volume": 1.0,
-                "echo": true, "noise": true, "gain": false, "stereo": false, "low_latency": false,
+                "echo": true, "noise": true, "gain": false, "stereo": false, "low_latency": false, "bitrate": 0,
                 "can": {"echo": true, "gain": true, "stereo": true},
                 "mic": null,
                 "mics": [
@@ -178,6 +178,8 @@ pub struct PhoneState {
     pub gain: bool,
     pub stereo: bool,
     pub low_latency: bool,
+    /// Opus bitrate in kbps for the whole stream; 0 = automatic.
+    pub bitrate: u32,
     pub can_echo: bool,
     pub can_gain: bool,
     pub can_stereo: bool,
@@ -205,6 +207,9 @@ pub struct Monitor {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StatsView {
+    /// What is really being received: 1 Opus, 2 PCM, 0 nothing yet.
+    pub codec: u8,
+    pub channels: u8,
     pub delay_ms: usize,
     pub lost: u64,
     pub jitter_ms: f32,
@@ -237,6 +242,8 @@ pub enum Action {
     Gain(bool),
     Stereo(bool),
     LowLatency(bool),
+    /// Opus bitrate in kbps (0 = automatic); only for a connected phone.
+    Bitrate(u32),
     Mic(Option<i64>),
     Output(String),
     Monitor(bool),
@@ -378,6 +385,7 @@ impl App {
             gain: flag("gain"),
             stereo: flag("stereo"),
             low_latency: flag("low_latency"),
+            bitrate: phone["bitrate"].as_u64().unwrap_or(0) as u32,
             can_echo: can("echo"),
             can_gain: can("gain"),
             can_stereo: phone["can"]["stereo"].as_bool().unwrap_or(false),
@@ -420,6 +428,8 @@ impl App {
                 _ => None,
             },
             stats: StatsView {
+                codec: stats.codec.load(Ordering::Relaxed),
+                channels: stats.channels.load(Ordering::Relaxed),
                 delay_ms: self.server.playback.target_ms(),
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
@@ -439,6 +449,7 @@ impl App {
             Action::Gain(v) => self.send_setting("gain", v),
             Action::Stereo(v) => self.send_setting("stereo", v),
             Action::LowLatency(v) => self.send_setting("low_latency", v),
+            Action::Bitrate(v) => self.set_phone(json!({"bitrate": v})),
             Action::Mic(id) => self.set_phone(json!({"mic": id})),
             Action::Output(name) => {
                 let _ = self.server.store.update_settings(|s| s.output = name.clone());

@@ -234,6 +234,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             settings = settings,
                             allowed = unrestricted,
                             version = version,
+                            canStereo = effects.stereo,
                             onChange = { transform -> change(transform) },
                             onAllow = { requestUnrestricted(context) },
                             onAppInfo = { openAppInfo(context) },

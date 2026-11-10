@@ -345,6 +345,7 @@ internal fun SettingsTab(
     settings: MicSettings,
     allowed: Boolean,
     version: String,
+    canStereo: Boolean,
     onChange: ((MicSettings) -> MicSettings) -> Unit,
     onAllow: () -> Unit,
     onAppInfo: () -> Unit,
@@ -422,8 +423,11 @@ private fun SettingsPage(
                             SettingsCategory.BACKGROUND -> stringResource(
                                 if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted,
                             )
-                            SettingsCategory.CONNECTION -> stringResource(R.string.low_latency_title) + ": " +
-                                stringResource(if (settings.lowLatency) R.string.tile_on else R.string.tile_off)
+                            SettingsCategory.CONNECTION -> if (settings.lowLatency) {
+                                "PCM"
+                            } else {
+                                "Opus" + if (settings.bitrateKbps > 0) " · ${settings.bitrateKbps} kbps" else ""
+                            }
                             SettingsCategory.READY -> stringResource(if (settings.ready) R.string.tile_on else R.string.tile_off)
                             SettingsCategory.NOTIFICATIONS -> null
                             SettingsCategory.ABOUT -> stringResource(R.string.about_version, version)
@@ -479,18 +483,7 @@ private fun SettingsPage(
             }
         }
 
-        SettingsCategory.CONNECTION -> OptionGroup {
-            item { shape ->
-                SwitchOption(
-                    shape = shape,
-                    icon = R.drawable.ic_bolt,
-                    title = stringResource(R.string.low_latency_title),
-                    subtitle = stringResource(R.string.low_latency_desc),
-                    checked = settings.lowLatency,
-                    onCheckedChange = { value -> onChange { it.copy(lowLatency = value) } },
-                )
-            }
-        }
+        SettingsCategory.CONNECTION -> ConnectionInfo(settings = settings, canStereo = canStereo, onChange = onChange)
 
         SettingsCategory.READY -> OptionGroup {
             item { shape ->

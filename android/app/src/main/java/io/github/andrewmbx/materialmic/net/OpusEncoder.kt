@@ -54,9 +54,9 @@ class OpusEncoder private constructor(private val codec: MediaCodec, private val
         private const val OUTPUT_TIMEOUT_US = 5_000L
 
         /** Returns null if this phone cannot encode Opus; the caller then sends raw audio. */
-        fun create(channels: Int = 1): OpusEncoder? = try {
+        fun create(channels: Int = 1, bitrateKbps: Int = 0): OpusEncoder? = try {
             val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, SAMPLE_RATE, channels)
-            format.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE * channels)
+            format.setInteger(MediaFormat.KEY_BIT_RATE, if (bitrateKbps > 0) bitrateKbps * 1000 else BIT_RATE * channels)
             val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
             try {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)

@@ -500,7 +500,7 @@ class MicCaptureService : Service() {
 
     private fun desiredFormat(): LinkFormat {
         val settings = SettingsHub.settings.value
-        return LinkFormat(channels = if (settings.stereo && !stereoRefused) 2 else 1, raw = settings.lowLatency)
+        return LinkFormat(channels = if (settings.stereo && !stereoRefused) 2 else 1, raw = settings.lowLatency, bitrateKbps = settings.bitrateKbps)
     }
 
     /** Sets up the link and the capture again, e.g. after stereo or raw audio changed. */
@@ -534,6 +534,7 @@ class MicCaptureService : Service() {
             .put("gain", settings.autoGain)
             .put("stereo", settings.stereo)
             .put("low_latency", settings.lowLatency)
+            .put("bitrate", settings.bitrateKbps)
             .put(
                 "can",
                 JSONObject()
@@ -568,6 +569,7 @@ class MicCaptureService : Service() {
             if (message.has("gain")) next = next.copy(autoGain = message.optBoolean("gain"))
             if (message.has("stereo")) next = next.copy(stereo = message.optBoolean("stereo"))
             if (message.has("low_latency")) next = next.copy(lowLatency = message.optBoolean("low_latency"))
+            if (message.has("bitrate")) next = next.copy(bitrateKbps = message.optInt("bitrate").coerceIn(0, 512))
             if (message.has("mic")) {
                 next = next.copy(deviceId = if (message.isNull("mic")) null else message.optInt("mic"))
             }

@@ -493,3 +493,21 @@ fn a_problem_shows_a_notice_that_floats_over_the_window_and_goes_away() {
     }
     assert_eq!(band(&screen), before, "the notice is gone");
 }
+
+#[test]
+fn the_connected_window_shows_how_the_sound_is_sent() {
+    let mut screen = Screen::new(demo_snapshot());
+    for _ in 0..6 {
+        screen.frame(Input::default());
+    }
+    if let Ok(dir) = std::env::var("MM_PREVIEW") {
+        screen.cv.pixmap().save_png(format!("{dir}/info.png")).unwrap();
+    }
+    // The four tiles exist where the layout puts them: something other than the card color is drawn.
+    let w = screen.cv.width() as usize;
+    let data = screen.cv.pixmap().data();
+    let row = 277usize;
+    let first = &data[(row * w + 70) * 4..(row * w + 71) * 4];
+    let gap = &data[(row * w + 108) * 4..(row * w + 109) * 4];
+    assert_ne!(first, gap, "the tiles are drawn");
+}

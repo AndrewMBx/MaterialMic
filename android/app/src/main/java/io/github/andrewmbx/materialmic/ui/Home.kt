@@ -292,7 +292,7 @@ private fun VolumeTile(volume: () -> Float, max: Float, onChange: (Float) -> Uni
     var moved by remember { mutableStateOf(false) }
     // Changes that do not come from a drag (a tap, or the PC changing it) spring into place.
     LaunchedEffect(target) {
-        if (!moved) fraction.animateTo(target, spring(dampingRatio = 0.55f, stiffness = 380f))
+        if (!moved) fraction.animateTo(target, spring(dampingRatio = 0.9f, stiffness = 420f))
     }
     LaunchedEffect(moved) {
         if (moved) {
