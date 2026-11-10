@@ -668,6 +668,13 @@ impl Canvas {
         }
     }
 
+    /// A small soft flower with `n` lobes.
+    pub fn fill_flower(&mut self, cx: f32, cy: f32, radius: f32, n: u32, depth: f32, angle: f32, c: Color) {
+        if let Some(p) = crate::logo::lobed_path(cx, cy, radius, n, depth, angle) {
+            self.fill(&p, c);
+        }
+    }
+
     /// A rounded square that turns into the cookie as `t` goes from 0 to 1.
     pub fn fill_squircookie(&mut self, r: Rect, radius: f32, t: f32, angle: f32, c: Color) {
         if let Some(p) = crate::logo::shape_path(r.cx(), r.cy(), r.w.max(r.h) / 2.0, 0.0, angle, Some((r.w / 2.0, r.h / 2.0, radius, t))) {

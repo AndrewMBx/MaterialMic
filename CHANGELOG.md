@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.68] - 2026-11-10
+
+### Windows (0.0.54)
+- The connected-phone chip shows a smaller 7-lobed cookie that keeps turning while the phone is connected.
+
 ## [0.0.67] - 2026-11-10
 
 ### Windows (0.0.53)

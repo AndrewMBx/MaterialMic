@@ -1235,14 +1235,17 @@ impl Frame<'_> {
         self.ui.nodrag.push(chip);
         let (bg, fg) = if connected { (p.primary_container, p.on_primary_container) } else { (p.card_high, p.on_surface_variant) };
         self.cv.fill_rrect(chip, 18.0, bg);
-        // A cookie when a phone is connected, a plain dot when it waits (nothing keeps turning: that would cost CPU).
+        // A 7-lobed cookie that keeps turning while a phone is connected, a plain dot when it waits.
         let cc = self.spring_with(id("chip-cookie"), connected as u8 as f32, 200.0, 0.5);
-        let turn = cc * 0.8;
         let dot = if connected { p.primary } else { p.outline };
         if cc > 0.02 {
-            self.cv.fill_cookie(chip.x + 19.0, chip.cy(), 4.0 + 5.0 * cc.clamp(0.0, 1.3), 0.0, turn, dot);
+            let turn = if self.input.reduce_motion { 0.0 } else { self.input.now_ms as f32 / 1000.0 * 0.9 };
+            if connected && !self.input.reduce_motion {
+                self.out.animating = true;
+            }
+            self.cv.fill_flower(chip.x + 19.0, chip.cy(), 3.5 + 3.5 * cc.clamp(0.0, 1.3), 7, 0.2, turn, dot);
         } else {
-            self.cv.fill_circle(chip.x + 19.0, chip.cy(), 4.0, dot);
+            self.cv.fill_circle(chip.x + 19.0, chip.cy(), 3.5, dot);
         }
         self.text(&text, chip.x + 33.0, chip.cy(), 13.5, Weight::Semi, fg, Align::Left);
     }

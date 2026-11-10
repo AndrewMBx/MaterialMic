@@ -238,6 +238,25 @@ pub fn shape_path(cx: f32, cy: f32, half: f32, morph: f32, angle: f32, blend: Op
     pb.finish()
 }
 
+/// A soft flower with `n` rounded lobes (a small cookie), reaching `radius` at the tips and
+/// `depth` (a fraction of it) less between them, turned by `angle`.
+pub fn lobed_path(cx: f32, cy: f32, radius: f32, n: u32, depth: f32, angle: f32) -> Option<Path> {
+    let steps = 96;
+    let mut pb = PathBuilder::new();
+    for k in 0..steps {
+        let a = k as f32 / steps as f32 * std::f32::consts::TAU;
+        let r = radius * (1.0 - depth * 0.5 * (1.0 - (n as f32 * (a - angle)).cos()));
+        let (x, y) = (cx + r * a.cos(), cy + r * a.sin());
+        if k == 0 {
+            pb.move_to(x, y);
+        } else {
+            pb.line_to(x, y);
+        }
+    }
+    pb.close();
+    pb.finish()
+}
+
 /// How far a ray from the center of a rounded rectangle goes before it leaves it.
 fn rounded_reach(hw: f32, hh: f32, rc: f32, angle: f32) -> f32 {
     let rc = rc.min(hw).min(hh);
