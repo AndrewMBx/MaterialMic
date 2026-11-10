@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.66] - 2026-11-10
+
+### Android (0.0.44)
+- The wind-up while connecting is calmer: the phone floats a little higher and bobs slowly (no more big lean
+  or shrinking), and when the PC answers it is let go and snaps into the stand.
+- The dB number glides instead of jumping.
+
+### Windows receiver (0.0.52)
+- The effects (echo, noise, gain, stereo) are now toggle tiles instead of switches: each has its own
+  picture and a short name; round when off, a squarer shape with a bounce and the accent color when on.
+  The full name is in the tooltip.
+- The menus of the codec, bitrate and channels tiles are wide enough to read the names.
+- The dB number glides (up fast, down slowly) instead of flickering.
+
 ## [0.0.65] - 2026-11-10
 
 ### Android (0.0.43)

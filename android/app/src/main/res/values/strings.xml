@@ -178,7 +178,7 @@
     <string name="info_mono">Mono</string>
     <string name="info_stereo">Stereo</string>
     <string name="info_codec_opus">Opus: small, good for Wi-Fi</string>
-    <string name="info_codec_pcm">PCM 16 bits: no compression, less delay</string>
+    <string name="info_codec_pcm">PCM: no compression, less delay</string>
     <string name="info_rate_fixed">Fixed</string>
     <string name="info_level_idle">Not sending</string>
     <string name="info_level_hot">Close to clipping</string>

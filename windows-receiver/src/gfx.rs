@@ -585,6 +585,54 @@ impl Canvas {
         self.line(cx - d, cy + d, cx + d, cy - d, 0.1 * s, c);
     }
 
+    /// An echo: a dot with ripples going out.
+    pub fn icon_echo(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let (ox, r1, r2) = (cx - 0.24 * s, 0.24 * s, 0.42 * s);
+        self.fill_circle(ox, cy, 0.075 * s, c);
+        for r in [r1, r2] {
+            let mut pb = PathBuilder::new();
+            Self::arc(&mut pb, ox, cy, r, -0.85, 0.85);
+            if let Some(p) = pb.finish() {
+                self.stroke(&p, 0.085 * s, c);
+            }
+        }
+    }
+
+    /// A sparkle with a small one beside it: the AI that cleans the noise.
+    pub fn icon_sparkle(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let star = |this: &mut Self, x: f32, y: f32, k: f32| {
+            let mut pb = PathBuilder::new();
+            let pts = [(0.0, -1.0), (0.2, -0.2), (1.0, 0.0), (0.2, 0.2), (0.0, 1.0), (-0.2, 0.2), (-1.0, 0.0), (-0.2, -0.2)];
+            for (i, (px, py)) in pts.iter().enumerate() {
+                let (qx, qy) = (x + px * k, y + py * k);
+                if i == 0 { pb.move_to(qx, qy) } else { pb.line_to(qx, qy) }
+            }
+            pb.close();
+            if let Some(p) = pb.finish() {
+                this.fill(&p, c);
+            }
+        };
+        star(self, cx - 0.06 * s, cy + 0.06 * s, 0.34 * s);
+        star(self, cx + 0.27 * s, cy - 0.28 * s, 0.14 * s);
+    }
+
+    /// Three bars growing: gain.
+    pub fn icon_gain(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let bottom = cy + 0.34 * s;
+        for (i, h) in [0.28f32, 0.52, 0.76].iter().enumerate() {
+            let x = cx + (i as f32 - 1.0) * 0.26 * s;
+            self.line(x, bottom, x, bottom - h * s, 0.15 * s, c);
+        }
+    }
+
+    /// Two rings that overlap: two microphones, left and right.
+    pub fn icon_stereo(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        for dx in [-0.17f32, 0.17] {
+            let r = 0.27 * s;
+            self.stroke_rrect(Rect::new(cx + dx * s - r, cy - r, 2.0 * r, 2.0 * r), r, 0.09 * s, c);
+        }
+    }
+
     /// A round "i".
     pub fn icon_info(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let r = 0.42 * s;

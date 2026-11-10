@@ -213,7 +213,13 @@ private fun LevelTile() {
         }
     }
     val current = db
-    val hot = current != null && current >= -3
+    // The number glides instead of jumping from one reading to the next.
+    val glide by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = (current ?: -60).toFloat(),
+        animationSpec = androidx.compose.animation.core.tween(350),
+        label = "dbGlide",
+    )
+    val hot = current != null && glide >= -3
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -232,13 +238,13 @@ private fun LevelTile() {
                 )
             }
             Text(
-                text = if (current == null) "—" else "$current dB",
+                text = if (current == null) "—" else "${glide.roundToInt()} dB",
                 style = MaterialTheme.typography.titleMedium,
                 color = if (hot) scheme.error else scheme.onSurface,
             )
         }
         LinearProgressIndicator(
-            progress = { if (current == null) 0f else (current + 60) / 60f },
+            progress = { if (current == null) 0f else (glide + 60f) / 60f },
             modifier = Modifier.fillMaxWidth(),
             color = if (hot) scheme.error else scheme.primary,
         )

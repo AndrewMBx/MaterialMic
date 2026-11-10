@@ -113,6 +113,15 @@ enum PopKind {
     ShortcutAction(usize),
 }
 
+/// The picture on a toggle tile.
+#[derive(Clone, Copy)]
+enum TileIcon {
+    Echo,
+    Sparkle,
+    Gain,
+    Stereo,
+}
+
 #[derive(Clone)]
 struct Popup {
     kind: PopKind,
@@ -806,6 +815,43 @@ impl Frame<'_> {
         None
     }
 
+    /// A toggle as a tile with a picture and a short name: a round pill when off, and when on it
+    /// squares up with a little bounce and takes the accent color. Returns the new value when clicked.
+    fn toggle_tile(&mut self, name: &str, r: Rect, label: &str, icon: TileIcon, on: bool, enabled: bool) -> Option<bool> {
+        let wid = id(name);
+        let on = self.held(wid, on as u8 as f32) > 0.5;
+        let (hover, clicked) = self.click_area(wid, r, enabled);
+        let shape = self.spring_with(wid ^ 3, on as u8 as f32, 330.0, 0.6);
+        let color = self.anim(wid ^ 4, on as u8 as f32);
+        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        let a = self.dim(enabled);
+        let p = self.pal;
+        let k = 1.0 - 0.05 * press;
+        let rr = Rect::new(r.cx() - r.w * k / 2.0, r.cy() - r.h * k / 2.0, r.w * k, r.h * k);
+        let radius = (rr.h / 2.0 + (18.0 - rr.h / 2.0) * shape).max(6.0);
+        let bg = lerp(p.card_high, p.primary_container, color);
+        let fg = lerp(p.on_surface_variant, p.on_primary_container, color);
+        self.cv.fill_rrect(rr, radius, with_alpha(bg, a));
+        if hover {
+            self.overlay(rr, radius, 14);
+        }
+        let (ix, iy) = (rr.x + 28.0, rr.cy());
+        let fg = with_alpha(fg, a);
+        match icon {
+            TileIcon::Echo => self.cv.icon_echo(ix, iy, 24.0, fg),
+            TileIcon::Sparkle => self.cv.icon_sparkle(ix, iy, 24.0, fg),
+            TileIcon::Gain => self.cv.icon_gain(ix, iy, 24.0, fg),
+            TileIcon::Stereo => self.cv.icon_stereo(ix, iy, 24.0, fg),
+        }
+        let text = self.cv.fit(label, rr.w - 56.0, 13.0, Weight::Semi);
+        self.text(&text, rr.x + 50.0, rr.cy(), 13.0, Weight::Semi, fg, Align::Left);
+        if clicked {
+            self.hold(wid, (!on) as u8 as f32);
+            return Some(!on);
+        }
+        None
+    }
+
     /// A slider from 0 to `max`. Returns the new value while it is dragged (not too often).
     fn slider(&mut self, name: &str, r: Rect, value: f32, max: f32, enabled: bool) -> Option<f32> {
         let wid = id(name);
@@ -1467,9 +1513,20 @@ impl Frame<'_> {
         let my = vy + 64.0;
         let peak = self.snap.levels[0].max(self.snap.levels[1]);
         // The levels are the square root of the amplitude: dB = 40 * log10(level).
-        let smooth = self.smooth_level("db", peak as f32) / 64.0;
-        let db_text = if phone.muted || smooth < 0.0316 { "— dB".to_string() } else { format!("{} dB", (40.0 * smooth.log10()).round() as i32) };
-        let hot = !phone.muted && smooth >= 0.708; // above -6 dB
+        let level = peak as f32 / 64.0;
+        let target_db = if level < 0.0316 { -60.0 } else { 40.0 * level.log10() };
+        // The number glides in dB (up fast, down slowly), so it does not flicker.
+        let db_id = id("db-value");
+        let before = self.ui.anim.get(&db_id).copied().unwrap_or(target_db);
+        let rate = if target_db > before { 14.0 } else { 3.0 };
+        let shown_db = if (target_db - before).abs() < 0.3 { target_db } else { before + (target_db - before) * (self.input.dt * rate).clamp(0.0, 1.0) };
+        if shown_db != target_db {
+            self.out.light = true;
+        }
+        self.ui.anim.insert(db_id, shown_db);
+        let silent = phone.muted || shown_db <= -59.5;
+        let db_text = if silent { "— dB".to_string() } else { format!("{} dB", shown_db.round() as i32) };
+        let hot = !silent && shown_db >= -6.0;
         self.text(&db_text, x + inner, my + 4.0, 11.5, Weight::Semi, if hot { p.error } else { p.on_surface_variant }, Align::Right);
         let bar_w = inner - 52.0;
         if phone.stereo {
@@ -1599,27 +1656,35 @@ impl Frame<'_> {
         let x = r.x + PAD + 6.0;
         let inner = r.w - 2.0 * PAD - 8.0;
         self.text(t.sound, x, r.y + 26.0, 13.0, Weight::Semi, with_alpha(p.primary, a), Align::Left);
-        let mut y = r.y + 36.0;
-        let mut row = |this: &mut Self, name: &str, label: &str, value: bool, make: fn(bool) -> Action| {
-            let rect = Rect::new(x, y, inner, ROW_H);
-            if let Some(v) = this.switch_row(name, rect, label, value, enabled) {
-                this.out.actions.push(make(v));
-            }
-            y += ROW_H;
-        };
+        // The effects are toggle tiles: round when off, a squarer shape when on, each with its own
+        // picture. The full name is in the tooltip.
+        let mut tiles: Vec<(&str, &str, &str, TileIcon, bool, fn(bool) -> Action)> = Vec::new();
         if can_echo {
-            row(self, "echo", t.echo, ph.echo, Action::Echo);
+            tiles.push(("echo", t.tile_echo, t.echo, TileIcon::Echo, ph.echo, Action::Echo));
         }
-        row(self, "noise", t.noise, ph.noise, Action::Noise);
+        tiles.push(("noise", t.tile_noise, t.noise, TileIcon::Sparkle, ph.noise, Action::Noise));
         if can_gain {
-            row(self, "gain", t.gain, ph.gain, Action::Gain);
+            tiles.push(("gain", t.tile_gain, t.gain, TileIcon::Gain, ph.gain, Action::Gain));
         } else {
             // This phone's microphone has no automatic gain: the PC does it.
-            row(self, "gain-pc", t.gain_pc, self.snap.prefs.pc_gain, Action::PcGain);
+            tiles.push(("gain-pc", t.tile_gain, t.gain_pc, TileIcon::Gain, self.snap.prefs.pc_gain, Action::PcGain));
         }
         if can_stereo {
-            row(self, "stereo", t.stereo, ph.stereo, Action::Stereo);
+            tiles.push(("stereo", t.tile_stereo, t.stereo, TileIcon::Stereo, ph.stereo, Action::Stereo));
         }
+        let gap = 10.0;
+        let tw = (inner - gap) / 2.0;
+        let th = 60.0;
+        let top = r.y + 40.0;
+        for (i, (name, label, tip, icon, value, make)) in tiles.iter().enumerate() {
+            let rect = Rect::new(x + (i % 2) as f32 * (tw + gap), top + (i / 2) as f32 * (th + gap), tw, th);
+            if let Some(v) = self.toggle_tile(name, rect, label, *icon, *value, enabled) {
+                self.out.actions.push(make(v));
+            }
+            self.tip(id(name), rect, tip);
+        }
+        let rows = (tiles.len() + 1) / 2;
+        let mut y = top + rows as f32 * (th + gap) - gap;
         y += 8.0;
         self.text(t.sending, x, y + 6.0, 12.5, Weight::Regular, with_alpha(p.on_surface_variant, a), Align::Left);
         let seg = Rect::new(x, y + 18.0, inner, 40.0);
@@ -1751,7 +1816,16 @@ impl Frame<'_> {
         let h = inner_h + 16.0;
         let below = pop.anchor.bottom() + 4.0;
         let y = if below + h <= self.size.1 - 6.0 { below } else { (pop.anchor.y - 4.0 - h).max(6.0) };
-        let r = Rect::new(pop.anchor.x, y, pop.anchor.w, h);
+        // The small tiles open a menu wider than themselves, so the names can be read.
+        let want = match pop.kind {
+            PopKind::Codec => 290.0,
+            PopKind::Bitrate => 170.0,
+            PopKind::Channels => 130.0,
+            _ => 0.0,
+        };
+        let width = pop.anchor.w.max(want);
+        let left = pop.anchor.x.min(self.size.0 - 6.0 - width).max(6.0);
+        let r = Rect::new(left, y, width, h);
         let (mx, my) = self.input.mouse;
 
         // Scrolling (it glides) and picking.

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
@@ -623,13 +624,13 @@ private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready:
     val seated by animateFloatAsState(
         targetValue = when {
             connected -> 1f
-            searching -> -0.45f
+            searching -> -0.3f
             else -> 0f
         },
         animationSpec = if (connected) {
             spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow)
         } else {
-            spring(dampingRatio = 0.85f, stiffness = 90f)
+            spring(dampingRatio = 1f, stiffness = 60f)
         },
         label = "orbSeat",
     )
@@ -652,6 +653,18 @@ private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready:
                 launch { tilt.animateTo(0f, spring(dampingRatio = 0.22f, stiffness = 420f), initialVelocity = tilt.velocity + 4.5f) }
                 phase.animateTo(changes, spring(dampingRatio = 1f, stiffness = 170f))
             }
+        }
+    }
+    // A slow up and down while it looks for the PC (only then).
+    val bob = remember { Animatable(0f) }
+    LaunchedEffect(searching) {
+        if (searching) {
+            while (true) {
+                bob.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
+                bob.animateTo(0f, tween(1100, easing = FastOutSlowInEasing))
+            }
+        } else {
+            bob.animateTo(0f, spring(dampingRatio = 1f, stiffness = 200f))
         }
     }
     val swell = 1f + (seated - 1f).coerceAtLeast(0f) * 0.35f
@@ -715,15 +728,11 @@ private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready:
                 modifier = Modifier
                     .size(92.dp)
                     .graphicsLayer {
-                        // The lift never goes past its usual height (the picture is cut off at its edge);
-                        // winding up (seated below 0) leans it back further and makes it a little smaller,
-                        // as if it moved away.
-                        val lift = (1f - seated).coerceIn(-0.3f, 1f)
-                        val wind = (-seated).coerceAtLeast(0f)
+                        // While it looks for the PC the phone floats a little higher and bobs gently; when
+                        // the PC answers it is let go and snaps into the stand (seated goes to 1).
+                        val lift = (1f - seated + 0.1f * bob.value).coerceIn(-0.3f, 1.5f)
                         translationY = -34f / 512f * size.height * lift
-                        rotationZ = 7f * lift + 26f * wind
-                        scaleX = 1f - 0.4f * wind
-                        scaleY = 1f - 0.4f * wind
+                        rotationZ = 7f * lift
                         transformOrigin = TransformOrigin(0.5f, 0.704f)
                     },
             )
