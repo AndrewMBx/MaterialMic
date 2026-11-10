@@ -373,7 +373,8 @@ fn the_logo_turns_while_live_and_rests_as_a_sun_when_muted_or_alone() {
     for _ in 0..40 {
         out = out_of(&mut screen, Input::default());
     }
-    assert!(!out.slow_tick && !out.animating, "it has come to rest");
+    // (The small cookie on the phone chip keeps turning while a phone is connected.)
+    assert!(!out.animating, "it has come to rest");
     let pose = screen.ui.logo_pose();
     assert!(pose.morph > 0.95 && bar(pose) > 0.95, "sun with the bar: {pose:?}");
     let rest = pose.angle / std::f32::consts::FRAC_PI_4;

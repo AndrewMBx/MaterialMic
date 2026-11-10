@@ -237,7 +237,9 @@ pub struct Ui {
     seen_failed: bool,
     /// How fast each animated value is moving (they are springs).
     anim_speed: HashMap<u32, f32>,
-    tip_placed: bool,
+    tip_shown: u32,
+    /// How far the cookie on the phone chip has turned.
+    chip_turn: f32,
     holds: HashMap<u32, (f32, u64)>,
     last_send: HashMap<u32, u64>,
     /// The logo: how far its shape has turned and how it looks now.
@@ -328,7 +330,8 @@ impl Ui {
             nodrag: Vec::new(),
             anim: HashMap::new(),
             anim_speed: HashMap::new(),
-            tip_placed: false,
+            tip_shown: 0,
+            chip_turn: 0.0,
             phases: HashMap::new(),
             toast: None,
             seen_output_error: false,
@@ -530,16 +533,19 @@ impl Frame<'_> {
         match self.tip.take() {
             Some((tid, r, text)) if self.ui.active.is_none() => {
                 if self.ui.tip_id != tid {
-                    // Already showing one (or just fading): the new one takes over at once.
-                    let showing = self.ui.anim.get(&wid).copied().unwrap_or(0.0) > 0.25;
                     self.ui.tip_id = tid;
-                    self.ui.tip_since = if showing { now.saturating_sub(500) } else { now };
+                    self.ui.tip_since = now;
                 }
-                want = now.saturating_sub(self.ui.tip_since) >= 500;
+                // The old one fades out where it was; the new one only starts once it is gone.
+                let gone = self.ui.anim.get(&wid).copied().unwrap_or(0.0) < 0.03;
+                if self.ui.tip_shown == tid || gone {
+                    self.ui.tip_shown = tid;
+                    self.ui.tip_last = Some((r, text));
+                }
+                want = self.ui.tip_shown == tid && now.saturating_sub(self.ui.tip_since) >= 500;
                 if !want {
                     self.out.animating = true; // Time has to keep passing.
                 }
-                self.ui.tip_last = Some((r, text));
             }
             _ => self.ui.tip_id = 0,
         }
@@ -548,7 +554,6 @@ impl Frame<'_> {
             self.out.animating = true;
         }
         if t < 0.02 {
-            self.ui.tip_placed = false;
             return;
         }
         let Some((r, text)) = self.ui.tip_last.clone() else { return };
@@ -559,18 +564,6 @@ impl Frame<'_> {
         let x = (r.cx() - w / 2.0).clamp(6.0, (sw - w - 6.0).max(6.0));
         let below = r.bottom() + 8.0;
         let y = if below + h <= sh - 6.0 { below } else { r.y - 8.0 - h };
-        // It glides from one button to the next; a new tooltip starts where it belongs.
-        let (kx, ky, kw) = (wid ^ 11, wid ^ 12, wid ^ 13);
-        if !self.ui.tip_placed {
-            for (k, v) in [(kx, x), (ky, y), (kw, w)] {
-                self.ui.anim.insert(k, v);
-                self.ui.anim_speed.insert(k, 0.0);
-            }
-        }
-        self.ui.tip_placed = true;
-        let x = self.anim_with(kx, x, 700.0);
-        let y = self.anim_with(ky, y, 700.0);
-        let w = self.anim_with(kw, w, 700.0);
         let y = y + (1.0 - t) * if below + h <= sh - 6.0 { -4.0 } else { 4.0 };
         let a = (t * 255.0) as u8;
         let box_ = Rect::new(x, y, w, h);
@@ -1239,10 +1232,14 @@ impl Frame<'_> {
         let cc = self.spring_with(id("chip-cookie"), connected as u8 as f32, 200.0, 0.5);
         let dot = if connected { p.primary } else { p.outline };
         if cc > 0.02 {
-            let turn = if self.input.reduce_motion { 0.0 } else { self.input.now_ms as f32 / 1000.0 * 0.9 };
+            // About 30 frames a second are enough for something this small (see `slow_tick`).
             if connected && !self.input.reduce_motion {
-                self.out.animating = true;
+                if !self.cv.is_dry() {
+                    self.ui.chip_turn = (self.ui.chip_turn + self.input.dt * 0.9) % std::f32::consts::TAU;
+                }
+                self.out.slow_tick = true;
             }
+            let turn = self.ui.chip_turn;
             self.cv.fill_flower(chip.x + 19.0, chip.cy(), 3.5 + 3.5 * cc.clamp(0.0, 1.3), 7, 0.2, turn, dot);
         } else {
             self.cv.fill_circle(chip.x + 19.0, chip.cy(), 3.5, dot);

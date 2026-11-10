@@ -7,6 +7,8 @@ The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
 ### Windows (0.0.54)
 - The connected-phone chip shows a smaller 7-lobed cookie that keeps turning while the phone is connected.
+- Tooltips go back to fading out and in when the mouse moves to another button, but the old one now fades
+  out where it was and the new one appears only after, with no jump.
 
 ## [0.0.67] - 2026-11-10
 
