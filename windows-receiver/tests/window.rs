@@ -523,3 +523,18 @@ fn the_connected_window_shows_how_the_sound_is_sent() {
     let gap = &data[(row * w + 108) * 4..(row * w + 109) * 4];
     assert_ne!(first, gap, "the tiles are drawn");
 }
+
+#[test]
+fn the_tray_menu_copies_its_kept_shadow_and_card_exactly() {
+    use materialmic::ui::{MENU_H, MENU_SHADOW, MENU_W};
+    let snap = demo_snapshot();
+    let mut cv = Canvas::new((MENU_W + 2.0 * MENU_SHADOW) as u32, (MENU_H + 2.0 * MENU_SHADOW) as u32, 1.0).unwrap();
+    let mut ui = Ui::new(palette(None, true), &PT);
+    let input = Input { mouse: (-100.0, -100.0), now_ms: 9000, dt: 0.2, ..Input::default() };
+    ui.menu_frame(&mut cv, &snap, &input);
+    let first = cv.pixels_mut().to_vec();
+    ui.menu_frame(&mut cv, &snap, &input);
+    let second = cv.pixels_mut().to_vec();
+    assert!(first.iter().any(|b| *b != 0), "the menu is drawn");
+    assert!(first == second, "the copied picture is the drawn one");
+}

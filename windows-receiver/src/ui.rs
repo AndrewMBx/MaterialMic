@@ -238,6 +238,8 @@ pub struct Ui {
     /// How fast each animated value is moving (they are springs).
     anim_speed: HashMap<u32, f32>,
     tip_shown: u32,
+    /// The menu's shadow and card, drawn once (picture, size, colors).
+    menu_bg: Option<(tiny_skia::Pixmap, (u32, u32), Palette)>,
     /// How far the cookie on the phone chip has turned.
     chip_turn: f32,
     holds: HashMap<u32, (f32, u64)>,
@@ -331,6 +333,7 @@ impl Ui {
             anim: HashMap::new(),
             anim_speed: HashMap::new(),
             tip_shown: 0,
+            menu_bg: None,
             chip_turn: 0.0,
             phases: HashMap::new(),
             toast: None,
@@ -2381,16 +2384,28 @@ impl Frame<'_> {
     fn menu_run(&mut self) {
         let p = self.pal;
         let s = self.s;
-        self.cv.clear([0, 0, 0, 0]);
         let card = Rect::new(MENU_SHADOW, MENU_SHADOW, MENU_W, MENU_H);
-        // Shadow, then the card itself.
-        for k in 1..=MENU_SHADOW as i32 {
-            let k = k as f32;
-            let g = Rect::new(card.x - k, card.y - k + 4.0, card.w + 2.0 * k, card.h + 2.0 * k);
-            self.cv.fill_rrect(g, 26.0 + k, [0, 0, 0, if p.dark { 3 } else { 2 }]);
+        // The shadow and the card never change (twelve big soft rectangles): they are drawn once
+        // per color and copied back on every frame, so the menu answers quickly.
+        let size = (self.cv.width(), self.cv.height());
+        let kept = match &self.ui.menu_bg {
+            Some((img, at, pal)) if *at == size && *pal == p && !self.cv.is_dry() => self.cv.paste_below(img, 0),
+            _ => false,
+        };
+        if !kept {
+            self.cv.clear([0, 0, 0, 0]);
+            // Shadow, then the card itself.
+            for k in 1..=MENU_SHADOW as i32 {
+                let k = k as f32;
+                let g = Rect::new(card.x - k, card.y - k + 4.0, card.w + 2.0 * k, card.h + 2.0 * k);
+                self.cv.fill_rrect(g, 26.0 + k, [0, 0, 0, if p.dark { 3 } else { 2 }]);
+            }
+            self.cv.fill_rrect(card, 26.0, p.card_high);
+            self.cv.stroke_rrect(card, 26.0, 1.0, with_alpha(p.outline, 80));
+            if !self.cv.is_dry() && self.cv.alpha() >= 1.0 {
+                self.ui.menu_bg = self.cv.snapshot_below(0).map(|img| (img, size, p));
+            }
         }
-        self.cv.fill_rrect(card, 26.0, p.card_high);
-        self.cv.stroke_rrect(card, 26.0, 1.0, with_alpha(p.outline, 80));
 
         let phone = self.snap.phone.clone();
         let connected = phone.is_some();

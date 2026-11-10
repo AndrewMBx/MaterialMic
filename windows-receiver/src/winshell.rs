@@ -850,6 +850,11 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         }
         WM_TIMER if wparam == TIMER_BEACON => {
             with_shell(|sh| {
+                // While the menu is open the icon waits: telling Explorer about a new picture many
+                // times a second would make the menu stutter (it shares this thread).
+                if sh.menu.is_some() {
+                    return;
+                }
                 if !sh.beacon_fast && sh.win.is_none() {
                     // Only the tray is running: look for a change of theme or accent color ourselves.
                     sh.dark = crate::accent::apps_use_dark();
@@ -934,7 +939,6 @@ fn destroy_menu() {
             DestroyWindow(menu.hwnd);
         }
     }
-    trim_memory();
 }
 
 /// The panel Windows opens for the tray's hidden icons, if it is showing now.
@@ -1121,8 +1125,12 @@ fn paint_menu(sh: &mut Shell) {
         if gone >= 1.0 {
             let hwnd = win.hwnd;
             sh.menu = None;
-            unsafe { DestroyWindow(hwnd) };
-            trim_memory();
+            // Giving memory back right now would make the next menu wait for it to come back:
+            // it is done a while after, if nothing has opened.
+            unsafe {
+                DestroyWindow(hwnd);
+                SetTimer(sh.tray, TIMER_TRIM, 8000, None);
+            }
             return;
         }
         eased = (1.0 - gone).powi(2) * eased.min(1.0);

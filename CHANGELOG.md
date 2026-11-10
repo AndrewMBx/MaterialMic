@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.69] - 2026-11-10
+
+### Windows (0.0.55)
+- The tray menu answers faster: its shadow and card are drawn once and copied (they were drawn again on every
+  frame), the tray icon stops being updated while the menu is open (Explorer made it stutter), and giving memory
+  back no longer happens at the moment the menu opens or closes.
+
 ## [0.0.68] - 2026-11-10
 
 ### Windows (0.0.54)
