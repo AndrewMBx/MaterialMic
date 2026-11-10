@@ -465,3 +465,31 @@ fn a_frame_that_only_draws_does_not_use_up_the_turn_of_a_slider() {
     // The next frame that looks at the mouse, once the time has passed, sends it.
     assert_eq!(ask(&mut screen, 10_070, 260.0, false, false), 1, "the turn was not used by the drawing frame");
 }
+
+#[test]
+fn a_problem_shows_a_notice_that_floats_over_the_window_and_goes_away() {
+    let mut screen = Screen::new(demo_snapshot());
+    for _ in 0..3 {
+        screen.frame(Input::default());
+    }
+    let band = |screen: &Screen| -> Vec<u8> {
+        // Where the notice sits: just under the title bar, in the middle.
+        let w = screen.cv.width() as usize;
+        let data = screen.cv.pixmap().data();
+        (60..110).flat_map(|y| data[(y * w + w / 2 - 100) * 4..(y * w + w / 2 + 100) * 4].to_vec()).collect()
+    };
+    let before = band(&screen);
+    screen.snap.output.error = true;
+    for _ in 0..6 {
+        screen.frame(Input::default());
+    }
+    if let Ok(dir) = std::env::var("MM_PREVIEW") {
+        screen.cv.pixmap().save_png(format!("{dir}/toast.png")).unwrap();
+    }
+    assert_ne!(band(&screen), before, "the notice is drawn");
+    // After a few seconds it leaves by itself, and the same problem does not bring it back.
+    for _ in 0..40 {
+        screen.frame(Input::default());
+    }
+    assert_eq!(band(&screen), before, "the notice is gone");
+}

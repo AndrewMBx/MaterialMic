@@ -217,6 +217,11 @@ pub struct Ui {
     avatar: Option<(Rect, Color)>,
     /// For each mute bar: the last mute state seen and how many changes it has counted.
     phases: HashMap<u32, (bool, f32)>,
+    /// The notice floating at the top: its text and when it appeared. Nothing under it moves.
+    toast: Option<(&'static str, u64)>,
+    /// What was last seen, so a notice comes once per problem and not on every frame.
+    seen_output_error: bool,
+    seen_failed: bool,
     /// How fast each animated value is moving (they are springs).
     anim_speed: HashMap<u32, f32>,
     holds: HashMap<u32, (f32, u64)>,
@@ -310,6 +315,9 @@ impl Ui {
             anim: HashMap::new(),
             anim_speed: HashMap::new(),
             phases: HashMap::new(),
+            toast: None,
+            seen_output_error: false,
+            seen_failed: false,
             join: 1.0,
             coil: 1.0,
             joining: false,
@@ -538,6 +546,70 @@ impl Frame<'_> {
         let box_ = Rect::new(x, y, w, h);
         self.cv.fill_rrect(box_, 14.0, with_alpha(p.on_surface, a));
         self.text(&text, box_.cx(), box_.cy(), 12.5, Weight::Regular, with_alpha(p.surface, a), Align::Center);
+    }
+
+    /// Problems come as a card that drops in from the top with a little bounce and leaves up after a
+    /// few seconds (or when clicked). It floats over everything, so it never moves what is under it.
+    fn toast_layer(&mut self) {
+        let now = self.input.now_ms;
+        // One notice per problem: when it starts, not on every frame it lasts.
+        let out_error = self.snap.output.error;
+        if out_error && !self.ui.seen_output_error {
+            self.ui.toast = Some((self.s.output_error, now));
+        }
+        self.ui.seen_output_error = out_error;
+        let failed = self.snap.failed.is_some();
+        if failed && !self.ui.seen_failed {
+            self.ui.toast = Some((self.s.failed_hint, now));
+        }
+        self.ui.seen_failed = failed;
+
+        let wid = id("toast");
+        let (text, since) = match self.ui.toast {
+            Some(t) => t,
+            None => return,
+        };
+        let want = now.saturating_sub(since) < 6000;
+        let t = self.spring_with(wid, want as u8 as f32, 300.0, 0.62);
+        if want {
+            self.out.animating = true; // Time has to keep passing.
+        }
+        if !want && t.abs() < 0.01 {
+            self.ui.toast = None;
+            self.ui.anim.remove(&wid);
+            self.ui.anim_speed.remove(&wid);
+            return;
+        }
+        let p = self.pal;
+        let (sw, _) = self.size;
+        let w = (sw - 2.0 * PAD - 24.0).min(460.0);
+        let lines = self.cv.wrap(text, w - 28.0 - 36.0 - 14.0, 13.0, Weight::Regular);
+        let h = (lines.len() as f32 * 17.0 + 26.0).max(52.0);
+        let rest_y = TITLE_H + 8.0;
+        let y = rest_y - (1.0 - t) * (h + rest_y + 20.0);
+        let alpha = (t * 3.0).clamp(0.0, 1.0);
+        let a = (alpha * 255.0) as u8;
+        let box_ = Rect::new((sw - w) / 2.0, y, w, h);
+        let (hover, clicked) = self.click_area(wid ^ 0x51, box_, want);
+        let press = self.anim(wid ^ 0x52, (hover && self.pressed(wid ^ 0x51)) as u8 as f32);
+        let grow = 1.0 - 0.02 * press;
+        let box_ = Rect::new(box_.cx() - box_.w * grow / 2.0, box_.cy() - box_.h * grow / 2.0, box_.w * grow, box_.h * grow);
+        // A soft shadow so it is clearly above the window.
+        self.cv.fill_rrect(Rect::new(box_.x - 1.0, box_.y + 3.0, box_.w + 2.0, box_.h + 2.0), 22.0, with_alpha(p.scrim, (alpha * 70.0) as u8));
+        self.cv.fill_rrect(box_, 22.0, with_alpha(p.error_container, a));
+        if hover {
+            self.cv.fill_rrect(box_, 22.0, with_alpha(p.on_error_container, (alpha * 18.0) as u8));
+        }
+        let icon = (box_.x + 14.0 + 12.0, box_.cy());
+        self.cv.fill_circle(icon.0, icon.1, 12.0, with_alpha(p.error, a));
+        self.text("!", icon.0, icon.1, 15.0, Weight::Semi, with_alpha(p.error_container, a), Align::Center);
+        let top = box_.cy() - (lines.len() as f32 - 1.0) * 8.5;
+        for (k, line) in lines.iter().enumerate() {
+            self.text(line, box_.x + 14.0 + 24.0 + 14.0, top + k as f32 * 17.0, 13.0, Weight::Regular, with_alpha(p.on_error_container, a), Align::Left);
+        }
+        if clicked {
+            self.ui.toast = Some((text, now.saturating_sub(6000)));
+        }
     }
 
     /// Hover, press and click of a clickable area.
@@ -915,6 +987,7 @@ impl Frame<'_> {
         let _ = modal;
         self.window_controls();
         self.tooltip_layer();
+        self.toast_layer();
 
         if self.input.escape {
             if self.snap.pairing.is_some() {
@@ -1311,11 +1384,9 @@ impl Frame<'_> {
             }
             y += 34.0;
         }
-        let failed = self.snap.failed.is_some();
-        let text = if failed { self.s.failed_hint } else { self.s.steps_again };
-        let color = if failed { p.error } else { p.on_surface_variant };
-        for (k, line) in self.cv.wrap(text, r.w - 56.0, 12.5, Weight::Regular).iter().enumerate() {
-            self.text(line, r.x + 28.0, y + 12.0 + k as f32 * 16.0, 12.5, Weight::Regular, color, Align::Left);
+        // "Did not answer" comes as a notice (see `toast_layer`); this line stays the same.
+        for (k, line) in self.cv.wrap(self.s.steps_again, r.w - 56.0, 12.5, Weight::Regular).iter().enumerate() {
+            self.text(line, r.x + 28.0, y + 12.0 + k as f32 * 16.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
         }
     }
 
@@ -1533,9 +1604,9 @@ impl Frame<'_> {
                 self.out.actions.push(Action::GetVbCable);
             }
         } else {
-            let (text, color) = if out.error { (self.s.output_error, p.error) } else { (self.s.output_hint, p.on_surface_variant) };
-            for (k, line) in self.cv.wrap(text, left.w, 12.0, Weight::Regular).iter().enumerate() {
-                self.text(line, left.x + 2.0, y + 8.0 + k as f32 * 15.0, 12.0, Weight::Regular, color, Align::Left);
+            // A device that is not found comes as a notice (see `toast_layer`); the hint stays the same.
+            for (k, line) in self.cv.wrap(self.s.output_hint, left.w, 12.0, Weight::Regular).iter().enumerate() {
+                self.text(line, left.x + 2.0, y + 8.0 + k as f32 * 15.0, 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
             }
         }
 

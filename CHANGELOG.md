@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.62] - 2026-11-10
+
+### Android (0.0.40)
+- Problems (the microphone could not be captured, the PC was not found after a while) now come as a card
+  that drops in from the top with a little bounce, floats over the screen and leaves by itself (or when
+  tapped or swiped up). Nothing on the screen moves because of it: the long red text in the big card is gone.
+
+### Windows receiver (0.0.49)
+- The same on the PC: "device not found" and "the phone did not answer" come as a card that drops in under
+  the title bar, floats over the window and goes away by itself (or when clicked). The hints in the cards
+  keep the same text, so the layout does not change.
+
 ## [0.0.61] - 2026-11-10
 
 ### Android (0.0.39)

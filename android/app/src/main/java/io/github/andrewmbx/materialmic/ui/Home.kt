@@ -86,7 +86,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -137,16 +136,6 @@ internal fun HomeTab(
         }
         wasConnected = connected
         wasShownMuted = shownMuted
-    }
-
-    // After a while of looking, say what usually is wrong instead of searching in silence.
-    var lost by remember { mutableStateOf(false) }
-    LaunchedEffect(connecting) {
-        lost = false
-        if (connecting) {
-            delay(10_000)
-            lost = true
-        }
     }
 
     Row(
@@ -210,7 +199,6 @@ internal fun HomeTab(
             )
             Text(
                 text = when {
-                    connecting && lost -> stringResource(R.string.link_not_found)
                     connecting -> stringResource(R.string.link_searching, link.pcName ?: pcs.firstOrNull { it.id == selectedPcId }?.name ?: "PC")
                     shownMuted -> stringResource(R.string.hero_tap_unmute)
                     connected -> stringResource(R.string.hero_tap_mute)
@@ -218,17 +206,9 @@ internal fun HomeTab(
                     else -> stringResource(R.string.hero_tap_connect)
                 },
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (connecting && lost) MaterialTheme.colorScheme.error else heroText.copy(alpha = 0.72f),
+                color = heroText.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
             )
-            capture.errorRes?.let { error ->
-                Text(
-                    text = stringResource(error),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                )
-            }
             Spacer(Modifier.height(10.dp))
             ConnectSplitButton(
                 running = running,
