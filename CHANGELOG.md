@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.70] - 2026-11-10
+
+### Android (0.0.45)
+- The chip at the top of Home shows the 7-lobed cookie that keeps turning while the audio goes to the PC.
+
+### Windows (0.0.56)
+- The phone chip and the "Phones" button are now one chip: the phone's name with the turning cookie, and a
+  click opens the list of paired phones.
+- The noise gate after the suppressor is off (it was heard as worse); it will return as an option in the
+  advanced settings of the audio tab.
+
 ## [0.0.69] - 2026-11-10
 
 ### Windows (0.0.55)

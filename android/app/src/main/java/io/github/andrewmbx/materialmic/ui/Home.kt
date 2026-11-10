@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -454,8 +455,8 @@ private fun PcChip(link: LinkState, hasPc: Boolean, onClick: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(8.dp).background(dot, CircleShape))
-            Spacer(Modifier.width(10.dp))
+            FlowerDot(color = dot, turning = connected)
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
@@ -466,6 +467,45 @@ private fun PcChip(link: LinkState, hasPc: Boolean, onClick: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Icon(painterResource(R.drawable.ic_computer), contentDescription = stringResource(R.string.tab_pc), modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+/**
+ * The small mark of the chip: a plain dot while nothing is connected, and a seven-lobed cookie that
+ * keeps turning once the audio goes to the PC.
+ */
+@Composable
+private fun FlowerDot(color: Color, turning: Boolean) {
+    val grow by animateFloatAsState(
+        targetValue = if (turning) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = 200f),
+        label = "flowerGrow",
+    )
+    var angle by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(turning) {
+        if (!turning) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            angle = (angle + (now - last) / 1e9f * 0.9f) % (2f * Math.PI.toFloat())
+            last = now
+        }
+    }
+    Canvas(Modifier.size(18.dp)) {
+        val half = size.minDimension / 2f
+        val radius = half * (0.4f + 0.16f * grow.coerceIn(0f, 1.3f))
+        val depth = 0.2f * grow.coerceIn(0f, 1f)
+        val path = Path()
+        val steps = 96
+        for (k in 0..steps) {
+            val a = k.toFloat() / steps * 2f * Math.PI.toFloat()
+            val r = radius * (1f - depth * 0.5f * (1f - kotlin.math.cos(7f * (a - angle))))
+            val x = center.x + r * kotlin.math.cos(a)
+            val y = center.y + r * kotlin.math.sin(a)
+            if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path, color)
     }
 }
 

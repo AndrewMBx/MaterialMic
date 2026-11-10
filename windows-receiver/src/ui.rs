@@ -1200,40 +1200,31 @@ impl Frame<'_> {
             self.ui.prefs_open = true;
         }
         self.tip(id("prefs"), prefs, self.s.tip_prefs);
-        let wide = w >= 700.0;
-        let label = match (wide, self.snap.phones.len()) {
-            (true, 0) => self.s.phones.to_string(),
-            (true, n) => format!("{} · {}", self.s.phones, n),
-            (false, n) => n.to_string(),
-        };
-        let content_w = self.cv.text_width(&label, 13.5, Weight::Semi);
-        let bw = if wide { content_w + 32.0 } else { content_w + 54.0 };
-        let button = Rect::new(prefs.x - 8.0 - bw, prefs.y, bw, 36.0);
-        self.ui.nodrag.push(button);
-        if self.button("phones", button, "", false) {
-            self.ui.phones_open = true;
-        }
-        let fg = p.on_secondary_container;
-        if wide {
-            self.text(&label, button.cx(), button.cy(), 13.5, Weight::Semi, fg, Align::Center);
-        } else {
-            self.cv.icon_phone_small(button.x + 22.0, button.cy(), 22.0, fg);
-            self.text(&label, button.x + 38.0, button.cy(), 13.5, Weight::Semi, fg, Align::Left);
-        }
-
+        // One chip for the phone: who is connected, and a click opens the list of paired phones.
         let connected = self.snap.phone.is_some();
         let text = if connected { self.snap.phone_name.clone() } else { self.s.waiting.to_string() };
-        let max = (button.x - 8.0 - title_right - 44.0).max(60.0);
+        let max = (prefs.x - 8.0 - title_right - 74.0).max(60.0);
         let text = self.cv.fit(&text, max, 13.5, Weight::Semi);
-        // Same height and text size as the Phones button next to it.
-        let cw = self.cv.text_width(&text, 13.5, Weight::Semi) + 46.0;
-        let chip = Rect::new(button.x - 8.0 - cw, prefs.y, cw, 36.0);
+        let cw = self.cv.text_width(&text, 13.5, Weight::Semi) + 70.0;
+        let chip = Rect::new(prefs.x - 8.0 - cw, prefs.y, cw, 36.0);
         self.ui.nodrag.push(chip);
-        let (bg, fg) = if connected { (p.primary_container, p.on_primary_container) } else { (p.card_high, p.on_surface_variant) };
-        self.cv.fill_rrect(chip, 18.0, bg);
+        let cid = id("phone-chip");
+        let (hover, clicked) = self.click_area(cid, chip, true);
+        let press = self.anim(cid ^ 1, (hover && self.pressed(cid)) as u8 as f32);
+        let hov = self.anim(cid ^ 5, hover as u8 as f32);
+        let k = 1.0 - 0.04 * press;
+        let shown = Rect::new(chip.cx() - chip.w * k / 2.0, chip.cy() - chip.h * k / 2.0, chip.w * k, chip.h * k);
+        let bt = self.anim(cid ^ 2, connected as u8 as f32);
+        let bg = lerp(p.card_high, p.primary_container, bt);
+        let fg = lerp(p.on_surface_variant, p.on_primary_container, bt);
+        let radius = 18.0 - 6.0 * press;
+        self.cv.fill_rrect(shown, radius, bg);
+        if hover {
+            self.overlay(shown, radius, 14);
+        }
         // A 7-lobed cookie that keeps turning while a phone is connected, a plain dot when it waits.
         let cc = self.spring_with(id("chip-cookie"), connected as u8 as f32, 200.0, 0.5);
-        let dot = if connected { p.primary } else { p.outline };
+        let dot = lerp(p.outline, p.primary, bt);
         if cc > 0.02 {
             // About 30 frames a second are enough for something this small (see `slow_tick`).
             if connected && !self.input.reduce_motion {
@@ -1243,11 +1234,18 @@ impl Frame<'_> {
                 self.out.slow_tick = true;
             }
             let turn = self.ui.chip_turn;
-            self.cv.fill_flower(chip.x + 19.0, chip.cy(), 3.5 + 3.5 * cc.clamp(0.0, 1.3), 7, 0.2, turn, dot);
+            self.cv.fill_flower(shown.x + 19.0, shown.cy(), 3.5 + 3.5 * cc.clamp(0.0, 1.3), 7, 0.2, turn, dot);
         } else {
-            self.cv.fill_circle(chip.x + 19.0, chip.cy(), 3.5, dot);
+            self.cv.fill_circle(shown.x + 19.0, shown.cy(), 3.5, dot);
         }
-        self.text(&text, chip.x + 33.0, chip.cy(), 13.5, Weight::Semi, fg, Align::Left);
+        self.text(&text, shown.x + 33.0, shown.cy(), 13.5, Weight::Semi, fg, Align::Left);
+        // The arrow says there is a list behind it, and nudges down under the mouse.
+        let nudge = 1.5 * hov;
+        self.cv.icon_chevron_down(shown.right() - 20.0, shown.cy() + nudge, 14.0, fg);
+        self.tip(cid, chip, self.s.phones);
+        if clicked {
+            self.ui.phones_open = true;
+        }
     }
 
     /// Minimize, maximize and close: round, with a color and size change on hover and a close

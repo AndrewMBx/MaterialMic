@@ -7,6 +7,10 @@ use std::collections::VecDeque;
 
 const BLOCK: usize = nnnoiseless::FRAME_SIZE; // 480 samples = 10 ms at 48 kHz
 
+/// The gate is off for now: it was heard as making the sound worse. It comes back as an option in
+/// the advanced settings of the audio tab.
+const GATE_ON: bool = false;
+
 /// RNNoise says for every 10 ms how likely it is a voice. At or above this the gate is open.
 const VOICE: f32 = 0.2;
 /// How long the gate stays open after the last voice (blocks of 10 ms), so the ends of words and
@@ -31,7 +35,7 @@ impl Default for Denoiser {
             states: [DenoiseState::new(), DenoiseState::new()],
             input: [Vec::new(), Vec::new()],
             output: [VecDeque::new(), VecDeque::new()],
-            gate: [FLOOR, FLOOR],
+            gate: [1.0, 1.0],
             hold: [0, 0],
         }
     }
@@ -58,7 +62,7 @@ impl Denoiser {
                 } else {
                     self.hold[c] = self.hold[c].saturating_sub(1);
                 }
-                let target = if self.hold[c] > 0 { 1.0 } else { FLOOR };
+                let target = if !GATE_ON || self.hold[c] > 0 { 1.0 } else { FLOOR };
                 let from = self.gate[c];
                 let to = from + (target - from) * if target > from { 0.7 } else { 0.18 };
                 for (i, sample) in cleaned.iter_mut().enumerate() {
