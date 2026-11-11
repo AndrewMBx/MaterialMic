@@ -682,6 +682,60 @@ impl Canvas {
         }
     }
 
+    /// A curve that lets the high sounds through and drops the low ones (the rumble filter).
+    pub fn icon_highpass(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        let (x, y) = (|v: f32| cx + (v - 12.0) * k, |v: f32| cy + (v - 12.0) * k);
+        let mut pb = PathBuilder::new();
+        pb.move_to(x(2.5), y(20.0));
+        pb.cubic_to(x(8.0), y(20.0), x(9.0), y(7.5), x(13.0), y(7.5));
+        pb.line_to(x(21.5), y(7.5));
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, (1.5 + 1.2 * fill) * k, c);
+        }
+        let w = (1.2 + 1.0 * fill) * k;
+        self.line(x(4.0), y(4.0), x(4.0), y(12.0), w, with_alpha(c, (c[3] as f32 * (0.35 + 0.65 * fill)) as u8));
+    }
+
+    /// Bars with a line across: what is under the line is held back (the gate).
+    pub fn icon_gate(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        let w = (1.6 + 1.4 * fill) * k;
+        for (x, y0, y1) in [(5.0f32, 11.0f32, 15.0f32), (12.0, 3.0, 21.0), (19.0, 9.0, 15.0)] {
+            self.line(cx + (x - 12.0) * k, cy + (y0 - 12.0) * k + w / 2.0, cx + (x - 12.0) * k, cy + (y1 - 12.0) * k - w / 2.0, w, c);
+        }
+        self.line(cx - 10.0 * k, cy + 5.0 * k, cx + 10.0 * k, cy + 5.0 * k, (1.1 + 0.8 * fill) * k, with_alpha(c, (c[3] as f32 * 0.7) as u8));
+    }
+
+    /// Two arrows toward the middle (the compressor).
+    pub fn icon_compress(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        let (x, y) = (|v: f32| cx + (v - 12.0) * k, |v: f32| cy + (v - 12.0) * k);
+        let w = (1.5 + 1.2 * fill) * k;
+        for sign in [-1.0f32, 1.0] {
+            let tip = 12.0 + sign * 2.5;
+            let from = 12.0 + sign * 10.0;
+            self.line(x(12.0), y(from), x(12.0), y(tip), w, c);
+            let mut pb = PathBuilder::new();
+            pb.move_to(x(8.5), y(tip + sign * -3.5));
+            pb.line_to(x(12.0), y(tip));
+            pb.line_to(x(15.5), y(tip + sign * -3.5));
+            if let Some(p) = pb.finish() {
+                self.stroke(&p, w, c);
+            }
+        }
+        self.line(x(4.0), y(12.0), x(20.0), y(12.0), w, with_alpha(c, (c[3] as f32 * (0.4 + 0.6 * fill)) as u8));
+    }
+
+    /// Three sliders with knobs (the equalizer).
+    pub fn icon_eq(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        for (x, knob) in [(5.0f32, 15.0f32), (12.0, 8.0), (19.0, 13.0)] {
+            self.line(cx + (x - 12.0) * k, cy - 9.0 * k, cx + (x - 12.0) * k, cy + 9.0 * k, 1.4 * k, with_alpha(c, (c[3] as f32 * 0.6) as u8));
+            self.fill_circle(cx + (x - 12.0) * k, cy + (knob - 12.0) * k, (2.2 + 0.9 * fill) * k, c);
+        }
+    }
+
     /// A round "i".
     pub fn icon_info(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let r = 0.42 * s;

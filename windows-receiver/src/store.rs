@@ -109,6 +109,9 @@ pub struct Settings {
     /// Automatic gain done on the PC (for a phone whose microphone has none).
     #[serde(default)]
     pub pc_gain: bool,
+    /// The audio treatment (rumble filter, equalizer, gate, compressor, suppressor strength).
+    #[serde(default)]
+    pub fx: crate::fx::Fx,
     /// The window with rounded corners (drawn by us) did not show up once: use the plain Windows
     /// window from now on.
     #[serde(default)]
@@ -174,6 +177,7 @@ impl Default for Settings {
             animations: true,
             classic_window: false,
             pc_gain: false,
+            fx: crate::fx::Fx::default(),
             accent: None,
             send: SendPrefs::default(),
             plain_surfaces: false,
@@ -199,6 +203,8 @@ pub struct Store {
     data: Mutex<Data>,
     /// `Settings::pc_gain`, where the audio thread can read it without locking anything.
     pc_gain: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// `Settings::fx`, for the audio thread.
+    fx: std::sync::Arc<std::sync::RwLock<crate::fx::Fx>>,
 }
 
 impl Store {
@@ -222,9 +228,14 @@ impl Store {
             data.pc_id = hex(&id);
         }
         let pc_gain = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(data.settings.pc_gain));
-        let store = Self { path, data: Mutex::new(data), pc_gain };
+        let fx = std::sync::Arc::new(std::sync::RwLock::new(data.settings.fx.clone().clamped()));
+        let store = Self { path, data: Mutex::new(data), pc_gain, fx };
         store.save()?;
         Ok(store)
+    }
+
+    pub fn fx_handle(&self) -> std::sync::Arc<std::sync::RwLock<crate::fx::Fx>> {
+        self.fx.clone()
     }
 
     pub fn pc_gain_flag(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
@@ -358,6 +369,8 @@ impl Store {
             let mut data = self.data.lock().unwrap();
             change(&mut data.settings);
             self.pc_gain.store(data.settings.pc_gain, std::sync::atomic::Ordering::Relaxed);
+            data.settings.fx = data.settings.fx.clone().clamped();
+            *self.fx.write().unwrap() = data.settings.fx.clone();
             data.settings.clone()
         };
         self.save()?;

@@ -538,3 +538,48 @@ fn the_tray_menu_copies_its_kept_shadow_and_card_exactly() {
     assert!(first.iter().any(|b| *b != 0), "the menu is drawn");
     assert!(first == second, "the copied picture is the drawn one");
 }
+
+#[test]
+fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes() {
+    use materialmic::fx::FxSet;
+    let mut screen = Screen::new(demo_snapshot());
+    // The audio button is the one left of the preferences button.
+    screen.click((520.0, 26.0));
+    for _ in 0..8 {
+        screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() });
+    }
+    if let Ok(dir) = std::env::var("MM_PREVIEW") {
+        screen.cv.pixmap().save_png(format!("{dir}/audio.png")).unwrap();
+    }
+    // With things on and moved: the other look of the page.
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.eq = [5.0, -2.5, 0.0, 3.5, 7.0];
+    snap.prefs.fx.eq_on = true;
+    snap.prefs.fx.gate_on = true;
+    snap.prefs.fx.gate_db = -42.0;
+    snap.prefs.fx.high_pass = true;
+    snap.prefs.fx.strength = 0.7;
+    let mut busy = Screen::new(snap);
+    busy.ui.set_page_for_tests(1);
+    for _ in 0..12 {
+        busy.frame(Input { mouse: (5.0, 300.0), ..Input::default() });
+    }
+    if let Ok(dir) = std::env::var("MM_PREVIEW") {
+        busy.cv.pixmap().save_png(format!("{dir}/audio_on.png")).unwrap();
+    }
+    // The gate's tile is the middle one on the right: turning it on asks for the gate.
+    let found = (60..520).step_by(16).flat_map(|y| [(430.0, y as f32)]).find_map(|at| {
+        let mut probe = Screen::new(demo_snapshot());
+        probe.click((520.0, 26.0));
+        probe.click(at).into_iter().find(|a| matches!(a, Action::Fx(FxSet::GateOn(true))))
+    });
+    assert!(found.is_some(), "the gate can be turned on from its tile");
+    // A band's slider: pressing high up on the 1 kHz band lifts it.
+    let mut probe = Screen::new(demo_snapshot());
+    probe.click((520.0, 26.0));
+    let actions = probe.click((198.0, 170.0));
+    assert!(
+        actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Eq(2, v)) if *v > 3.0)),
+        "the 1 kHz band went up: {actions:?}"
+    );
+}

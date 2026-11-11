@@ -114,8 +114,9 @@ pub struct Snapshot {
     pub phone_name: String,
     /// Set while a phone is connected.
     pub phone: Option<PhoneState>,
-    /// Input levels, 0 to 64.
-    pub levels: [u8; 2],
+    /// Levels, 0 to 64: left and right as they are played, and the sound just before the audio
+    /// treatment (for the gate's marker).
+    pub levels: [u8; 3],
     /// A pairing waiting for an answer: (phone name, 6-digit code).
     pub pairing: Option<(String, String)>,
     pub output: Output,
@@ -150,6 +151,8 @@ pub struct Prefs {
     pub plain_surfaces: bool,
     /// Automatic gain done on the PC.
     pub pc_gain: bool,
+    /// The audio treatment.
+    pub fx: crate::fx::Fx,
     /// The tray and taskbar icon turns red when muted.
     pub tray_red: bool,
     pub mute_sound: bool,
@@ -233,6 +236,8 @@ pub enum Action {
     AccentLive([u8; 3]),
     PlainSurfaces(bool),
     PcGain(bool),
+    /// A change to the audio treatment (applied to what is there now).
+    Fx(crate::fx::FxSet),
     TrayRed(bool),
     PcName(String),
     OpenUrl(String),
@@ -357,17 +362,20 @@ impl App {
     }
 
     /// Just the input levels (0 to 64), cheap enough to ask many times a second.
-    pub fn levels(&self) -> [u8; 2] {
-        let level = match &self.demo {
+    pub fn levels(&self) -> [u8; 3] {
+        let (level, before) = match &self.demo {
             Some(d) if d.connected.load(Ordering::Relaxed) => {
                 let l = d.levels();
-                (l[0] as f32, l[1] as f32)
+                ((l[0] as f32, l[1] as f32), (l[0] * 0.6) as f32)
             }
-            Some(_) => (0.0, 0.0),
-            None => self.server.playback.levels(),
+            Some(_) => ((0.0, 0.0), 0.0),
+            None => {
+                let raw = f32::from_bits(self.server.stats.fx_in_peak.load(Ordering::Relaxed));
+                (self.server.playback.levels(), raw.sqrt())
+            }
         };
         let q = |v: f32| (v.clamp(0.0, 1.0) * 64.0).round() as u8;
-        [q(level.0), q(level.1)]
+        [q(level.0), q(level.1), q(before)]
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -434,7 +442,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
         }
     }
@@ -523,6 +531,9 @@ impl App {
             }
             Action::PcGain(v) => {
                 let _ = self.server.store.update_settings(|s| s.pc_gain = v);
+            }
+            Action::Fx(change) => {
+                let _ = self.server.store.update_settings(|s| s.fx.apply(change));
             }
             Action::PlainSurfaces(v) => {
                 let _ = self.server.store.update_settings(|s| s.plain_surfaces = v);

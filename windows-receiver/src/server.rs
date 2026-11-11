@@ -201,6 +201,8 @@ pub struct Stats {
     /// What the phone is sending now: codec (1 Opus, 2 PCM) and channels, for the window.
     pub codec: AtomicU8,
     pub channels: AtomicU8,
+    /// The peak of the latest audio just before the treatment (f32 bits), for the gate's marker.
+    pub fx_in_peak: AtomicU32,
 }
 
 pub struct Server {
@@ -346,6 +348,7 @@ impl Server {
                 stop: stop.clone(),
                 noise_on: self.noise_on.clone(),
                 pc_gain: self.store.pc_gain_flag(),
+                fx: self.store.fx_handle(),
                 controller: self.controller.clone(),
             };
             thread::spawn(move || receive_audio(input))
@@ -489,6 +492,8 @@ struct AudioInput {
     noise_on: Arc<AtomicBool>,
     /// Automatic gain done here (for a phone that has none).
     pc_gain: Arc<AtomicBool>,
+    /// The audio treatment the person chose.
+    fx: Arc<std::sync::RwLock<crate::fx::Fx>>,
     controller: Arc<Controller>,
 }
 
@@ -503,7 +508,7 @@ fn soft_limit(x: f32) -> f32 {
 }
 
 fn receive_audio(input: AudioInput) {
-    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on, pc_gain, controller } = input;
+    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on, pc_gain, fx, controller } = input;
     let mut boosted: Vec<f32> = Vec::new();
     let mut decoder = match codec {
         Codec::Opus => Decoder::new(
@@ -521,6 +526,9 @@ fn receive_audio(input: AudioInput) {
     let mut agc = crate::agc::Agc::default();
     let mut leveled: Vec<f32> = Vec::new();
     let mut leveling = false;
+    let mut chain = crate::fx::Chain::default();
+    let mut chain_set = crate::fx::Fx::default();
+    let mut treated: Vec<f32> = Vec::new();
     // The delay follows the network: 4x the jitter plus one packet, rising fast and falling slowly.
     let mut last_arrival: Option<Instant> = None;
     let mut last_frames = FRAME;
@@ -620,6 +628,15 @@ fn receive_audio(input: AudioInput) {
         last_frames = frames;
 
         let samples = &pcm[..frames * channels];
+        // New treatment settings, when there are some.
+        {
+            let wanted = fx.read().unwrap();
+            if *wanted != chain_set {
+                chain_set = wanted.clone();
+                chain.configure(&chain_set);
+                denoiser.set_strength(chain_set.strength);
+            }
+        }
         let mut cleaned: Option<Vec<f32>> = None;
         if noise_on.load(Ordering::Relaxed) {
             denoising = true;
@@ -629,6 +646,13 @@ fn receive_audio(input: AudioInput) {
             denoising = false;
         }
         let mut out: &[f32] = cleaned.as_deref().unwrap_or(samples);
+        stats.fx_in_peak.store(out.iter().fold(0.0f32, |m, x| m.max(x.abs())).to_bits(), Ordering::Relaxed);
+        if !chain_set.is_neutral() {
+            treated.clear();
+            treated.extend_from_slice(out);
+            chain.process(&mut treated, channels);
+            out = &treated;
+        }
         if pc_gain.load(Ordering::Relaxed) {
             leveling = true;
             leveled.clear();

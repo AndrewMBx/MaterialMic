@@ -7,7 +7,7 @@ use materialmic::theme::palette;
 use materialmic::ui::{Input, Ui, DEFAULT_SIZE};
 use std::time::Instant;
 
-fn snap(levels: [u8; 2]) -> Snapshot {
+fn snap(levels: [u8; 3]) -> Snapshot {
     Snapshot {
         pc_name: "DESKTOP".into(), phone_name: "Galaxy".into(),
         phone: Some(PhoneState { muted: false, volume: 1.0, echo: true, noise: true, gain: false, stereo: false, low_latency: false, bitrate: 0, can_echo: true, can_gain: true, can_stereo: true, mic: None, mics: (0..9).map(|i| (i, format!("Microfone {i}"))).collect() }),
@@ -16,7 +16,7 @@ fn snap(levels: [u8; 2]) -> Snapshot {
         monitor: Monitor { enabled: false, device: String::new(), volume: 1.0, error: false },
         phones: vec![("a".into(), "Galaxy".into())], nearby: vec![], trying: None, failed: None,
         stats: StatsView { codec: 1, channels: 1, delay_ms: 40, lost: 0, jitter_ms: 1.2 },
-        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }], close_to_tray: true, pc_name: String::new(), theme: 0, animations: true, classic_window: false, accent: None, send: Default::default(), plain_surfaces: false, pc_gain: false, tray_red: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
+        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }], close_to_tray: true, pc_name: String::new(), theme: 0, animations: true, classic_window: false, accent: None, send: Default::default(), plain_surfaces: false, pc_gain: false, fx: Default::default(), tray_red: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
         version: "x", pairing: None,
     }
 }
@@ -50,7 +50,7 @@ fn main() {
             return;
         }
         let (mut cv, mut ui) = mk();
-        let sn = snap([10, 20]);
+        let sn = snap([10, 20, 10]);
         let mut now = 5000u64;
         setup(&mut ui, &mut cv, &sn, &mut now);
         let n = frames;

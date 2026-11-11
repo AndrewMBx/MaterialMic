@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.71] - 2026-11-11
+
+### Windows (0.0.57)
+- New page **Audio treatment** (button next to preferences in the header), done on the PC after the noise
+  suppressor: rumble filter (40-300 Hz), five band equalizer (100 Hz to 9 kHz, +-12 dB), noise gate with a level
+  the person sets and a mark showing the volume now, compressor, and how strong the suppressor is (100% to the
+  original sound). Everything is off at first, and with all of it off the sound is not touched.
+- The old fixed gate after the suppressor is gone (replaced by the adjustable one).
+
 ## [0.0.70] - 2026-11-10
 
 ### Android (0.0.45)

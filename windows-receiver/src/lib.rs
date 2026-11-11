@@ -9,6 +9,7 @@ pub mod chime;
 pub mod crypto;
 pub mod agc;
 pub mod denoise;
+pub mod fx;
 pub mod gfx;
 pub mod icon;
 pub mod beacon;

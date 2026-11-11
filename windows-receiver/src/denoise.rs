@@ -7,26 +7,15 @@ use std::collections::VecDeque;
 
 const BLOCK: usize = nnnoiseless::FRAME_SIZE; // 480 samples = 10 ms at 48 kHz
 
-/// The gate is off for now: it was heard as making the sound worse. It comes back as an option in
-/// the advanced settings of the audio tab.
-const GATE_ON: bool = false;
-
-/// RNNoise says for every 10 ms how likely it is a voice. At or above this the gate is open.
-const VOICE: f32 = 0.2;
-/// How long the gate stays open after the last voice (blocks of 10 ms), so the ends of words and
-/// quiet syllables are not cut.
-const HOLD: u32 = 30;
-/// How far the sound is brought down when there is no voice (about -10 dB): what RNNoise could not
-/// take out (keys, a fan's rumble between words) is far below the voice.
-const FLOOR: f32 = 0.3;
-
 pub struct Denoiser {
     states: [Box<DenoiseState<'static>>; 2],
     input: [Vec<f32>; 2],
     output: [VecDeque<f32>; 2],
-    /// The gate after the cleaner: its gain now, and how many blocks it stays open.
-    gate: [f32; 2],
-    hold: [u32; 2],
+    /// The block before the one being cleaned, for each channel: the cleaner answers one block late,
+    /// so this is the sound that matches what comes out (for mixing some of the original back).
+    previous: [[f32; BLOCK]; 2],
+    /// 1: only the cleaned sound; less lets some of the original through.
+    strength: f32,
 }
 
 impl Default for Denoiser {
@@ -35,8 +24,8 @@ impl Default for Denoiser {
             states: [DenoiseState::new(), DenoiseState::new()],
             input: [Vec::new(), Vec::new()],
             output: [VecDeque::new(), VecDeque::new()],
-            gate: [1.0, 1.0],
-            hold: [0, 0],
+            previous: [[0.0; BLOCK]; 2],
+            strength: 1.0,
         }
     }
 }
@@ -54,21 +43,13 @@ impl Denoiser {
             while self.input[c].len() >= BLOCK {
                 let block: Vec<f32> = self.input[c].drain(..BLOCK).collect();
                 let mut cleaned = [0f32; BLOCK];
-                let voice = self.states[c].process_frame(&mut cleaned, &block);
-                // After the cleaner, a gate that follows its own idea of "voice": opens at once,
-                // closes slowly, and never all the way (so nothing sounds cut off).
-                if voice >= VOICE {
-                    self.hold[c] = HOLD;
-                } else {
-                    self.hold[c] = self.hold[c].saturating_sub(1);
+                let _voice = self.states[c].process_frame(&mut cleaned, &block);
+                if self.strength < 0.999 {
+                    for (o, d) in cleaned.iter_mut().zip(self.previous[c].iter()) {
+                        *o = *o * self.strength + *d * (1.0 - self.strength);
+                    }
                 }
-                let target = if !GATE_ON || self.hold[c] > 0 { 1.0 } else { FLOOR };
-                let from = self.gate[c];
-                let to = from + (target - from) * if target > from { 0.7 } else { 0.18 };
-                for (i, sample) in cleaned.iter_mut().enumerate() {
-                    *sample *= from + (to - from) * (i as f32 + 1.0) / BLOCK as f32;
-                }
-                self.gate[c] = to;
+                self.previous[c].copy_from_slice(&block);
                 self.output[c].extend(cleaned);
             }
         }
@@ -81,8 +62,48 @@ impl Denoiser {
         out
     }
 
+    /// How much of the cleaning is kept (1: all of it).
+    pub fn set_strength(&mut self, strength: f32) {
+        self.strength = strength.clamp(0.0, 1.0);
+    }
+
     /// Forget buffered audio (when switched off or the stream restarts).
     pub fn reset(&mut self) {
+        let strength = self.strength;
         *self = Self::default();
+        self.strength = strength;
+    }
+}
+
+#[cfg(test)]
+mod lag {
+    use super::*;
+    #[test]
+    fn the_cleaner_answers_one_block_late_which_is_what_the_mix_relies_on() {
+        let mut d = Denoiser::default();
+        let n = 48000;
+        // Harmonic, voice-like tone with a changing envelope.
+        let x: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f32 / 48000.0;
+                let env = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * 3.0 * t).sin();
+                        // A deterministic noise (no period to confuse the lag).
+                let mut z = (i as u32).wrapping_mul(2654435761).wrapping_add(12345);
+                z ^= z >> 15;
+                z = z.wrapping_mul(2246822519);
+                z ^= z >> 13;
+                ((z % 20000) as f32 / 10000.0 - 1.0) * 0.1 * (0.5 + 0.5 * env)
+            })
+            .collect();
+        let mut y = Vec::new();
+        for c in x.chunks(960) {
+            y.extend(d.process(c, 1));
+        }
+        let mut best = (0usize, 0f32);
+        for lag in 0..1200usize {
+            let s: f32 = (6000..40000).map(|i| x[i - lag] * y[i]).sum();
+            if s > best.1 { best = (lag, s); }
+        }
+        assert_eq!(best.0, BLOCK, "the original that matches the output is one block back");
     }
 }
