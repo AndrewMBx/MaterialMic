@@ -736,6 +736,37 @@ impl Canvas {
         }
     }
 
+    /// A line through the points.
+    pub fn stroke_poly(&mut self, pts: &[(f32, f32)], width: f32, c: Color) {
+        let mut pb = PathBuilder::new();
+        for (i, (x, y)) in pts.iter().enumerate() {
+            if i == 0 {
+                pb.move_to(*x, *y);
+            } else {
+                pb.line_to(*x, *y);
+            }
+        }
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, width, c);
+        }
+    }
+
+    /// The area inside the points (closed).
+    pub fn fill_poly(&mut self, pts: &[(f32, f32)], c: Color) {
+        let mut pb = PathBuilder::new();
+        for (i, (x, y)) in pts.iter().enumerate() {
+            if i == 0 {
+                pb.move_to(*x, *y);
+            } else {
+                pb.line_to(*x, *y);
+            }
+        }
+        pb.close();
+        if let Some(p) = pb.finish() {
+            self.fill(&p, c);
+        }
+    }
+
     /// A round "i".
     pub fn icon_info(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let r = 0.42 * s;

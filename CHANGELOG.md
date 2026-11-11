@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.72] - 2026-11-11
+
+### Windows (0.0.58)
+- The audio treatment page has two modes: **Simple** and **Advanced**.
+- Simple: ready-made settings (clear voice, podcast, call, noisy room) and "adjust to my voice" (speak for a few
+  seconds and the equalizer is set toward a clear, present voice), plus the five sliders and the three effects.
+- Advanced: a parametric equalizer drawn over the live spectrum of the sound, up to 8 draggable points (bell,
+  low and high shelf, high and low pass, notch), wheel over a point for its width, and exact frequency, gain and
+  width below. The gate has an automatic mode that follows the room's noise, and attack, hold, release and
+  reduction; the compressor has threshold, ratio, attack, release and makeup with a curve showing what it does;
+  and a tab for the suppressor strength.
+- The spectrum is only computed while the equalizer is on screen.
+
 ## [0.0.71] - 2026-11-11
 
 ### Windows (0.0.57)

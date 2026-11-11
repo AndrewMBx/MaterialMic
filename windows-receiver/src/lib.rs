@@ -17,6 +17,7 @@ pub mod logo;
 pub mod output;
 pub mod playback;
 pub mod server;
+pub mod spectrum;
 pub mod store;
 pub mod strings;
 pub mod theme;

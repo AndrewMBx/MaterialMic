@@ -539,47 +539,119 @@ fn the_tray_menu_copies_its_kept_shadow_and_card_exactly() {
     assert!(first == second, "the copied picture is the drawn one");
 }
 
+fn fake_spectrum() -> Vec<u8> {
+    use materialmic::spectrum::{bin_hz, db_to_byte, BINS};
+    (0..BINS)
+        .map(|i| {
+            let hz = bin_hz(i);
+            // A voice: strong around 200 Hz, falling toward the treble, with a bump at 3 kHz.
+            let db = -28.0 - 14.0 * (hz / 200.0).log2().abs().min(6.0) - 6.0 * ((hz / 3000.0).log2().abs() < 0.6) as u8 as f32 * -1.0;
+            db_to_byte(db - (i % 7) as f32)
+        })
+        .collect()
+}
+
+fn save(screen: &Screen, name: &str) {
+    if let Ok(dir) = std::env::var("MM_PREVIEW") {
+        screen.cv.pixmap().save_png(format!("{dir}/{name}.png")).unwrap();
+    }
+}
+
+fn settle(screen: &mut Screen) {
+    for _ in 0..12 {
+        screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() });
+    }
+}
+
 #[test]
 fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes() {
     use materialmic::fx::FxSet;
     let mut screen = Screen::new(demo_snapshot());
     // The audio button is the one left of the preferences button.
     screen.click((520.0, 26.0));
-    for _ in 0..8 {
-        screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() });
-    }
-    if let Ok(dir) = std::env::var("MM_PREVIEW") {
-        screen.cv.pixmap().save_png(format!("{dir}/audio.png")).unwrap();
-    }
+    settle(&mut screen);
+    save(&screen, "audio");
     // With things on and moved: the other look of the page.
     let mut snap = demo_snapshot();
-    snap.prefs.fx.eq = [5.0, -2.5, 0.0, 3.5, 7.0];
     snap.prefs.fx.eq_on = true;
+    snap.prefs.fx.bands[0].gain = 5.0;
+    snap.prefs.fx.bands[1].gain = -2.5;
+    snap.prefs.fx.bands[3].gain = 3.5;
+    snap.prefs.fx.bands[4].gain = 7.0;
     snap.prefs.fx.gate_on = true;
+    snap.prefs.fx.gate_auto = false;
     snap.prefs.fx.gate_db = -42.0;
     snap.prefs.fx.high_pass = true;
+    snap.prefs.fx.comp_on = true;
     snap.prefs.fx.strength = 0.7;
-    let mut busy = Screen::new(snap);
+    let mut busy = Screen::new(snap.clone());
     busy.ui.set_page_for_tests(1);
-    for _ in 0..12 {
-        busy.frame(Input { mouse: (5.0, 300.0), ..Input::default() });
+    settle(&mut busy);
+    save(&busy, "audio_on");
+    // The advanced page, each tab.
+    snap.prefs.fx.advanced = true;
+    snap.spectrum = fake_spectrum();
+    snap.gate_db = -48.0;
+    for (tab, name) in ["audio_adv_eq", "audio_adv_gate", "audio_adv_comp", "audio_adv_supp"].iter().enumerate() {
+        let mut adv = Screen::new(snap.clone());
+        adv.ui.set_page_for_tests(1);
+        adv.ui.set_audio_tab_for_tests(tab as u8);
+        settle(&mut adv);
+        save(&adv, name);
     }
-    if let Ok(dir) = std::env::var("MM_PREVIEW") {
-        busy.cv.pixmap().save_png(format!("{dir}/audio_on.png")).unwrap();
-    }
-    // The gate's tile is the middle one on the right: turning it on asks for the gate.
-    let found = (60..520).step_by(16).flat_map(|y| [(430.0, y as f32)]).find_map(|at| {
+    // The gate's tile is on the right of the simple page: turning it on asks for the gate.
+    let found = (60..520).step_by(16).find_map(|y| {
         let mut probe = Screen::new(demo_snapshot());
         probe.click((520.0, 26.0));
-        probe.click(at).into_iter().find(|a| matches!(a, Action::Fx(FxSet::GateOn(true))))
+        probe.click((430.0, y as f32)).into_iter().find(|a| matches!(a, Action::Fx(FxSet::GateOn(true))))
     });
     assert!(found.is_some(), "the gate can be turned on from its tile");
     // A band's slider: pressing high up on the 1 kHz band lifts it.
     let mut probe = Screen::new(demo_snapshot());
     probe.click((520.0, 26.0));
-    let actions = probe.click((198.0, 170.0));
+    let actions = probe.click((198.0, 320.0));
     assert!(
         actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Eq(2, v)) if *v > 3.0)),
         "the 1 kHz band went up: {actions:?}"
     );
+    // The mode switch asks for the advanced page.
+    let mut probe = Screen::new(demo_snapshot());
+    probe.click((520.0, 26.0));
+    let actions = probe.click((200.0, 76.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Advanced(true)))), "{actions:?}");
+}
+
+#[test]
+fn dragging_a_point_of_the_equalizer_changes_its_band_and_the_buttons_ask_for_their_changes() {
+    use materialmic::fx::FxSet;
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.advanced = true;
+    snap.spectrum = fake_spectrum();
+    let mut screen = Screen::new(snap);
+    screen.ui.set_page_for_tests(1);
+    settle(&mut screen);
+    // The 1 kHz point (the third) is on the 0 dB line: pull it up.
+    let node = (412.0, 267.0);
+    screen.frame(Input { mouse: node, ..Input::default() });
+    screen.frame(Input { mouse: node, down: true, pressed: true, ..Input::default() });
+    screen.frame(Input { mouse: (412.0, 235.0), down: true, ..Input::default() });
+    let actions = screen.frame(Input { mouse: (412.0, 220.0), released: true, ..Input::default() });
+    let lifted = actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Band(2, b)) if b.gain > 3.0 && (b.hz / 1000.0 - 1.0).abs() < 0.1));
+    assert!(lifted, "the third band went up: {actions:?}");
+    save(&screen, "audio_adv_drag");
+    // "+ Banda" adds one; a ready-made setting and the voice match ask for theirs.
+    let mut screen = Screen::new({
+        let mut s = demo_snapshot();
+        s.prefs.fx.advanced = true;
+        s
+    });
+    screen.ui.set_page_for_tests(1);
+    let actions = screen.click((520.0, 438.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::AddBand(_)))), "{actions:?}");
+    let mut simple = Screen::new(demo_snapshot());
+    simple.ui.set_page_for_tests(1);
+    assert!(simple.click((110.0, 176.0)).iter().any(|a| matches!(a, Action::Fx(FxSet::Preset(0)))));
+    let mut voice = Screen::new(demo_snapshot());
+    voice.ui.set_page_for_tests(1);
+    assert!(voice.click((577.0, 137.0)).iter().any(|a| matches!(a, Action::VoiceCalibrate)));
 }

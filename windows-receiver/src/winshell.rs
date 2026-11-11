@@ -2262,6 +2262,19 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                             sh.snap.levels = levels;
                             sh.stale = true;
                         }
+                        // The equalizer's graph (and the gate's mark) follow the sound while shown;
+                        // asking for the spectrum is also what makes the receiver compute it.
+                        if sh.win.as_ref().is_some_and(|w| w.ui.wants_spectrum()) {
+                            let spectrum = sh.app.spectrum();
+                            let gate = sh.app.gate_db();
+                            if spectrum != sh.snap.spectrum || (gate - sh.snap.gate_db).abs() > 0.2 {
+                                sh.snap.spectrum = spectrum;
+                                sh.snap.gate_db = gate;
+                                sh.stale = true;
+                            }
+                        } else if !sh.snap.spectrum.is_empty() {
+                            sh.snap.spectrum.clear();
+                        }
                         if sh.stale && unsafe { IsIconic(hwnd) } == 0 && paint_allowed(sh) {
                             sh.stale = false;
                             invalidate(hwnd);

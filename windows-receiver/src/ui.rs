@@ -10,6 +10,7 @@ use crate::strings::Strings;
 use crate::theme::Palette;
 use std::collections::HashMap;
 
+mod audio;
 mod prefs;
 
 /// The smallest size (logical pixels) at which everything still fits, and the usual size.
@@ -179,6 +180,11 @@ pub struct Ui {
     phones_open: bool,
     /// 0 is the main window, 1 the audio treatment.
     page: u8,
+    /// In the advanced audio page: which tab (0 equalizer, 1 gate, 2 compressor, 3 suppressor), and the equalizer band being edited.
+    audio_tab: u8,
+    eq_sel: usize,
+    /// The page is showing the spectrum (so the window should ask for it).
+    spectrum_wanted: bool,
     prefs_open: bool,
     /// Waiting for the person to press the new shortcut.
     capturing: Option<usize>,
@@ -340,6 +346,9 @@ impl Ui {
             anim_speed: HashMap::new(),
             tip_shown: 0,
             page: 0,
+            audio_tab: 0,
+            eq_sel: 0,
+            spectrum_wanted: false,
             menu_bg: None,
             chip_turn: 0.0,
             phases: HashMap::new(),
@@ -450,9 +459,18 @@ impl Ui {
         self.run_frame(cv, snap, input, false)
     }
 
+    /// The page is showing the spectrum of the sound.
+    pub fn wants_spectrum(&self) -> bool {
+        self.page == 1 && self.spectrum_wanted
+    }
+
     /// Shows a page without a click (for the picture tests).
     pub fn set_page_for_tests(&mut self, page: u8) {
         self.page = page;
+    }
+
+    pub fn set_audio_tab_for_tests(&mut self, tab: u8) {
+        self.audio_tab = tab;
     }
 
     /// The same, for the tray menu's window.
@@ -1419,127 +1437,6 @@ impl Frame<'_> {
         self.text(&line, PAD + 4.0 + edge, r.cy(), 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
         let v = format!("v{}", self.snap.version);
         self.text(&v, r.right() - PAD - 4.0 - edge, r.cy(), 12.0, Weight::Regular, p.on_surface_variant, Align::Right);
-    }
-
-    // ----- the audio treatment -----------------------------------------------------------
-
-    fn audio_page(&mut self, content: Rect) {
-        let p = self.pal;
-        let fx = self.snap.prefs.fx.clone();
-        let strip_h = 92.0;
-        let top_h = (content.h - GAP - strip_h).max(250.0);
-        let left_w = ((content.w - GAP) * 0.54).round();
-        let eq_card = Rect::new(content.x, content.y, left_w, top_h);
-        let fx_card = Rect::new(content.x + left_w + GAP, content.y, content.w - left_w - GAP, top_h);
-        let strip = Rect::new(content.x, content.y + top_h + GAP, content.w, strip_h);
-        self.card(eq_card);
-        self.card(fx_card);
-        self.card(strip);
-
-        // --- the equalizer
-        self.text(self.s.eq_title, eq_card.x + 22.0, eq_card.y + 30.0, 16.0, Weight::Semi, p.on_surface, Align::Left);
-        let flat = Rect::new(eq_card.right() - 22.0 - 76.0, eq_card.y + 14.0, 76.0, 32.0);
-        let any = fx.eq.iter().any(|g| g.abs() > 0.05);
-        if any && self.text_button("eq-flat", flat, self.s.eq_flat) {
-            self.out.actions.push(Action::Fx(crate::fx::FxSet::EqFlat));
-        }
-        let cols = 5.0;
-        let col_w = (eq_card.w - 24.0) / cols;
-        let (top, bottom) = (eq_card.y + 86.0, eq_card.bottom() - 52.0);
-        let names = ["100", "320", "1k", "3,2k", "9k"];
-        for i in 0..5 {
-            let cx = eq_card.x + 12.0 + col_w * (i as f32 + 0.5);
-            let slider = Rect::new(cx - 14.0, top, 28.0, (bottom - top).max(40.0));
-            if let Some(v) = self.vslider(&format!("eq-{i}"), slider, fx.eq[i], -crate::fx::EQ_RANGE, crate::fx::EQ_RANGE) {
-                self.out.actions.push(Action::Fx(crate::fx::FxSet::Eq(i, v)));
-            }
-            let shown = self.held(id(&format!("eq-{i}")), fx.eq[i]);
-            let label = if shown.abs() < 0.05 { "0".to_string() } else { format!("{shown:+.1}").replace('.', ",") };
-            let lit = shown.abs() >= 0.05;
-            self.text(&label, cx, top - 18.0, 12.5, Weight::Semi, if lit { p.primary } else { p.on_surface_variant }, Align::Center);
-            self.text(names[i], cx, bottom + 26.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Center);
-        }
-
-        // --- the three effects, each a toggle with its own slider
-        let rows = 3.0;
-        let pad = 16.0;
-        let row_h = (fx_card.h - 2.0 * pad - (rows - 1.0) * 10.0) / rows;
-        let level_db = if self.snap.levels[2] == 0 { -90.0 } else { 40.0 * (self.snap.levels[2] as f32 / 64.0).log10() };
-        for i in 0..3 {
-            let y = fx_card.y + pad + (row_h + 10.0) * i as f32;
-            let tile = Rect::new(fx_card.x + pad, y, fx_card.w - 2.0 * pad, 52.0_f32.min(row_h * 0.55));
-            let (name, label, icon, on) = match i {
-                0 => ("fx-hp", self.s.fx_highpass, TileIcon::HighPass, fx.high_pass),
-                1 => ("fx-gate", self.s.fx_gate, TileIcon::Gate, fx.gate_on),
-                _ => ("fx-comp", self.s.fx_comp, TileIcon::Compress, fx.comp_on),
-            };
-            if let Some(v) = self.toggle_tile(name, tile, label, icon, on, true) {
-                use crate::fx::FxSet::*;
-                self.out.actions.push(Action::Fx(match i {
-                    0 => HighPass(v),
-                    1 => GateOn(v),
-                    _ => CompOn(v),
-                }));
-            }
-            if i == 1 {
-                self.tip(id("fx-gate-tip"), tile, self.s.fx_gate_hint);
-            }
-            let sl = Rect::new(tile.x + 6.0, tile.bottom() + (row_h - tile.h) / 2.0 - 14.0, tile.w - 12.0 - 62.0, 28.0);
-            // Off: the slider is still there to set, but quieter.
-            let before = self.cv.alpha();
-            if !on {
-                self.cv.set_alpha(before * 0.55);
-            }
-            use crate::fx::FxSet::*;
-            let (value, shown_text, change): (f32, String, Option<Action>) = match i {
-                0 => {
-                    let v = self.slider("fx-hp-hz", sl, fx.high_pass_hz - 40.0, 260.0, true);
-                    let shown = self.held(id("fx-hp-hz"), fx.high_pass_hz - 40.0) + 40.0;
-                    (shown, format!("{} Hz", shown.round()), v.map(|v| Action::Fx(HighPassHz(v + 40.0))))
-                }
-                1 => {
-                    let v = self.slider("fx-gate-db", sl, fx.gate_db + 80.0, 70.0, true);
-                    let shown = self.held(id("fx-gate-db"), fx.gate_db + 80.0) - 80.0;
-                    (shown, format!("{} dB", shown.round()), v.map(|v| Action::Fx(GateDb(v - 80.0))))
-                }
-                _ => {
-                    let v = self.slider("fx-comp-amount", sl, fx.comp_amount, 1.0, true);
-                    let shown = self.held(id("fx-comp-amount"), fx.comp_amount);
-                    (shown, format!("{}%", (shown * 100.0).round()), v.map(|v| Action::Fx(CompAmount(v))))
-                }
-            };
-            let _ = value;
-            if let Some(a) = change {
-                self.out.actions.push(a);
-            }
-            self.text(&shown_text, tile.right() - 4.0, sl.cy(), 13.0, Weight::Semi, p.primary, Align::Right);
-            // Where the sound is now, along the gate's slider.
-            if i == 1 && on {
-                let t = ((level_db + 80.0) / 70.0).clamp(0.0, 1.0);
-                let mx = sl.x + t * sl.w;
-                let above = level_db >= fx.gate_db;
-                self.cv.fill_rrect(Rect::new(mx - 1.5, sl.y - 5.0, 3.0, sl.h + 10.0), 1.5, if above { p.on_surface } else { p.outline });
-            }
-            self.cv.set_alpha(before);
-        }
-
-        // --- the strength of the suppressor, and a way back
-        self.text(self.s.fx_strength, strip.x + 24.0, strip.y + 28.0, 14.0, Weight::Semi, p.on_surface, Align::Left);
-        let strength_tip = Rect::new(strip.x + 24.0, strip.y + 12.0, 300.0, 32.0);
-        self.tip(id("fx-strength-tip"), strength_tip, self.s.fx_strength_hint);
-        let reset_w = 132.0;
-        let sl = Rect::new(strip.x + 24.0, strip.y + 56.0, strip.w - 48.0 - reset_w - 76.0, 28.0);
-        if let Some(v) = self.slider("fx-strength", sl, fx.strength, 1.0, true) {
-            self.out.actions.push(Action::Fx(crate::fx::FxSet::Strength(v)));
-        }
-        let shown = self.held(id("fx-strength"), fx.strength);
-        self.text(&format!("{}%", (shown * 100.0).round()), sl.right() + 56.0, sl.cy(), 13.0, Weight::Semi, p.primary, Align::Right);
-        if fx != crate::fx::Fx::default() {
-            let reset = Rect::new(strip.right() - 24.0 - reset_w, strip.y + 14.0, reset_w, 36.0);
-            if self.button("fx-reset", reset, self.s.fx_reset, false) {
-                self.out.actions.push(Action::Fx(crate::fx::FxSet::Reset));
-            }
-        }
     }
 
     // ----- left column: the phone's microphone and listening ---------------------------

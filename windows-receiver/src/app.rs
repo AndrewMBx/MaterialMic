@@ -117,6 +117,9 @@ pub struct Snapshot {
     /// Levels, 0 to 64: left and right as they are played, and the sound just before the audio
     /// treatment (for the gate's marker).
     pub levels: [u8; 3],
+    /// The spectrum bars (empty unless the window is showing it) and where the gate closes now (dB).
+    pub spectrum: Vec<u8>,
+    pub gate_db: f32,
     /// A pairing waiting for an answer: (phone name, 6-digit code).
     pub pairing: Option<(String, String)>,
     pub output: Output,
@@ -216,6 +219,8 @@ pub struct StatsView {
     pub delay_ms: usize,
     pub lost: u64,
     pub jitter_ms: f32,
+    /// Milliseconds left of measuring the voice for the equalizer.
+    pub calib_left_ms: u32,
 }
 
 /// What a button in the window asks for.
@@ -238,6 +243,8 @@ pub enum Action {
     PcGain(bool),
     /// A change to the audio treatment (applied to what is there now).
     Fx(crate::fx::FxSet),
+    /// Measure the person's voice for a few seconds and set the equalizer to suit it.
+    VoiceCalibrate,
     TrayRed(bool),
     PcName(String),
     OpenUrl(String),
@@ -362,6 +369,17 @@ impl App {
     }
 
     /// Just the input levels (0 to 64), cheap enough to ask many times a second.
+    /// The spectrum bars; asking for them is what turns the analysis on.
+    pub fn spectrum(&self) -> Vec<u8> {
+        self.server.stats.analyzer_seen_ms.store(crate::server::clock_ms(), Ordering::Relaxed);
+        self.server.stats.spectrum.lock().unwrap().clone()
+    }
+
+    /// Where the gate closes now, in dB.
+    pub fn gate_db(&self) -> f32 {
+        f32::from_bits(self.server.stats.gate_db.load(Ordering::Relaxed))
+    }
+
     pub fn levels(&self) -> [u8; 3] {
         let (level, before) = match &self.demo {
             Some(d) if d.connected.load(Ordering::Relaxed) => {
@@ -412,6 +430,8 @@ impl App {
             phone_name,
             phone: phone_state,
             levels: self.levels(),
+            spectrum: Vec::new(),
+            gate_db: self.gate_db(),
             pairing: self.ui.current(),
             output: Output {
                 devices: self.devices(),
@@ -441,6 +461,7 @@ impl App {
                 delay_ms: self.server.playback.target_ms(),
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
+                calib_left_ms: stats.calib_ms.load(Ordering::Relaxed),
             },
             prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
@@ -531,6 +552,9 @@ impl App {
             }
             Action::PcGain(v) => {
                 let _ = self.server.store.update_settings(|s| s.pc_gain = v);
+            }
+            Action::VoiceCalibrate => {
+                self.server.stats.calib_ms.store(6000, Ordering::Relaxed);
             }
             Action::Fx(change) => {
                 let _ = self.server.store.update_settings(|s| s.fx.apply(change));

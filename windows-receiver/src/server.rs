@@ -203,6 +203,18 @@ pub struct Stats {
     pub channels: AtomicU8,
     /// The peak of the latest audio just before the treatment (f32 bits), for the gate's marker.
     pub fx_in_peak: AtomicU32,
+    /// The level (dB, f32 bits) under which the gate is closing the sound now.
+    pub gate_db: AtomicU32,
+    /// When the window last asked for the spectrum (milliseconds of the clock), and the bars.
+    pub analyzer_seen_ms: AtomicU64,
+    pub spectrum: std::sync::Mutex<Vec<u8>>,
+    /// Milliseconds left of measuring the person's voice for the equalizer (0: not measuring).
+    pub calib_ms: AtomicU32,
+}
+
+/// A clock in milliseconds that only the audio and the window compare with each other.
+pub fn clock_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 pub struct Server {
@@ -349,6 +361,7 @@ impl Server {
                 noise_on: self.noise_on.clone(),
                 pc_gain: self.store.pc_gain_flag(),
                 fx: self.store.fx_handle(),
+                store: self.store.clone(),
                 controller: self.controller.clone(),
             };
             thread::spawn(move || receive_audio(input))
@@ -494,6 +507,7 @@ struct AudioInput {
     pc_gain: Arc<AtomicBool>,
     /// The audio treatment the person chose.
     fx: Arc<std::sync::RwLock<crate::fx::Fx>>,
+    store: Arc<Store>,
     controller: Arc<Controller>,
 }
 
@@ -508,7 +522,7 @@ fn soft_limit(x: f32) -> f32 {
 }
 
 fn receive_audio(input: AudioInput) {
-    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on, pc_gain, fx, controller } = input;
+    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on, pc_gain, fx, store, controller } = input;
     let mut boosted: Vec<f32> = Vec::new();
     let mut decoder = match codec {
         Codec::Opus => Decoder::new(
@@ -527,6 +541,8 @@ fn receive_audio(input: AudioInput) {
     let mut leveled: Vec<f32> = Vec::new();
     let mut leveling = false;
     let mut chain = crate::fx::Chain::default();
+    let mut analyzer = crate::spectrum::Analyzer::default();
+    let mut mono: Vec<f32> = Vec::new();
     let mut chain_set = crate::fx::Fx::default();
     let mut treated: Vec<f32> = Vec::new();
     // The delay follows the network: 4x the jitter plus one packet, rising fast and falling slowly.
@@ -646,11 +662,41 @@ fn receive_audio(input: AudioInput) {
             denoising = false;
         }
         let mut out: &[f32] = cleaned.as_deref().unwrap_or(samples);
-        stats.fx_in_peak.store(out.iter().fold(0.0f32, |m, x| m.max(x.abs())).to_bits(), Ordering::Relaxed);
+        let peak = out.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        stats.fx_in_peak.store(peak.to_bits(), Ordering::Relaxed);
+        // The spectrum, while the window shows it or the person's voice is being measured.
+        let calibrating = stats.calib_ms.load(Ordering::Relaxed);
+        let shown = clock_ms().saturating_sub(stats.analyzer_seen_ms.load(Ordering::Relaxed)) < 800;
+        if shown || calibrating > 0 {
+            mono.clear();
+            mono.extend(out.chunks(channels).map(|f| f.iter().sum::<f32>() / channels as f32));
+            analyzer.push(&mono, calibrating > 0 && peak > 0.01);
+            if shown {
+                *stats.spectrum.lock().unwrap() = analyzer.bytes();
+            }
+            if calibrating > 0 {
+                let left = calibrating.saturating_sub(ms.round() as u32);
+                stats.calib_ms.store(left, Ordering::Relaxed);
+                if left == 0 {
+                    if let Some(avg) = analyzer.average_db() {
+                        let gains = crate::spectrum::voice_gains(&avg, crate::fx::EQ_HZ);
+                        let _ = store.update_settings(|s| {
+                            s.fx.bands = crate::fx::Band::standard();
+                            for (b, g) in s.fx.bands.iter_mut().zip(gains) {
+                                b.gain = g;
+                            }
+                            s.fx.eq_on = true;
+                        });
+                    }
+                    analyzer.clear_average();
+                }
+            }
+        }
         if !chain_set.is_neutral() {
             treated.clear();
             treated.extend_from_slice(out);
             chain.process(&mut treated, channels);
+            stats.gate_db.store(chain.gate_db_now().to_bits(), Ordering::Relaxed);
             out = &treated;
         }
         if pc_gain.load(Ordering::Relaxed) {
