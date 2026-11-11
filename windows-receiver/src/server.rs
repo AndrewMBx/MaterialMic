@@ -686,13 +686,14 @@ fn receive_audio(input: AudioInput) {
                                 b.gain = g;
                             }
                             s.fx.eq_on = true;
+                            s.fx.enabled = true;
                         });
                     }
                     analyzer.clear_average();
                 }
             }
         }
-        if !chain_set.is_neutral() {
+        if chain_set.active() {
             treated.clear();
             treated.extend_from_slice(out);
             chain.process(&mut treated, channels);

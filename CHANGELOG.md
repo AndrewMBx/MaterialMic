@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.73] - 2026-11-11
+
+### Windows (0.0.59)
+- Home: the stereo tile is replaced by **Áudio**, a toggle for the whole audio treatment (turning it on with
+  nothing set picks "Voz clara"); its arrow opens the audio page. Mono/stereo stays in the info chip.
+- Audio page redone with plain names: "Cortar graves", "Silenciar pausas" (gate), "Nivelar volume" (compressor),
+  "Limpeza de ruído"; the five equalizer sliders are named (Graves, Corpo, Voz, Presença, Brilho). A switch
+  "Ligado" turns the treatment off while keeping its settings.
+- Simple: five tiles with pictures (four ready-made settings and "Minha voz"), the equalizer and four effects.
+- Advanced: click an empty place of the equalizer graph to make a band there (and drag it), band kinds shown as
+  little pictures with a tip, width shown as "Q"; gate, compressor and cleaning in tabs with a short line saying
+  what each does and a tip on every setting.
+- Layout checked at the smallest, default and a large window, light and dark; texts shorten instead of
+  overflowing.
+
 ## [0.0.72] - 2026-11-11
 
 ### Windows (0.0.58)

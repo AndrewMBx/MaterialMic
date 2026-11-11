@@ -106,8 +106,12 @@ struct Screen {
 
 impl Screen {
     fn new(snap: Snapshot) -> Self {
-        let cv = Canvas::new(DEFAULT_SIZE.0 as u32, DEFAULT_SIZE.1 as u32, 1.0).unwrap();
-        Self { ui: Ui::new(palette(None, false), &PT), cv, snap, now: 5000 }
+        Self::sized(snap, DEFAULT_SIZE, false)
+    }
+
+    fn sized(snap: Snapshot, size: (f32, f32), dark: bool) -> Self {
+        let cv = Canvas::new(size.0 as u32, size.1 as u32, 1.0).unwrap();
+        Self { ui: Ui::new(palette(None, dark), &PT), cv, snap, now: 5000 }
     }
 
     fn frame(&mut self, input: Input) -> Vec<Action> {
@@ -603,13 +607,13 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     let found = (60..520).step_by(16).find_map(|y| {
         let mut probe = Screen::new(demo_snapshot());
         probe.click((520.0, 26.0));
-        probe.click((430.0, y as f32)).into_iter().find(|a| matches!(a, Action::Fx(FxSet::GateOn(true))))
+        probe.click((402.0, y as f32)).into_iter().find(|a| matches!(a, Action::Fx(FxSet::GateOn(true))))
     });
     assert!(found.is_some(), "the gate can be turned on from its tile");
     // A band's slider: pressing high up on the 1 kHz band lifts it.
     let mut probe = Screen::new(demo_snapshot());
     probe.click((520.0, 26.0));
-    let actions = probe.click((198.0, 320.0));
+    let actions = probe.click((184.0, 320.0));
     assert!(
         actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Eq(2, v)) if *v > 3.0)),
         "the 1 kHz band went up: {actions:?}"
@@ -630,28 +634,96 @@ fn dragging_a_point_of_the_equalizer_changes_its_band_and_the_buttons_ask_for_th
     let mut screen = Screen::new(snap);
     screen.ui.set_page_for_tests(1);
     settle(&mut screen);
+    screen.frame(Input { mouse: (300.0, 250.0), ..Input::default() });
+    save(&screen, "audio_adv_hover");
     // The 1 kHz point (the third) is on the 0 dB line: pull it up.
-    let node = (412.0, 267.0);
+    let node = (412.0, 288.0);
     screen.frame(Input { mouse: node, ..Input::default() });
     screen.frame(Input { mouse: node, down: true, pressed: true, ..Input::default() });
-    screen.frame(Input { mouse: (412.0, 235.0), down: true, ..Input::default() });
-    let actions = screen.frame(Input { mouse: (412.0, 220.0), released: true, ..Input::default() });
+    screen.frame(Input { mouse: (412.0, 250.0), down: true, ..Input::default() });
+    let actions = screen.frame(Input { mouse: (412.0, 240.0), released: true, ..Input::default() });
     let lifted = actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Band(2, b)) if b.gain > 3.0 && (b.hz / 1000.0 - 1.0).abs() < 0.1));
     assert!(lifted, "the third band went up: {actions:?}");
     save(&screen, "audio_adv_drag");
-    // "+ Banda" adds one; a ready-made setting and the voice match ask for theirs.
+    // A ready-made setting and the voice match ask for theirs.
     let mut screen = Screen::new({
         let mut s = demo_snapshot();
         s.prefs.fx.advanced = true;
         s
     });
     screen.ui.set_page_for_tests(1);
-    let actions = screen.click((520.0, 438.0));
-    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::AddBand(_)))), "{actions:?}");
+    // Clicking an empty place of the graph makes a band there (a bell at that pitch and level).
+    let actions = screen.click((300.0, 250.0));
+    let made = actions.iter().find_map(|a| match a {
+        Action::Fx(FxSet::AddBand(b)) => Some(*b),
+        _ => None,
+    });
+    let made = made.expect("a click on the graph adds a band");
+    assert!(made.hz > 200.0 && made.hz < 700.0 && made.gain > 0.0, "{made:?}");
     let mut simple = Screen::new(demo_snapshot());
     simple.ui.set_page_for_tests(1);
-    assert!(simple.click((110.0, 176.0)).iter().any(|a| matches!(a, Action::Fx(FxSet::Preset(0)))));
+    assert!(simple.click((80.0, 150.0)).iter().any(|a| matches!(a, Action::Fx(FxSet::Preset(0)))));
     let mut voice = Screen::new(demo_snapshot());
     voice.ui.set_page_for_tests(1);
-    assert!(voice.click((577.0, 137.0)).iter().any(|a| matches!(a, Action::VoiceCalibrate)));
+    assert!(voice.click((640.0, 150.0)).iter().any(|a| matches!(a, Action::VoiceCalibrate)));
+}
+
+#[test]
+fn the_audio_page_and_the_home_fit_in_every_window_size_and_theme() {
+    use materialmic::ui::MIN_SIZE;
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.advanced = true;
+    snap.prefs.fx.enabled = true;
+    snap.prefs.fx.eq_on = true;
+    snap.prefs.fx.bands[0].gain = 4.0;
+    snap.prefs.fx.bands[3].gain = 3.0;
+    snap.prefs.fx.comp_on = true;
+    snap.prefs.fx.gate_on = true;
+    snap.prefs.fx.gate_auto = true;
+    snap.spectrum = fake_spectrum();
+    snap.gate_db = -48.0;
+    for (size, label) in [(MIN_SIZE, "min"), (DEFAULT_SIZE, "def"), ((1000.0, 720.0), "big")] {
+        for dark in [false, true] {
+            let theme = if dark { "dark" } else { "light" };
+            let mut home = Screen::sized(demo_snapshot(), size, dark);
+            settle(&mut home);
+            save(&home, &format!("home_{label}_{theme}"));
+            let mut simple = snap.clone();
+            simple.prefs.fx.advanced = false;
+            let mut screen = Screen::sized(simple, size, dark);
+            screen.ui.set_page_for_tests(1);
+            settle(&mut screen);
+            save(&screen, &format!("lay_simple_{label}_{theme}"));
+            for tab in 0..4u8 {
+                let mut screen = Screen::sized(snap.clone(), size, dark);
+                screen.ui.set_page_for_tests(1);
+                screen.ui.set_audio_tab_for_tests(tab);
+                settle(&mut screen);
+                save(&screen, &format!("lay_adv{tab}_{label}_{theme}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_home_has_a_tile_for_the_audio_treatment_that_turns_it_on_and_opens_its_page() {
+    use materialmic::fx::FxSet;
+    let mut screen = Screen::new(demo_snapshot());
+    settle(&mut screen);
+    // The tile is the fourth of the sound card (below "Ganho"): its button asks to turn it on.
+    let actions = screen.click((560.0, 196.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Enabled(true)))), "{actions:?}");
+    // Its arrow opens the audio page: the mode switch is there now.
+    let mut screen = Screen::new(demo_snapshot());
+    settle(&mut screen);
+    screen.click((666.0, 196.0));
+    let actions = screen.click((190.0, 76.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Advanced(true)))), "{actions:?}");
+    // With it on and something set, the tile asks to turn it off.
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.apply(FxSet::Preset(0));
+    let mut screen = Screen::new(snap);
+    settle(&mut screen);
+    let actions = screen.click((560.0, 196.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Enabled(false)))), "{actions:?}");
 }

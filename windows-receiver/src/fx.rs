@@ -81,6 +81,8 @@ impl Band {
 pub struct Fx {
     /// The page shows every control (true) or only the simple ones.
     pub advanced: bool,
+    /// The treatment as a whole: off, the sound goes through as it is and the settings are kept.
+    pub enabled: bool,
     /// How much of the suppressor's work is kept (1: all of it, 0: the sound as it came).
     pub strength: f32,
     pub high_pass: bool,
@@ -112,6 +114,7 @@ impl Default for Fx {
     fn default() -> Self {
         let mut fx = Self {
             advanced: false,
+            enabled: true,
             strength: 1.0,
             high_pass: false,
             high_pass_hz: 90.0,
@@ -141,6 +144,8 @@ impl Default for Fx {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FxSet {
     Advanced(bool),
+    /// The whole treatment on or off. Turning it on with nothing set picks the first ready-made one.
+    Enabled(bool),
     Strength(f32),
     HighPass(bool),
     HighPassHz(f32),
@@ -180,6 +185,11 @@ impl Fx {
     /// True when nothing here changes the sound.
     pub fn is_neutral(&self) -> bool {
         !self.high_pass && !(self.eq_on && self.bands.iter().any(|b| b.on)) && !self.gate_on && !self.comp_on
+    }
+
+    /// True when the treatment is on and something in it changes the sound.
+    pub fn active(&self) -> bool {
+        self.enabled && !self.is_neutral()
     }
 
     /// True when the bands are the five the simple equalizer shows.
@@ -225,8 +235,18 @@ impl Fx {
     }
 
     pub fn apply(&mut self, change: FxSet) {
+        // Changing any setting is asking for the treatment, so it comes on with it.
+        if !matches!(change, FxSet::Advanced(_) | FxSet::Enabled(_) | FxSet::Reset) {
+            self.enabled = true;
+        }
         match change {
             FxSet::Advanced(v) => self.advanced = v,
+            FxSet::Enabled(v) => {
+                self.enabled = v;
+                if v && self.is_neutral() {
+                    self.preset(0);
+                }
+            }
             FxSet::Strength(v) => self.strength = v,
             FxSet::HighPass(v) => self.high_pass = v,
             FxSet::HighPassHz(v) => self.high_pass_hz = v,
@@ -540,7 +560,7 @@ impl Chain {
     /// Changes interleaved audio in place.
     pub fn process(&mut self, samples: &mut [f32], channels: usize) {
         let channels = channels.clamp(1, 2);
-        if self.set.is_neutral() {
+        if !self.set.active() {
             return;
         }
         let use_hp = self.set.high_pass;
@@ -796,6 +816,32 @@ mod tests {
             fx.apply(FxSet::AddBand(Band::default()));
         }
         assert_eq!(fx.bands.len(), MAX_BANDS);
+    }
+
+    #[test]
+    fn the_whole_treatment_turns_on_and_off_and_keeps_its_settings() {
+        let mut fx = Fx::default();
+        assert!(!fx.active(), "nothing is set, so nothing is done");
+        fx.apply(FxSet::Enabled(true));
+        assert!(fx.active(), "turning it on with nothing set picks a ready-made one");
+        let kept = fx.clone();
+        fx.apply(FxSet::Enabled(false));
+        assert!(!fx.active() && fx.comp_on && fx.eq_on, "off keeps the settings");
+        fx.apply(FxSet::Enabled(true));
+        assert_eq!(fx, kept, "and on brings them back as they were");
+        fx.apply(FxSet::Enabled(false));
+        fx.apply(FxSet::GateOn(true));
+        assert!(fx.enabled, "changing a setting while it is off turns it on");
+        // Off, the chain leaves the sound alone.
+        let mut off = Fx::default();
+        off.apply(FxSet::Preset(3));
+        off.apply(FxSet::Enabled(false));
+        let mut chain = Chain::default();
+        chain.configure(&off);
+        let mut x: Vec<f32> = (0..960).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
+        let before = x.clone();
+        chain.process(&mut x, 1);
+        assert_eq!(x, before);
     }
 
     #[test]

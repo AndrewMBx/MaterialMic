@@ -736,6 +736,49 @@ impl Canvas {
         }
     }
 
+    /// A microphone: a capsule, a cup under it and a stand.
+    pub fn icon_mic_tile(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        let (x, y) = (|v: f32| cx + (v - 12.0) * k, |v: f32| cy + (v - 12.0) * k);
+        let w = (1.5 + 0.7 * fill) * k;
+        let body = Rect::new(x(8.5), y(2.5), 7.0 * k, 12.5 * k);
+        self.fill_rrect(body, 3.5 * k, with_alpha(c, (fill * c[3] as f32) as u8));
+        self.stroke_rrect(body, 3.5 * k, w, c);
+        let mut pb = PathBuilder::new();
+        Self::arc(&mut pb, x(12.0), y(11.0), 7.0 * k, 0.0, std::f32::consts::PI);
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, w, c);
+        }
+        self.line(x(12.0), y(18.0), x(12.0), y(21.5), w, c);
+        self.line(x(8.5), y(21.5), x(15.5), y(21.5), w, c);
+    }
+
+    /// A big four-pointed star and a small one: something that adjusts by itself.
+    pub fn icon_magic(&mut self, cx: f32, cy: f32, s: f32, c: Color, fill: f32) {
+        let k = s / 24.0;
+        let star = |sx: f32, sy: f32, r: f32| -> Vec<(f32, f32)> {
+            let mut pts = Vec::with_capacity(9);
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::FRAC_PI_4 - std::f32::consts::FRAC_PI_2;
+                let rr = if i % 2 == 0 { r } else { r * 0.32 };
+                pts.push((cx + (sx - 12.0 + rr * a.cos()) * k, cy + (sy - 12.0 + rr * a.sin()) * k));
+            }
+            pts.push(pts[0]);
+            pts
+        };
+        for (sx, sy, r) in [(10.0f32, 14.0f32, 9.5f32), (19.0, 5.0, 3.6)] {
+            let pts = star(sx, sy, r);
+            self.fill_poly(&pts, with_alpha(c, (fill * c[3] as f32) as u8));
+            self.stroke_poly(&pts, 1.4 * k, c);
+        }
+    }
+
+    /// A point to the right (an arrow that opens something).
+    pub fn icon_chevron(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let k = s / 24.0;
+        self.stroke_poly(&[(cx - 3.0 * k, cy - 6.0 * k), (cx + 3.5 * k, cy), (cx - 3.0 * k, cy + 6.0 * k)], 2.0 * k, c);
+    }
+
     /// A line through the points.
     pub fn stroke_poly(&mut self, pts: &[(f32, f32)], width: f32, c: Color) {
         let mut pb = PathBuilder::new();

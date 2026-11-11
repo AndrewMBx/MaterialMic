@@ -126,6 +126,8 @@ enum TileIcon {
     Gate,
     Compress,
     Equalizer,
+    Mic,
+    Magic,
 }
 
 #[derive(Clone)]
@@ -183,6 +185,8 @@ pub struct Ui {
     /// In the advanced audio page: which tab (0 equalizer, 1 gate, 2 compressor, 3 suppressor), and the equalizer band being edited.
     audio_tab: u8,
     eq_sel: usize,
+    /// A band was just added and has not reached the settings yet: until then it is not missing.
+    eq_wait_until: u64,
     /// The page is showing the spectrum (so the window should ask for it).
     spectrum_wanted: bool,
     prefs_open: bool,
@@ -348,6 +352,7 @@ impl Ui {
             page: 0,
             audio_tab: 0,
             eq_sel: 0,
+            eq_wait_until: 0,
             spectrum_wanted: false,
             menu_bg: None,
             chip_turn: 0.0,
@@ -894,6 +899,51 @@ impl Frame<'_> {
         None
     }
 
+    /// The audio treatment on the home screen: a toggle tile whose right end is an arrow that opens
+    /// the audio page. Off with nothing set, turning it on picks the first ready-made setting.
+    fn audio_tile(&mut self, r: Rect) {
+        let t = self.s;
+        let p = self.pal;
+        let wid = id("audio-tile");
+        let real = self.snap.prefs.fx.active();
+        let on = self.held(wid, real as u8 as f32) > 0.5;
+        let zone = 36.0;
+        let main = Rect::new(r.x, r.y, r.w - zone, r.h);
+        let arrow = Rect::new(r.right() - zone, r.y, zone, r.h);
+        let (hover, clicked) = self.click_area(wid, main, true);
+        let (arrow_hover, arrow_clicked) = self.click_area(wid ^ 7, arrow, true);
+        let shape = self.spring_with(wid ^ 3, on as u8 as f32, 330.0, 0.6);
+        let color = self.anim(wid ^ 4, on as u8 as f32);
+        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        let k = 1.0 - 0.05 * press;
+        let rr = Rect::new(r.cx() - r.w * k / 2.0, r.cy() - r.h * k / 2.0, r.w * k, r.h * k);
+        let radius = (rr.h / 2.0 + (18.0 - rr.h / 2.0) * shape).max(6.0);
+        self.cv.fill_rrect(rr, radius, lerp(p.card_high, p.primary_container, color));
+        if hover {
+            self.overlay(Rect::new(rr.x, rr.y, rr.w - zone, rr.h), radius, 14);
+        }
+        let fg = lerp(p.on_surface_variant, p.on_primary_container, color);
+        let hov = self.anim(wid ^ 5, hover as u8 as f32);
+        let isz = 24.0 * (0.9 + 0.1 * shape) * (1.0 + 0.1 * hov) * (1.0 - 0.12 * press);
+        self.tile_icon(TileIcon::Equalizer, rr.x + 28.0, rr.cy() - 1.5 * hov, isz, fg, color);
+        let text = self.cv.fit(t.tile_audio, main.w - 54.0, 13.0, Weight::Semi);
+        self.text(&text, rr.x + 50.0, rr.cy(), 13.0, Weight::Semi, fg, Align::Left);
+        // The arrow, with its own round hover.
+        let glow = self.anim(wid ^ 8, arrow_hover as u8 as f32);
+        let apress = self.anim(wid ^ 9, (arrow_hover && self.pressed(wid ^ 7)) as u8 as f32);
+        self.cv.fill_circle(arrow.cx() - 2.0, arrow.cy(), 15.0 * (1.0 - 0.1 * apress), with_alpha(fg, (36.0 * glow) as u8));
+        self.cv.icon_chevron(arrow.cx() - 2.0 + 1.5 * glow, arrow.cy(), 20.0, fg);
+        self.tip(wid, main, t.tip_tile_audio);
+        self.tip(wid ^ 7, arrow, t.tip_open_audio);
+        if clicked {
+            self.hold(wid, (!on) as u8 as f32);
+            self.out.actions.push(Action::Fx(crate::fx::FxSet::Enabled(!on)));
+        }
+        if arrow_clicked {
+            self.ui.page = 1;
+        }
+    }
+
     /// A slider from 0 to `max`. Returns the new value while it is dragged (not too often).
     fn slider(&mut self, name: &str, r: Rect, value: f32, max: f32, enabled: bool) -> Option<f32> {
         let wid = id(name);
@@ -1061,6 +1111,8 @@ impl Frame<'_> {
             TileIcon::Gate => self.cv.icon_gate(x, y, size, c, fill),
             TileIcon::Compress => self.cv.icon_compress(x, y, size, c, fill),
             TileIcon::Equalizer => self.cv.icon_eq(x, y, size, c, fill),
+            TileIcon::Mic => self.cv.icon_mic_tile(x, y, size, c, fill),
+            TileIcon::Magic => self.cv.icon_magic(x, y, size, c, fill),
         }
     }
 
@@ -1879,9 +1931,8 @@ impl Frame<'_> {
             // This phone's microphone has no automatic gain: the PC does it.
             tiles.push(("gain-pc", t.tile_gain, t.gain_pc, TileIcon::Gain, self.snap.prefs.pc_gain, Action::PcGain));
         }
-        if can_stereo {
-            tiles.push(("stereo", t.tile_stereo, t.stereo, TileIcon::Stereo, ph.stereo, Action::Stereo));
-        }
+        // (The channels, mono or stereo, are chosen from the info chip.)
+        let _ = can_stereo;
         let gap = 10.0;
         let tw = (inner - gap) / 2.0;
         let th = 60.0;
@@ -1893,7 +1944,11 @@ impl Frame<'_> {
             }
             self.tip(id(name), rect, tip);
         }
-        let rows = (tiles.len() + 1) / 2;
+        // The audio treatment: the next tile. Its button turns it on or off, and the arrow opens its page.
+        let n = tiles.len();
+        let rect = Rect::new(x + (n % 2) as f32 * (tw + gap), top + (n / 2) as f32 * (th + gap), tw, th);
+        self.audio_tile(rect);
+        let rows = (n + 2) / 2;
         let mut y = top + rows as f32 * (th + gap) - gap;
         y += 8.0;
         self.text(t.sending, x, y + 6.0, 12.5, Weight::Regular, with_alpha(p.on_surface_variant, a), Align::Left);
