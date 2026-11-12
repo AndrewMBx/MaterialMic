@@ -684,9 +684,9 @@ impl Canvas {
         }
     }
 
-    /// A rounded square that turns into the cookie as `t` goes from 0 to 1.
-    pub fn fill_squircookie(&mut self, r: Rect, radius: f32, t: f32, angle: f32, c: Color) {
-        if let Some(p) = crate::logo::shape_path(r.cx(), r.cy(), r.w.max(r.h) / 2.0, 0.0, angle, Some((r.w / 2.0, r.h / 2.0, radius, t))) {
+    /// A rounded square that turns into the cookie (`morph` 0) or the sun (1) as `t` goes from 0 to 1.
+    pub fn fill_squircookie(&mut self, r: Rect, radius: f32, t: f32, morph: f32, angle: f32, c: Color) {
+        if let Some(p) = crate::logo::shape_path(r.cx(), r.cy(), r.w.max(r.h) / 2.0, morph, angle, Some((r.w / 2.0, r.h / 2.0, radius, t))) {
             self.fill(&p, c);
         }
     }

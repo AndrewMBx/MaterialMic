@@ -42,6 +42,11 @@ pub struct Input {
     pub down: bool,
     pub pressed: bool,
     pub released: bool,
+    /// The right button was clicked this frame.
+    pub right_click: bool,
+    /// Ctrl+Z (undo) and Ctrl+Shift+Z or Ctrl+Y (redo) were pressed this frame.
+    pub undo: bool,
+    pub redo: bool,
     /// Wheel notches; positive is up.
     pub wheel: f32,
     pub escape: bool,
@@ -212,7 +217,9 @@ pub struct Ui {
     /// An audio picture that follows the sound is on screen (it asks for frames at 60 a second).
     live_wanted: bool,
     /// Where the "Presets" buttons were drawn (the center), for the tests.
-    preset_at: [(f32, f32); 3],
+    preset_at: [(f32, f32); 4],
+    /// Where the equalizer's points were drawn, for the tests.
+    node_at: Vec<(f32, f32)>,
     /// What the spectrum shows now, in dB per bar (it glides toward the latest analysis).
     spec_shown: Vec<f32>,
     /// What the volume meter shows now, in dB.
@@ -279,6 +286,10 @@ pub struct Ui {
     /// What was last seen, so a notice comes once per problem and not on every frame.
     seen_output_error: bool,
     seen_failed: bool,
+    /// How the last voice measuring had ended when the window last looked (none before the first look).
+    seen_calib: Option<u8>,
+    /// The notice is good news (it is not drawn as a problem).
+    toast_ok: bool,
     /// How fast each animated value is moving (they are springs).
     anim_speed: HashMap<u32, f32>,
     tip_shown: u32,
@@ -387,7 +398,8 @@ impl Ui {
             eq_wait_until: 0,
             spectrum_wanted: false,
             live_wanted: false,
-            preset_at: [(0.0, 0.0); 3],
+            preset_at: [(0.0, 0.0); 4],
+            node_at: Vec::new(),
             spec_shown: Vec::new(),
             lvl_shown: -90.0,
             menu_bg: None,
@@ -396,6 +408,8 @@ impl Ui {
             toast: None,
             seen_output_error: false,
             seen_failed: false,
+            seen_calib: None,
+            toast_ok: false,
             join: 1.0,
             coil: 1.0,
             joining: false,
@@ -513,6 +527,11 @@ impl Ui {
     /// Where the "Presets" button of a part is (its center), as it was last drawn: for the tests.
     pub fn preset_button_for_tests(&self, part: crate::fx::Part) -> (f32, f32) {
         self.preset_at[part as usize]
+    }
+
+    /// Where point `i` of the equalizer's graph is (as last drawn), for the tests.
+    pub fn eq_node_for_tests(&self, i: usize) -> (f32, f32) {
+        self.node_at.get(i).copied().unwrap_or((0.0, 0.0))
     }
 
     /// The volume the meter shows now (dB), for the tests.
@@ -668,13 +687,24 @@ impl Frame<'_> {
         let out_error = self.snap.output.error;
         if out_error && !self.ui.seen_output_error {
             self.ui.toast = Some((self.s.output_error, now));
+            self.ui.toast_ok = false;
         }
         self.ui.seen_output_error = out_error;
         let failed = self.snap.failed.is_some();
         if failed && !self.ui.seen_failed {
             self.ui.toast = Some((self.s.failed_hint, now));
+            self.ui.toast_ok = false;
         }
         self.ui.seen_failed = failed;
+        // The voice measuring ended: say how (the equalizer was set, or no voice was heard).
+        let calib = self.snap.stats.calib_result;
+        if let Some(seen) = self.ui.seen_calib {
+            if calib != 0 && calib != seen {
+                self.ui.toast = Some((if calib == 1 { self.s.voice_done } else { self.s.voice_none }, now));
+                self.ui.toast_ok = calib == 1;
+            }
+        }
+        self.ui.seen_calib = Some(calib);
 
         let wid = id("toast");
         let (text, since) = match self.ui.toast {
@@ -708,16 +738,22 @@ impl Frame<'_> {
         let box_ = Rect::new(box_.cx() - box_.w * grow / 2.0, box_.cy() - box_.h * grow / 2.0, box_.w * grow, box_.h * grow);
         // A soft shadow so it is clearly above the window.
         self.cv.fill_rrect(Rect::new(box_.x - 1.0, box_.y + 3.0, box_.w + 2.0, box_.h + 2.0), 22.0, with_alpha(p.scrim, (alpha * 70.0) as u8));
-        self.cv.fill_rrect(box_, 22.0, with_alpha(p.error_container, a));
+        let ok = self.ui.toast_ok;
+        let (bg, fg, mark) = if ok { (p.primary_container, p.on_primary_container, p.primary) } else { (p.error_container, p.on_error_container, p.error) };
+        self.cv.fill_rrect(box_, 22.0, with_alpha(bg, a));
         if hover {
-            self.cv.fill_rrect(box_, 22.0, with_alpha(p.on_error_container, (alpha * 18.0) as u8));
+            self.cv.fill_rrect(box_, 22.0, with_alpha(fg, (alpha * 18.0) as u8));
         }
         let icon = (box_.x + 14.0 + 12.0, box_.cy());
-        self.cv.fill_circle(icon.0, icon.1, 12.0, with_alpha(p.error, a));
-        self.text("!", icon.0, icon.1, 15.0, Weight::Semi, with_alpha(p.error_container, a), Align::Center);
+        self.cv.fill_circle(icon.0, icon.1, 12.0, with_alpha(mark, a));
+        if ok {
+            self.cv.icon_check(icon.0, icon.1, 14.0, with_alpha(bg, a));
+        } else {
+            self.text("!", icon.0, icon.1, 15.0, Weight::Semi, with_alpha(bg, a), Align::Center);
+        }
         let top = box_.cy() - (lines.len() as f32 - 1.0) * 8.5;
         for (k, line) in lines.iter().enumerate() {
-            self.text(line, box_.x + 14.0 + 24.0 + 14.0, top + k as f32 * 17.0, 13.0, Weight::Regular, with_alpha(p.on_error_container, a), Align::Left);
+            self.text(line, box_.x + 14.0 + 24.0 + 14.0, top + k as f32 * 17.0, 13.0, Weight::Regular, with_alpha(fg, a), Align::Left);
         }
         if clicked {
             self.ui.toast = Some((text, now.saturating_sub(6000)));
@@ -749,6 +785,20 @@ impl Frame<'_> {
     }
 
     /// A spring like `anim_with`, but `ratio` below 1 lets it overshoot and swing back (a coil).
+    /// An angle that only ever grows: each time `state` changes the target turns `step` more, so a
+    /// shape that morphs back and forth always turns the same way (clockwise) and never swings back.
+    fn turning(&mut self, wid: u32, state: u32, step: f32) -> f32 {
+        let (last_id, target_id) = (wid ^ 0x51, wid ^ 0x52);
+        let last = self.ui.anim.get(&last_id).copied();
+        let mut target = self.ui.anim.get(&target_id).copied().unwrap_or(0.0);
+        if last.is_some_and(|l| l != state as f32) {
+            target += step;
+        }
+        self.ui.anim.insert(last_id, state as f32);
+        self.ui.anim.insert(target_id, target);
+        self.spring_with(wid, target, 110.0, 0.55)
+    }
+
     fn spring_with(&mut self, wid: u32, target: f32, stiffness: f32, ratio: f32) -> f32 {
         let damping = 2.0 * ratio * stiffness.sqrt();
         if self.input.reduce_motion {
@@ -979,10 +1029,10 @@ impl Frame<'_> {
         self.tile_icon(TileIcon::Equalizer, rr.x + 28.0, rr.cy() - 1.5 * hov, isz, fg, color);
         let text = self.cv.fit(t.tile_audio, main.w - 54.0, 13.0, Weight::Semi);
         self.text(&text, rr.x + 50.0, rr.cy(), 13.0, Weight::Semi, fg, Align::Left);
-        // The arrow, with its own round hover.
+        // The arrow: its whole area (the right end of the tile) lights up, not just the arrow.
         let glow = self.anim(wid ^ 8, arrow_hover as u8 as f32);
         let apress = self.anim(wid ^ 9, (arrow_hover && self.pressed(wid ^ 7)) as u8 as f32);
-        self.cv.fill_circle(arrow.cx() - 2.0, arrow.cy(), 15.0 * (1.0 - 0.1 * apress), with_alpha(fg, (36.0 * glow) as u8));
+        self.overlay(Rect::new(rr.right() - zone, rr.y, zone, rr.h), radius, (14.0 * glow + 12.0 * apress) as u8);
         self.cv.icon_chevron(arrow.cx() - 2.0 + 1.5 * glow, arrow.cy(), 20.0, fg);
         self.tip(wid, main, t.tip_tile_audio);
         self.tip(wid ^ 7, arrow, t.tip_open_audio);
@@ -1143,8 +1193,8 @@ impl Frame<'_> {
     }
 
     /// A field that opens a list of devices: a cookie with a picture on the left, the name of the
-    /// field small above the chosen item. The cookie turns when the mouse is on it and becomes a
-    /// sun while the list is open. True when clicked.
+    /// field small above the chosen item. The shape is a sun that turns when the mouse is on it
+    /// and becomes a cookie while the list is open. True when clicked.
     fn device_tile(&mut self, name: &str, r: Rect, label: &str, text: &str, icon: TileIcon, enabled: bool, open: bool) -> bool {
         let wid = id(name);
         let (hover, clicked) = self.click_area(wid, r, enabled);
@@ -1168,9 +1218,11 @@ impl Frame<'_> {
         let (cx, cy) = (rr.x + 14.0 + 21.0, rr.cy());
         let bg = lerp(p.secondary_container, p.primary_container, c);
         let fg = lerp(p.on_secondary_container, p.on_primary_container, c);
-        let turn = self.spring_with(wid ^ 8, hover as u8 as f32 * 0.6 + o * 0.9, 120.0, 0.5);
+        // Resting it is the sun; open, the cookie. It always turns clockwise, when the mouse comes
+        // and goes and when it opens and closes.
+        let turn = self.turning(wid ^ 8, open as u32, 1.3) + self.turning(wid ^ 10, hover as u32, 0.5);
         let half = 21.0 * (1.0 + 0.06 * hov) * (1.0 - 0.1 * press);
-        self.cv.fill_cookie(cx, cy, half, o.clamp(0.0, 1.0), turn, with_alpha(bg, a));
+        self.cv.fill_cookie(cx, cy, half, 1.0 - o.clamp(0.0, 1.0), turn, with_alpha(bg, a));
         self.tile_icon(icon, cx, cy, 22.0 * (1.0 + 0.1 * hov), with_alpha(fg, a), c);
         let tx = rr.x + 14.0 + 42.0 + 12.0;
         let label_color = if open { p.primary } else { p.on_surface_variant };
@@ -1790,10 +1842,10 @@ impl Frame<'_> {
         let radius = (18.0 + 12.0 * t) * (1.0 - 0.35 * press);
         // Landing: the button swells a little while the phone settles into the stand.
         let swell = if self.ui.joining && self.ui.want { (self.ui.coil - 1.0).max(0.0) * 18.0 } else { 0.0 };
-        // Muted, the squircle turns into the cookie (and coils a little as it does).
-        let cookie = self.spring_with(id("mute-cookie"), shown_muted as u8 as f32, 260.0, 0.55);
-        let spin = self.spring_with(id("mute-spin"), shown_muted as u8 as f32 * 0.5 + hover as u8 as f32 * 0.12, 110.0, 0.45);
-        self.cv.fill_squircookie(Rect::new(btn.x - swell, btn.y - swell, btn.w + 2.0 * swell, btn.h + 2.0 * swell), radius + swell, cookie.clamp(0.0, 1.0), spin, bg);
+        // Muted, the squircle turns into the sun (always turning clockwise as it does).
+        let shape = self.spring_with(id("mute-cookie"), shown_muted as u8 as f32, 260.0, 0.55);
+        let spin = self.turning(id("mute-spin"), shown_muted as u32, 1.4);
+        self.cv.fill_squircookie(Rect::new(btn.x - swell, btn.y - swell, btn.w + 2.0 * swell, btn.h + 2.0 * swell), radius + swell, shape.clamp(0.0, 1.0), 1.0, spin, bg);
         self.ui.mic_btn = Some((btn, bg, fg, radius));
         let (slash, tilt) = self.slash_and_tilt("mute-slash", shown_muted, 170.0);
         let join = self.ui.join;
@@ -2209,6 +2261,7 @@ impl Frame<'_> {
                             self.ui.holds.clear();
                             Action::Fx(match value.as_str() {
                                 "save" => FxSet::Save(part),
+                                "reset" => FxSet::Reset,
                                 v if v.starts_with('s') && cross => FxSet::Delete(part, n),
                                 v if v.starts_with('s') => FxSet::Load(part, n),
                                 _ => FxSet::Ready(part, n),

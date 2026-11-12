@@ -176,7 +176,8 @@ impl Analyzer {
 const TARGET: [f32; 5] = [-6.0, -1.0, 0.0, -5.0, -14.0];
 
 /// The gains for the five standard equalizer bands that bring the measured voice (an average
-/// spectrum) toward the target, gently: it is a starting point, not a verdict.
+/// spectrum) toward the target: it is a starting point, not a verdict (the person can change it or
+/// take it back with Ctrl+Z).
 pub fn voice_gains(avg: &[f32; BINS], hz: [f32; 5]) -> [f32; 5] {
     // The level around each band: the average of the bars within a bit more than half an octave.
     let around = |center: f32| {
@@ -194,7 +195,7 @@ pub fn voice_gains(avg: &[f32; BINS], hz: [f32; 5]) -> [f32; 5] {
     let mut out = [0.0; 5];
     for i in 0..5 {
         let relative = around(hz[i]) - reference;
-        out[i] = ((TARGET[i] - relative) * 0.7).clamp(-8.0, 8.0);
+        out[i] = ((TARGET[i] - relative) * 0.9).clamp(-9.0, 9.0);
     }
     out[2] = 0.0;
     out

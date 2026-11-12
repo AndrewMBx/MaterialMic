@@ -205,6 +205,8 @@ pub struct Store {
     pc_gain: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// `Settings::fx`, for the audio thread.
     fx: std::sync::Arc<std::sync::RwLock<crate::fx::Fx>>,
+    /// What the treatment was before each change, for undo and redo.
+    fx_history: Mutex<crate::fx::History>,
 }
 
 impl Store {
@@ -229,7 +231,7 @@ impl Store {
         }
         let pc_gain = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(data.settings.pc_gain));
         let fx = std::sync::Arc::new(std::sync::RwLock::new(data.settings.fx.clone().clamped()));
-        let store = Self { path, data: Mutex::new(data), pc_gain, fx };
+        let store = Self { path, data: Mutex::new(data), pc_gain, fx, fx_history: Mutex::new(crate::fx::History::default()) };
         store.save()?;
         Ok(store)
     }
@@ -375,6 +377,34 @@ impl Store {
         };
         self.save()?;
         Ok(updated)
+    }
+
+    /// A change to the audio treatment, remembered so it can be taken back.
+    pub fn change_fx(&self, change: crate::fx::FxSet) -> Result<Settings> {
+        let mut history = self.fx_history.lock().unwrap();
+        self.update_settings(|s| history.apply(&mut s.fx, change))
+    }
+
+    /// Any other change to the treatment (the voice measurement), remembered the same way.
+    pub fn edit_fx(&self, change: impl FnOnce(&mut crate::fx::Fx)) -> Result<Settings> {
+        let mut history = self.fx_history.lock().unwrap();
+        self.update_settings(|s| history.edit(&mut s.fx, change))
+    }
+
+    /// Takes the last change to the treatment back (false when there is none).
+    pub fn undo_fx(&self) -> bool {
+        let mut history = self.fx_history.lock().unwrap();
+        let mut done = false;
+        let _ = self.update_settings(|s| done = history.undo(&mut s.fx));
+        done
+    }
+
+    /// Puts back what `undo_fx` took back.
+    pub fn redo_fx(&self) -> bool {
+        let mut history = self.fx_history.lock().unwrap();
+        let mut done = false;
+        let _ = self.update_settings(|s| done = history.redo(&mut s.fx));
+        done
     }
 
     pub fn add_phone(&self, id: &str, name: &str, key: &[u8; 32]) -> Result<()> {

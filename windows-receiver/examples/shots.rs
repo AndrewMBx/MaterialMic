@@ -46,7 +46,7 @@ fn snapshot(connected: bool) -> Snapshot {
         nearby: vec!["a".into()],
         trying: None,
         failed: None,
-        stats: StatsView { codec: 1, channels: 1, delay_ms: 40, lost: 0, jitter_ms: 1.2, calib_left_ms: 0 },
+        stats: StatsView { codec: 1, channels: 1, delay_ms: 40, lost: 0, jitter_ms: 1.2, calib_left_ms: 0, calib_result: 0 },
         prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], close_to_tray: true, pc_name: String::new(), theme: 0, animations: true, classic_window: false, accent: None, send: Default::default(), plain_surfaces: false, pc_gain: false, fx: Default::default(), tray_red: false, mute_sound: true, mute_vary: true, link_sound: true, autostart: false },
         version: "0.0.10",
         pairing: None,

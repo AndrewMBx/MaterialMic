@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.77] - 2026-11-12
+
+### Windows (0.0.63)
+- Undo/redo for the audio treatment: **Ctrl+Z** takes back the last change, **Ctrl+Shift+Z** (or Ctrl+Y) puts it
+  back (a dragged slider is one step; the page's mode and your saved settings are not part of it).
+- Right-click on an equalizer point removes the band.
+- Presets for the whole treatment, in the page header for both modes (ready-made, saved with "+ Save the current
+  setting", and "Restore the default"); this replaces the restore icon. Fewer ready-made presets in each tab
+  (EQ 4, gate 3, compressor 3).
+- "My voice": the correction is stronger (it was often too small to notice), and a notice says when it is done
+  (equalizer set, Ctrl+Z undoes) or that no voice was heard.
+- Compressor graph: shows where it works (threshold line and tinted zone), what it takes away (filled), and how
+  many dB it is reducing right now.
+- Gate meter: a low level is the rounded bottom of the track, not a floating pill.
+- Shapes: the mute button is the sun when muted; the device buttons (microphone, output) are the sun at rest
+  and the cookie when open; they always turn clockwise.
+- Home: the whole right end of the Audio tile lights up on hover, not only the arrow.
+
 ## [0.0.76] - 2026-11-12
 
 ### Windows (0.0.62)

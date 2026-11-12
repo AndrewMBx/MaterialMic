@@ -210,6 +210,8 @@ pub struct Stats {
     pub spectrum: std::sync::Mutex<Vec<u8>>,
     /// Milliseconds left of measuring the person's voice for the equalizer (0: not measuring).
     pub calib_ms: AtomicU32,
+    /// How the last measuring ended: 0 none yet (or measuring), 1 the equalizer was set, 2 no voice was heard.
+    pub calib_result: std::sync::atomic::AtomicU8,
 }
 
 /// A clock in milliseconds that only the audio and the window compare with each other.
@@ -678,15 +680,16 @@ fn receive_audio(input: AudioInput) {
                 let left = calibrating.saturating_sub(ms.round() as u32);
                 stats.calib_ms.store(left, Ordering::Relaxed);
                 if left == 0 {
+                    stats.calib_result.store(if analyzer.average_db().is_some() { 1 } else { 2 }, Ordering::Relaxed);
                     if let Some(avg) = analyzer.average_db() {
                         let gains = crate::spectrum::voice_gains(&avg, crate::fx::EQ_HZ);
-                        let _ = store.update_settings(|s| {
-                            s.fx.bands = crate::fx::Band::standard();
-                            for (b, g) in s.fx.bands.iter_mut().zip(gains) {
+                        let _ = store.edit_fx(|fx| {
+                            fx.bands = crate::fx::Band::standard();
+                            for (b, g) in fx.bands.iter_mut().zip(gains) {
                                 b.gain = g;
                             }
-                            s.fx.eq_on = true;
-                            s.fx.enabled = true;
+                            fx.eq_on = true;
+                            fx.enabled = true;
                         });
                     }
                     analyzer.clear_average();

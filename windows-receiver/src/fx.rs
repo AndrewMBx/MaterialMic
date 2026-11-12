@@ -81,6 +81,8 @@ pub enum Part {
     Eq,
     Gate,
     Comp,
+    /// The whole treatment: the rumble filter, the equalizer, the gate and the compressor.
+    All,
 }
 
 /// An equalizer setting: the bands.
@@ -111,6 +113,19 @@ pub struct CompSet {
     pub makeup: Option<f32>,
 }
 
+/// The whole treatment as one setting (the suppressor's strength and the page's mode are not in it).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AllSet {
+    pub high_pass: bool,
+    pub high_pass_hz: f32,
+    pub eq_on: bool,
+    pub eq: EqSet,
+    pub gate_on: bool,
+    pub gate: GateSet,
+    pub comp_on: bool,
+    pub comp: CompSet,
+}
+
 /// A setting the person saved, with its name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Named<T> {
@@ -128,6 +143,7 @@ pub struct Saved {
     pub eq: Vec<Named<EqSet>>,
     pub gate: Vec<Named<GateSet>>,
     pub comp: Vec<Named<CompSet>>,
+    pub all: Vec<Named<AllSet>>,
 }
 
 impl Saved {
@@ -136,6 +152,7 @@ impl Saved {
             Part::Eq => self.eq.len(),
             Part::Gate => self.gate.len(),
             Part::Comp => self.comp.len(),
+            Part::All => self.all.len(),
         }
     }
 
@@ -144,6 +161,7 @@ impl Saved {
             Part::Eq => self.eq.iter().map(|n| n.name.clone()).collect(),
             Part::Gate => self.gate.iter().map(|n| n.name.clone()).collect(),
             Part::Comp => self.comp.iter().map(|n| n.name.clone()).collect(),
+            Part::All => self.all.iter().map(|n| n.name.clone()).collect(),
         }
     }
 }
@@ -281,27 +299,23 @@ pub fn eq_presets() -> Vec<EqSet> {
         EqSet { bands: Band::standard() },
         // Clear voice: no rumble, less mud, a little presence and air.
         EqSet { bands: vec![b(HighPass, 80.0, 0.0), q(Bell, 250.0, -2.5, 1.0), q(Bell, 3000.0, 3.0, 0.9), b(HighShelf, 9000.0, 2.0)] },
-        // Fuller: more body, a little less harshness.
-        EqSet { bands: vec![b(LowShelf, 120.0, 3.5), q(Bell, 300.0, -1.5, 1.0), q(Bell, 3500.0, 1.5, 0.9), b(HighShelf, 10000.0, -1.5)] },
         // More presence: for a dull or distant sound.
         EqSet { bands: vec![b(HighPass, 70.0, 0.0), q(Bell, 400.0, -3.0, 1.2), q(Bell, 2500.0, 4.0, 0.8), b(HighShelf, 8000.0, 3.0)] },
-        // Less hiss: the top is brought down.
-        EqSet { bands: vec![b(HighPass, 80.0, 0.0), q(Bell, 4000.0, -1.0, 1.0), b(HighShelf, 7000.0, -4.0), b(LowPass, 14000.0, 0.0)] },
         // Call: only what a conversation needs.
         EqSet { bands: vec![b(HighPass, 150.0, 0.0), q(Bell, 2000.0, 3.0, 0.9), b(HighShelf, 6000.0, -3.0)] },
     ]
 }
 
-/// The ready-made gate settings: soft, normal, strong and fast.
+/// The ready-made gate settings: soft, normal and strong.
 pub fn gate_presets() -> Vec<GateSet> {
     let g = |margin, attack, hold, release, range| GateSet { auto: true, db: -50.0, margin, attack, hold, release, range };
-    vec![g(6.0, 6.0, 300.0, 250.0, -12.0), g(9.0, 4.0, 250.0, 150.0, -30.0), g(12.0, 3.0, 180.0, 120.0, -50.0), g(10.0, 2.0, 120.0, 80.0, -40.0)]
+    vec![g(6.0, 6.0, 300.0, 250.0, -12.0), g(9.0, 4.0, 250.0, 150.0, -30.0), g(12.0, 3.0, 180.0, 120.0, -50.0)]
 }
 
-/// The ready-made compressor settings: light, voice, podcast and strong.
+/// The ready-made compressor settings: light, voice and strong.
 pub fn comp_presets() -> Vec<CompSet> {
     let c = |threshold, ratio, attack, release| CompSet { threshold, ratio, attack, release, makeup: None };
-    vec![c(-22.0, 2.0, 15.0, 200.0), c(-24.0, 3.0, 10.0, 150.0), c(-26.0, 4.0, 8.0, 120.0), c(-30.0, 6.0, 5.0, 90.0)]
+    vec![c(-22.0, 2.0, 15.0, 200.0), c(-24.0, 3.0, 10.0, 150.0), c(-30.0, 6.0, 5.0, 90.0)]
 }
 
 /// The ready-made settings: (name in Portuguese, name in English).
@@ -362,6 +376,22 @@ impl Fx {
         self.saved.comp.truncate(MAX_SAVED);
         for n in &mut self.saved.eq {
             n.set.bands = n.set.bands.iter().map(|b| b.clamped()).take(MAX_BANDS).collect();
+        }
+        self.saved.all.truncate(MAX_SAVED);
+        for n in &mut self.saved.all {
+            n.set.high_pass_hz = n.set.high_pass_hz.clamp(40.0, 300.0);
+            n.set.eq.bands = n.set.eq.bands.iter().map(|b| b.clamped()).take(MAX_BANDS).collect();
+            n.set.gate.db = n.set.gate.db.clamp(-80.0, -10.0);
+            n.set.gate.margin = n.set.gate.margin.clamp(3.0, 24.0);
+            n.set.gate.attack = n.set.gate.attack.clamp(0.5, 50.0);
+            n.set.gate.hold = n.set.gate.hold.clamp(0.0, 1000.0);
+            n.set.gate.release = n.set.gate.release.clamp(10.0, 1000.0);
+            n.set.gate.range = n.set.gate.range.clamp(-80.0, -6.0);
+            n.set.comp.threshold = n.set.comp.threshold.clamp(-50.0, -3.0);
+            n.set.comp.ratio = n.set.comp.ratio.clamp(1.0, 20.0);
+            n.set.comp.attack = n.set.comp.attack.clamp(0.5, 100.0);
+            n.set.comp.release = n.set.comp.release.clamp(10.0, 1000.0);
+            n.set.comp.makeup = n.set.comp.makeup.map(|v| v.clamp(0.0, 24.0));
         }
         for n in &mut self.saved.gate {
             n.set.db = n.set.db.clamp(-80.0, -10.0);
@@ -461,6 +491,11 @@ impl Fx {
                         self.apply_comp(s);
                     }
                 }
+                Part::All => {
+                    if i < PRESETS.len() {
+                        self.preset(i as u8);
+                    }
+                }
             },
             FxSet::Load(part, i) => {
                 match part {
@@ -479,6 +514,11 @@ impl Fx {
                             self.apply_comp(&n.set);
                         }
                     }
+                    Part::All => {
+                        if let Some(n) = self.saved.all.get(i).cloned() {
+                            self.apply_all(&n.set);
+                        }
+                    }
                 }
                 // What a settings file holds may be anything.
                 *self = std::mem::take(self).clamped();
@@ -490,6 +530,7 @@ impl Fx {
                         Part::Eq => self.saved.eq.push(Named { name, set: self.eq_set() }),
                         Part::Gate => self.saved.gate.push(Named { name, set: self.gate_set() }),
                         Part::Comp => self.saved.comp.push(Named { name, set: self.comp_set() }),
+                        Part::All => self.saved.all.push(Named { name, set: self.all_set() }),
                     }
                 }
             }
@@ -502,6 +543,9 @@ impl Fx {
                 }
                 Part::Comp if i < self.saved.comp.len() => {
                     self.saved.comp.remove(i);
+                }
+                Part::All if i < self.saved.all.len() => {
+                    self.saved.all.remove(i);
                 }
                 _ => {}
             },
@@ -531,6 +575,30 @@ impl Fx {
 
     pub fn comp_set(&self) -> CompSet {
         CompSet { threshold: self.comp_threshold_db, ratio: self.comp_ratio, attack: self.comp_attack_ms, release: self.comp_release_ms, makeup: self.comp_makeup_db }
+    }
+
+    pub fn all_set(&self) -> AllSet {
+        AllSet {
+            high_pass: self.high_pass,
+            high_pass_hz: self.high_pass_hz,
+            eq_on: self.eq_on,
+            eq: self.eq_set(),
+            gate_on: self.gate_on,
+            gate: self.gate_set(),
+            comp_on: self.comp_on,
+            comp: self.comp_set(),
+        }
+    }
+
+    fn apply_all(&mut self, s: &AllSet) {
+        self.high_pass = s.high_pass;
+        self.high_pass_hz = s.high_pass_hz;
+        self.apply_eq(&s.eq);
+        self.eq_on = s.eq_on;
+        self.apply_gate(&s.gate);
+        self.gate_on = s.gate_on;
+        self.apply_comp(&s.comp);
+        self.comp_on = s.comp_on;
     }
 
     fn apply_eq(&mut self, s: &EqSet) {
@@ -573,6 +641,15 @@ impl Fx {
                 let now = self.comp_set();
                 comp_presets().iter().position(|s| *s == now).map(Which::Ready).or_else(|| self.saved.comp.iter().position(|n| n.set == now).map(Which::Saved))
             }
+            Part::All => {
+                let now = self.all_set();
+                let ready = (0..PRESETS.len()).position(|i| {
+                    let mut f = Fx::default();
+                    f.preset(i as u8);
+                    f.all_set() == now
+                });
+                ready.map(Which::Ready).or_else(|| self.saved.all.iter().position(|n| n.set == now).map(Which::Saved))
+            }
             _ => None,
         }
     }
@@ -612,6 +689,97 @@ impl Fx {
             self.gate_auto = true;
             self.gate_margin_db = if i == 2 { 9.0 } else { 12.0 };
         }
+    }
+}
+
+// ----- undo and redo --------------------------------------------------------------------------
+
+/// What the treatment was before each change, so the changes can be taken back (Ctrl+Z) and put
+/// back (Ctrl+Shift+Z). Many small changes of one control in a row (a dragged slider) are one step.
+#[derive(Default)]
+pub struct History {
+    undo: Vec<Fx>,
+    redo: Vec<Fx>,
+    /// The control the last change was about and when: the same one again soon after is the same step.
+    last: Option<((std::mem::Discriminant<FxSet>, usize), std::time::Instant)>,
+}
+
+const HISTORY_KEEP: usize = 100;
+const SAME_STEP: std::time::Duration = std::time::Duration::from_millis(700);
+
+impl History {
+    /// Applies `change` to `fx` and remembers what it was.
+    pub fn apply(&mut self, fx: &mut Fx, change: FxSet) {
+        self.apply_at(fx, change, std::time::Instant::now());
+    }
+
+    pub fn apply_at(&mut self, fx: &mut Fx, change: FxSet, now: std::time::Instant) {
+        // The page's mode and the kept settings are not part of the treatment's history.
+        if matches!(change, FxSet::Advanced(_) | FxSet::Save(_) | FxSet::Delete(..)) {
+            fx.apply(change);
+            return;
+        }
+        let index = match change {
+            FxSet::Eq(i, _) | FxSet::Band(i, _) | FxSet::RemoveBand(i) => i,
+            _ => 0,
+        };
+        let key = (std::mem::discriminant(&change), index);
+        let before = fx.clone();
+        fx.apply(change);
+        if *fx != before {
+            self.record(before, Some(key), now);
+        }
+    }
+
+    /// Changes `fx` by hand (not one of the actions) and remembers what it was.
+    pub fn edit(&mut self, fx: &mut Fx, change: impl FnOnce(&mut Fx)) {
+        let before = fx.clone();
+        change(fx);
+        if *fx != before {
+            self.record(before, None, std::time::Instant::now());
+        }
+    }
+
+    fn record(&mut self, before: Fx, key: Option<(std::mem::Discriminant<FxSet>, usize)>, now: std::time::Instant) {
+        let continuing = match (key, self.last) {
+            (Some(k), Some((last, at))) => k == last && now.saturating_duration_since(at) < SAME_STEP,
+            _ => false,
+        };
+        self.last = key.map(|k| (k, now));
+        if !continuing {
+            self.undo.push(before);
+            if self.undo.len() > HISTORY_KEEP {
+                self.undo.remove(0);
+            }
+        }
+        self.redo.clear();
+    }
+
+    fn restore(fx: &mut Fx, from: Fx) -> Fx {
+        let now = fx.clone();
+        let (saved, advanced) = (std::mem::take(&mut fx.saved), fx.advanced);
+        *fx = from;
+        fx.saved = saved;
+        fx.advanced = advanced;
+        now
+    }
+
+    /// Takes the last change back. False when there is nothing to take back.
+    pub fn undo(&mut self, fx: &mut Fx) -> bool {
+        let Some(prev) = self.undo.pop() else { return false };
+        let now = Self::restore(fx, prev);
+        self.redo.push(now);
+        self.last = None;
+        true
+    }
+
+    /// Puts back what was taken back.
+    pub fn redo(&mut self, fx: &mut Fx) -> bool {
+        let Some(next) = self.redo.pop() else { return false };
+        let now = Self::restore(fx, next);
+        self.undo.push(now);
+        self.last = None;
+        true
     }
 }
 
@@ -1155,8 +1323,8 @@ mod tests {
         fx.apply(FxSet::Ready(Part::Gate, 2));
         assert!(fx.gate_on && fx.gate_auto && fx.gate_range_db == -50.0);
         assert_eq!(fx.current(Part::Gate), Some(Which::Ready(2)));
-        fx.apply(FxSet::Ready(Part::Comp, 3));
-        assert!(fx.comp_on && fx.comp_ratio == 6.0 && fx.current(Part::Comp) == Some(Which::Ready(3)));
+        fx.apply(FxSet::Ready(Part::Comp, 2));
+        assert!(fx.comp_on && fx.comp_ratio == 6.0 && fx.current(Part::Comp) == Some(Which::Ready(2)));
         // A change makes it "custom"; saving keeps it, and loading brings it back.
         fx.apply(FxSet::GateHold(777.0));
         assert_eq!(fx.current(Part::Gate), None);
@@ -1194,7 +1362,7 @@ mod tests {
     #[test]
     fn every_ready_made_setting_is_inside_the_limits_and_none_is_a_copy_of_another() {
         for part in [eq_presets().len(), gate_presets().len(), comp_presets().len()] {
-            assert!(part >= 4);
+            assert!(part >= 3);
         }
         let fx = Fx::default();
         for set in eq_presets() {
@@ -1215,5 +1383,80 @@ mod tests {
         assert!((0..e.len()).all(|i| (0..i).all(|j| e[i] != e[j])));
         assert!((0..g.len()).all(|i| (0..i).all(|j| g[i] != g[j])));
         assert!((0..c.len()).all(|i| (0..i).all(|j| c[i] != c[j])));
+    }
+
+    #[test]
+    fn changes_can_be_taken_back_and_put_back_and_a_drag_is_one_step() {
+        use std::time::{Duration, Instant};
+        let (mut fx, mut h) = (Fx::default(), History::default());
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        assert!(!h.undo(&mut fx), "nothing to take back yet");
+        // A slider dragged: many changes close together are one step.
+        for k in 0..20 {
+            h.apply_at(&mut fx, FxSet::GateDb(-60.0 + k as f32), ms(k * 30));
+        }
+        assert_eq!(fx.gate_db, -41.0);
+        // Another control is its own step.
+        h.apply_at(&mut fx, FxSet::GateHold(500.0), ms(700));
+        h.apply_at(&mut fx, FxSet::Ready(Part::Comp, 1), ms(3000));
+        assert!(fx.comp_on);
+        assert!(h.undo(&mut fx));
+        assert!(!fx.comp_on, "the ready-made compressor is gone");
+        assert_eq!(fx.gate_hold_ms, 500.0);
+        assert!(h.undo(&mut fx));
+        assert_eq!(fx.gate_hold_ms, Fx::default().gate_hold_ms);
+        assert_eq!(fx.gate_db, -41.0, "the drag is still there");
+        assert!(h.undo(&mut fx));
+        assert_eq!(fx.gate_db, Fx::default().gate_db, "the whole drag went at once");
+        assert!(!h.undo(&mut fx));
+        // And forward again.
+        assert!(h.redo(&mut fx) && h.redo(&mut fx) && h.redo(&mut fx));
+        assert!(fx.comp_on && fx.gate_db == -41.0 && fx.gate_hold_ms == 500.0);
+        assert!(!h.redo(&mut fx));
+        // A new change after going back drops what could have been put back.
+        h.undo(&mut fx);
+        h.apply_at(&mut fx, FxSet::GateRange(-20.0), ms(9000));
+        assert!(!h.redo(&mut fx));
+        // Bands: each one is its own step, and the page's mode and the saved settings stay as they are.
+        let mut fx = Fx::default();
+        let mut h = History::default();
+        h.apply_at(&mut fx, FxSet::AddBand(Band::new(BandKind::Bell, 2000.0, 3.0)), ms(0));
+        h.apply_at(&mut fx, FxSet::Band(5, Band::new(BandKind::Bell, 2500.0, 3.0)), ms(2000));
+        fx.apply(FxSet::Advanced(true));
+        h.apply_at(&mut fx, FxSet::Save(Part::Eq), ms(3000));
+        assert!(h.undo(&mut fx));
+        assert_eq!(fx.bands[5].hz, 2000.0);
+        assert!(fx.advanced && fx.saved.eq.len() == 1);
+        assert!(h.undo(&mut fx));
+        assert_eq!(fx.bands.len(), 5);
+        // A change that changes nothing is not a step.
+        let mut h = History::default();
+        let same = fx.gate_db;
+        h.apply_at(&mut fx, FxSet::GateDb(same), ms(0));
+        assert!(!h.undo(&mut fx));
+    }
+
+    #[test]
+    fn the_whole_treatment_has_ready_made_and_saved_settings_too() {
+        let mut fx = Fx { strength: 0.4, advanced: true, ..Fx::default() };
+        for i in 0..PRESETS.len() {
+            fx.apply(FxSet::Ready(Part::All, i));
+            assert_eq!(fx.current(Part::All), Some(Which::Ready(i)));
+            assert_eq!((fx.strength, fx.advanced), (0.4, true));
+        }
+        // Change one thing: it is no longer the ready-made one; save it, and it is the saved one.
+        fx.apply(FxSet::GateRange(-33.0));
+        assert_eq!(fx.current(Part::All), None);
+        fx.apply(FxSet::Save(Part::All));
+        assert_eq!(fx.current(Part::All), Some(Which::Saved(0)));
+        fx.apply(FxSet::Ready(Part::All, 0));
+        fx.apply(FxSet::Load(Part::All, 0));
+        assert_eq!(fx.gate_range_db, -33.0);
+        // Everything goes back to the default but what was saved.
+        fx.apply(FxSet::Reset);
+        assert!(fx.is_neutral() && fx.saved.all.len() == 1);
+        fx.apply(FxSet::Delete(Part::All, 0));
+        assert!(fx.saved.all.is_empty());
     }
 }

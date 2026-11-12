@@ -829,3 +829,54 @@ fn presets_open_from_each_advanced_tab_and_apply_save_and_delete() {
         settle(&mut screen);
     }
 }
+
+#[test]
+fn the_right_button_removes_a_band_and_ctrl_z_asks_to_take_a_change_back() {
+    use materialmic::fx::FxSet;
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.advanced = true;
+    let mut screen = Screen::new(snap);
+    screen.ui.set_page_for_tests(1);
+    screen.ui.set_audio_tab_for_tests(0);
+    settle(&mut screen);
+    let at = screen.ui.eq_node_for_tests(2);
+    assert!(at.0 > 0.0, "the point is drawn");
+    out_of(&mut screen, Input { mouse: at, ..Input::default() });
+    let out = out_of(&mut screen, Input { mouse: at, right_click: true, ..Input::default() });
+    assert_eq!(out.actions, vec![Action::Fx(FxSet::RemoveBand(2))]);
+    // Away from any point, the right button does nothing.
+    let away = (at.0 + 5.0, at.1 + 120.0);
+    out_of(&mut screen, Input { mouse: away, ..Input::default() });
+    let out = out_of(&mut screen, Input { mouse: away, right_click: true, ..Input::default() });
+    assert!(out.actions.is_empty());
+    // Ctrl+Z and Ctrl+Shift+Z on the audio page.
+    let out = out_of(&mut screen, Input { undo: true, ..Input::default() });
+    assert_eq!(out.actions, vec![Action::FxUndo]);
+    let out = out_of(&mut screen, Input { redo: true, ..Input::default() });
+    assert_eq!(out.actions, vec![Action::FxRedo]);
+    // On the main window they mean nothing.
+    screen.ui.set_page_for_tests(0);
+    let out = out_of(&mut screen, Input { undo: true, ..Input::default() });
+    assert!(out.actions.is_empty());
+}
+
+#[test]
+fn the_header_has_one_presets_menu_for_the_whole_treatment_in_both_modes() {
+    use materialmic::fx::{FxSet, Part};
+    for advanced in [false, true] {
+        let mut snap = demo_snapshot();
+        snap.prefs.fx.advanced = advanced;
+        let mut screen = Screen::new(snap);
+        screen.ui.set_page_for_tests(1);
+        settle(&mut screen);
+        let at = screen.ui.preset_button_for_tests(Part::All);
+        assert!(at.0 > 0.0, "the button is in the header");
+        assert!(screen.click(at).is_empty());
+        settle(&mut screen);
+        save(&screen, &format!("presets_all_{}", if advanced { "adv" } else { "simple" }));
+        // The first row is the first ready-made setting; the last is "restore the default".
+        let first = (at.0, at.1 + 14.0 + 4.0 + 8.0 + 20.0);
+        assert_eq!(screen.click(first), vec![Action::Fx(FxSet::Ready(Part::All, 0))]);
+        settle(&mut screen);
+    }
+}

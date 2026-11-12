@@ -112,12 +112,13 @@ impl Frame<'_> {
     /// The "Presets" button of a part (the equalizer, the gate, the compressor): it shows the
     /// setting in use, and opens a menu with the ready-made ones, the saved ones and "save". Its
     /// right edge is at `right`; returns its left edge.
-    fn presets_button(&mut self, part: Part, right: f32, y: f32, fx: &Fx) -> f32 {
+    fn presets_button(&mut self, part: Part, right: f32, y: f32, fx: &Fx, max_label: f32) -> f32 {
         let t = self.s;
         let (names, key): (Vec<&str>, &str) = match part {
             Part::Eq => (t.eq_presets.to_vec(), "presets-eq"),
             Part::Gate => (t.gate_presets.to_vec(), "presets-gate"),
             Part::Comp => (t.comp_presets.to_vec(), "presets-comp"),
+            Part::All => (t.presets.to_vec(), "presets-all"),
         };
         let saved = fx.saved.names(part);
         let mine = |n: &str| format!("{} {}", t.preset_mine, n);
@@ -127,7 +128,7 @@ impl Frame<'_> {
             Some(Which::Saved(i)) => mine(&saved[i]),
             None => t.preset_btn.to_string(),
         };
-        let label = self.cv.fit(&label, 150.0, 13.0, Weight::Semi);
+        let label = self.cv.fit(&label, max_label, 13.0, Weight::Semi);
         let w = self.cv.text_width(&label, 13.0, Weight::Semi) + 14.0 + 34.0;
         let r = Rect::new(right - w, y, w, 28.0);
         self.ui.preset_at[part as usize] = (r.cx(), r.cy());
@@ -143,6 +144,9 @@ impl Frame<'_> {
             items.extend(saved.iter().enumerate().map(|(i, n)| (mine(n), format!("s{i}"))));
             if saved.len() < fx::MAX_SAVED {
                 items.push((t.preset_save.to_string(), "save".to_string()));
+            }
+            if part == Part::All {
+                items.push((t.preset_reset.to_string(), "reset".to_string()));
             }
             let selected = current.map(|w| match w {
                 Which::Ready(i) => i,
@@ -186,6 +190,11 @@ impl Frame<'_> {
     pub(super) fn audio_page(&mut self, content: Rect) {
         let t = self.s;
         let fx = self.snap.prefs.fx.clone();
+        // Ctrl+Z takes back the last change to the treatment; Ctrl+Shift+Z (or Ctrl+Y) puts it back.
+        if (self.input.undo || self.input.redo) && !self.modal && self.ui.popup.is_none() {
+            self.ui.holds.clear();
+            self.out.actions.push(if self.input.undo { Action::FxUndo } else { Action::FxRedo });
+        }
         // The mode is read first: a click on the switch changes it for the next picture, so the
         // change can fade from one screen to the other.
         let advanced = self.ui.adv_shown;
@@ -201,18 +210,12 @@ impl Frame<'_> {
             self.ui.adv_shown = i == 1;
             push(self, FxSet::Advanced(i == 1));
         }
-        // On the right: the treatment as a whole (on or off, the settings are kept), and starting over.
-        let restore = Rect::new(head.right() - 40.0, head.y, 40.0, 40.0);
-        if (Fx { advanced: fx.advanced, ..Fx::default() }) != fx {
-            if self.icon_button("fx-reset", restore, Canvas::icon_restore) {
-                push(self, FxSet::Reset);
-            }
-            self.tip(id("fx-reset"), restore, t.tip_fx_restore);
-        }
+        // On the right: the treatment as a whole (on or off, the settings are kept), and the
+        // settings of the whole treatment (ready-made, saved, and back to the default).
         let on_now = self.held(id("fx-power"), fx.active() as u8 as f32) > 0.5;
         let label = if on_now { t.fx_on } else { t.fx_off };
         let lw = self.cv.text_width(label, 13.5, Weight::Semi).max(self.cv.text_width(t.fx_on, 13.5, Weight::Semi));
-        let power = Rect::new(restore.x - 10.0 - (lw + 56.0), head.y, lw + 56.0, 40.0);
+        let power = Rect::new(head.right() - (lw + 56.0), head.y, lw + 56.0, 40.0);
         let pill = self.pill("fx-power", power, on_now, true);
         let fg = self.pill_fg(pill.t);
         let start = pill.rect.cx() - (18.0 + 8.0 + self.cv.text_width(label, 13.5, Weight::Semi)) / 2.0;
@@ -223,6 +226,7 @@ impl Frame<'_> {
             push(self, FxSet::Enabled(!on_now));
             self.hold(id("fx-power"), (!on_now) as u8 as f32);
         }
+        self.presets_button(Part::All, power.x - 10.0, head.y + 6.0, &fx, 110.0);
         let body = Rect::new(content.x, head.bottom() + 12.0, content.w, content.bottom() - head.bottom() - 12.0);
         self.ui.spectrum_wanted = false;
         self.ui.live_wanted = false;
@@ -565,6 +569,7 @@ impl Frame<'_> {
         self.card(graph_card);
         self.card(strip);
         self.ui.spectrum_wanted = true;
+        self.ui.eq_sel = self.ui.eq_sel.min(fx.bands.len().saturating_sub(1));
 
         // The line above the graph: how to use it, and the two automatic things.
         let top_row = graph_card.y + 8.0;
@@ -597,7 +602,7 @@ impl Frame<'_> {
             }
             rx -= 6.0;
         }
-        self.presets_button(Part::Eq, rx, top_row, fx);
+        self.presets_button(Part::Eq, rx, top_row, fx, 150.0);
 
         let g = Rect::new(graph_card.x + 46.0, graph_card.y + 44.0, graph_card.w - 46.0 - 22.0, (graph_card.h - 44.0 - 30.0).max(40.0));
         let fx_of = |hz: f32| g.x + (hz / 20.0).ln() / std::f32::consts::LN_2 / OCTAVES * g.w;
@@ -692,6 +697,7 @@ impl Frame<'_> {
         let mouse = self.input.mouse;
         let over_graph = g.contains(mouse.0, mouse.1) && !self.modal && self.ui.active.is_none_or(|a| a == wid);
         let pos_of = |b: &Band| (fx_of(b.hz), fy_of(if b.kind.has_gain() { b.gain } else { 0.0 }));
+        self.ui.node_at = bands.iter().map(pos_of).collect();
         let near = bands
             .iter()
             .enumerate()
@@ -725,7 +731,17 @@ impl Frame<'_> {
                 }
             }
         }
-        let sel = self.ui.eq_sel;
+        // The right button on a band takes it away.
+        if over_graph && self.input.right_click && self.ui.active.is_none() {
+            if let Some(i) = near {
+                self.ui.eq_sel = if self.ui.eq_sel > i || self.ui.eq_sel + 1 >= bands.len() { self.ui.eq_sel.saturating_sub(1) } else { self.ui.eq_sel };
+                push(self, FxSet::RemoveBand(i));
+                if i < bands.len() {
+                    bands.remove(i);
+                }
+            }
+        }
+        let sel = self.ui.eq_sel.min(bands.len().saturating_sub(1));
         let mut edit: Option<Band> = None;
         if (dragging || released) && sel < bands.len() {
             let mut b = bands[sel];
@@ -876,7 +892,7 @@ impl Frame<'_> {
         self.card(right);
         let pad = 18.0;
         let mut y = self.card_title(left, TileIcon::Gate, t.tab_gate, t.gate_hint, ("gate-on", fx.gate_on));
-        self.presets_button(Part::Gate, left.right() - pad - 52.0 - 10.0, left.y + 18.0, fx);
+        self.presets_button(Part::Gate, left.right() - pad - 52.0 - 10.0, left.y + 18.0, fx, 150.0);
         let gap = 24.0;
         let cw = (left.w - 2.0 * pad - gap) / 2.0;
         let row_h = ((left.bottom() - y - 14.0) / 3.0).clamp(ROW, 78.0);
@@ -924,7 +940,11 @@ impl Frame<'_> {
         let open = level >= limit;
         let fh = (along(level, -80.0, 0.0) * m.h).max(0.0);
         if fh > 1.0 {
-            self.cv.fill_rrect(Rect::new(m.x, m.bottom() - fh, m.w, fh), 14.0_f32.min(fh / 2.0), if open || !fx.gate_on { p.primary } else { p.outline });
+            // The fill is the track itself, cut off at the level: a low level is the rounded
+            // bottom of the track, not a pill floating in it.
+            self.cv.set_clip(Some(Rect::new(m.x, m.bottom() - fh, m.w, fh)));
+            self.cv.fill_rrect(m, 14.0, if open || !fx.gate_on { p.primary } else { p.outline });
+            self.cv.set_clip(None);
         }
         if fx.gate_on {
             let ty = m.bottom() - along(limit, -80.0, 0.0) * m.h;
@@ -954,7 +974,7 @@ impl Frame<'_> {
         self.card(right);
         let pad = 18.0;
         let mut y = self.card_title(left, TileIcon::Compress, t.tab_comp, t.comp_hint, ("comp-on", fx.comp_on));
-        self.presets_button(Part::Comp, left.right() - pad - 52.0 - 10.0, left.y + 18.0, fx);
+        self.presets_button(Part::Comp, left.right() - pad - 52.0 - 10.0, left.y + 18.0, fx, 150.0);
         let gap = 24.0;
         let cw = (left.w - 2.0 * pad - gap) / 2.0;
         let row_h = ((left.bottom() - y - 14.0) / 3.0).clamp(ROW, 78.0);
@@ -989,17 +1009,23 @@ impl Frame<'_> {
         self.cv.set_alpha(before);
 
         // --- what the compressor does: the level that comes out for each level that goes in
-        let g = Rect::new(right.x + 40.0, right.y + 22.0, right.w - 40.0 - 22.0, (right.h - 22.0 - 40.0).max(60.0));
+        let g = Rect::new(right.x + 40.0, right.y + 30.0, right.w - 40.0 - 22.0, (right.h - 30.0 - 48.0).max(60.0));
         self.cv.fill_rrect(g, 12.0, with_alpha(p.secondary_container, 120));
         let to_x = |db: f32| g.x + along(db, -60.0, 0.0) * g.w;
         let to_y = |db: f32| g.bottom() - along(db, -60.0, 0.0) * g.h;
+        self.text(t.comp_out, g.x - 8.0, right.y + 14.0, 11.5, Weight::Semi, p.on_surface_variant, Align::Right);
+        self.text(&format!("{} (dB)", t.comp_in), g.cx(), g.bottom() + 30.0, 11.5, Weight::Semi, p.on_surface_variant, Align::Center);
         for db in [-60.0f32, -40.0, -20.0, 0.0] {
             self.text(&format!("{db}"), to_x(db), g.bottom() + 14.0, 11.0, Weight::Regular, p.on_surface_variant, Align::Center);
             self.text(&format!("{db}"), g.x - 8.0, to_y(db), 11.0, Weight::Regular, p.on_surface_variant, Align::Right);
         }
-        self.cv.line(to_x(-60.0), to_y(-60.0), to_x(0.0), to_y(0.0), 1.2, with_alpha(p.outline, 130));
+        for db in [-40.0f32, -20.0] {
+            self.cv.line(to_x(db), g.y + 4.0, to_x(db), g.bottom() - 4.0, 1.0, with_alpha(p.outline, 45));
+            self.cv.line(g.x + 4.0, to_y(db), g.right() - 4.0, to_y(db), 1.0, with_alpha(p.outline, 45));
+        }
         let makeup_db = if fx.comp_on { fx.makeup_db() } else { 0.0 };
         let (thr, ratio) = (fx.comp_threshold_db, fx.comp_ratio.max(1.0));
+        let lift = |x: f32| (x + makeup_db).clamp(-60.0, 0.0);
         let out_of = |x: f32| {
             if !fx.comp_on {
                 x
@@ -1009,16 +1035,48 @@ impl Frame<'_> {
                 thr + (x - thr) / ratio + makeup_db
             }
         };
+        // What is above the threshold is where it works: that part of the graph is tinted, and
+        // what it takes away (the space between "as it came" and the curve) is filled.
+        if fx.comp_on {
+            let tx = to_x(thr.clamp(-60.0, 0.0));
+            self.cv.fill_rrect(Rect::new(tx, g.y, g.right() - tx, g.h), 12.0, with_alpha(p.primary, 14));
+            let mut area: Vec<(f32, f32)> = Vec::new();
+            for k in 0..=40 {
+                let x = thr + (0.0 - thr) * k as f32 / 40.0;
+                area.push((to_x(x), to_y(out_of(x).clamp(-60.0, 0.0))));
+            }
+            for k in (0..=40).rev() {
+                let x = thr + (0.0 - thr) * k as f32 / 40.0;
+                area.push((to_x(x), to_y(lift(x))));
+            }
+            self.cv.fill_poly(&area, with_alpha(p.primary, 60));
+            // The threshold, marked and named.
+            let mut y = g.y + 4.0;
+            while y < g.bottom() - 6.0 {
+                self.cv.line(tx, y, tx, (y + 5.0).min(g.bottom() - 4.0), 1.4, with_alpha(p.primary, 150));
+                y += 10.0;
+            }
+            self.text(&format!("{}", thr.round()), tx, g.y - 8.0, 11.5, Weight::Semi, p.primary, Align::Center);
+        }
+        // The way it would be with nothing changed.
+        self.cv.line(to_x(-60.0), to_y(-60.0), to_x(0.0), to_y(0.0), 1.2, with_alpha(p.outline, 130));
         let pts: Vec<(f32, f32)> = (0..=60)
             .map(|k| {
                 let x = -60.0 + k as f32;
                 (to_x(x), to_y(out_of(x).clamp(-60.0, 0.0)))
             })
             .collect();
-        self.cv.stroke_poly(&pts, 2.6, p.primary);
-        // The level of the sound now, on the curve.
+        self.cv.stroke_poly(&pts, 2.8, p.primary);
+        // The sound now, on the curve, and how much is being taken off it.
         let lv = self.level_db().clamp(-60.0, 0.0);
-        self.cv.fill_circle(to_x(lv), to_y(out_of(lv).clamp(-60.0, 0.0)), 5.0, p.on_surface);
+        let (px, py) = (to_x(lv), to_y(out_of(lv).clamp(-60.0, 0.0)));
+        let reduction = (lift(lv) - out_of(lv).clamp(-60.0, 0.0)).max(0.0);
+        if fx.comp_on && reduction > 0.4 {
+            self.cv.line(px, to_y(lift(lv)), px, py, 2.0, with_alpha(p.on_surface, 190));
+            self.text(&format!("-{} dB", reduction.round()), px - 8.0, (py + to_y(lift(lv))) / 2.0, 11.5, Weight::Semi, p.on_surface, Align::Right);
+        }
+        self.cv.fill_circle(px, py, 6.5, with_alpha(p.primary, 70));
+        self.cv.fill_circle(px, py, 4.5, p.on_surface);
     }
 
     // ----- the cleaning ------------------------------------------------------------------------

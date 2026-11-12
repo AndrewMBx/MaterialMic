@@ -223,6 +223,8 @@ pub struct StatsView {
     pub jitter_ms: f32,
     /// Milliseconds left of measuring the voice for the equalizer.
     pub calib_left_ms: u32,
+    /// How the last measuring ended: 0 none, 1 the equalizer was set, 2 no voice was heard.
+    pub calib_result: u8,
 }
 
 /// What a button in the window asks for.
@@ -245,6 +247,9 @@ pub enum Action {
     PcGain(bool),
     /// A change to the audio treatment (applied to what is there now).
     Fx(crate::fx::FxSet),
+    /// Ctrl+Z and Ctrl+Shift+Z on the audio page.
+    FxUndo,
+    FxRedo,
     /// Measure the person's voice for a few seconds and set the equalizer to suit it.
     VoiceCalibrate,
     TrayRed(bool),
@@ -474,6 +479,7 @@ impl App {
                 lost: stats.lost.load(Ordering::Relaxed),
                 jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
                 calib_left_ms: stats.calib_ms.load(Ordering::Relaxed),
+                calib_result: stats.calib_result.load(Ordering::Relaxed),
             },
             prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
             version: VERSION,
@@ -566,10 +572,17 @@ impl App {
                 let _ = self.server.store.update_settings(|s| s.pc_gain = v);
             }
             Action::VoiceCalibrate => {
+                self.server.stats.calib_result.store(0, Ordering::Relaxed);
                 self.server.stats.calib_ms.store(6000, Ordering::Relaxed);
             }
             Action::Fx(change) => {
-                let _ = self.server.store.update_settings(|s| s.fx.apply(change));
+                let _ = self.server.store.change_fx(change);
+            }
+            Action::FxUndo => {
+                self.server.store.undo_fx();
+            }
+            Action::FxRedo => {
+                self.server.store.redo_fx();
             }
             Action::PlainSurfaces(v) => {
                 let _ = self.server.store.update_settings(|s| s.plain_surfaces = v);

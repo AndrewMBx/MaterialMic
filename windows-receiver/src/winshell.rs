@@ -1473,6 +1473,9 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     win.canvas.set_dry(false);
     win.input.pressed = false;
     win.input.released = false;
+    win.input.right_click = false;
+    win.input.undo = false;
+    win.input.redo = false;
     win.input.wheel = 0.0;
     win.input.escape = false;
     win.input.key = None;
@@ -2181,6 +2184,17 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             });
             0
         }
+        WM_RBUTTONUP => {
+            with_shell(|sh| {
+                let s = sh.win.as_ref().map(|w| w.scale).unwrap_or(1.0);
+                let (x, y) = (lo(lparam) as f32 / s, hi(lparam) as f32 / s);
+                pump(sh, false, |i| {
+                    i.mouse = (x, y);
+                    i.right_click = true;
+                });
+            });
+            0
+        }
         WM_LBUTTONUP => {
             ReleaseCapture();
             with_shell(|sh| {
@@ -2236,6 +2250,12 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             }
             if vk == VK_ESCAPE {
                 with_shell(|sh| pump(sh, false, |i| i.escape = true));
+                return 0;
+            }
+            // Ctrl+Z takes back a change to the audio treatment, Ctrl+Shift+Z or Ctrl+Y puts it back.
+            if (vk == 0x5A || vk == 0x59) && modifiers_now() & 0b1011 == 0b10 && !editing {
+                let redo = vk == 0x59 || modifiers_now() & 0b100 != 0;
+                with_shell(|sh| pump(sh, false, |i| if redo { i.redo = true } else { i.undo = true }));
                 return 0;
             }
             // Shift, Ctrl, Alt and the Windows keys alone are not a shortcut.
