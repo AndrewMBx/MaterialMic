@@ -18,7 +18,7 @@ const ROW: f32 = 54.0;
 
 fn push(f: &mut Frame, change: FxSet) {
     // After a change that moves many controls at once, what was held from the mouse is stale.
-    if matches!(change, FxSet::Preset(_) | FxSet::Reset | FxSet::EqStandard | FxSet::EqFlat | FxSet::RemoveBand(_) | FxSet::Enabled(_)) {
+    if matches!(change, FxSet::Preset(_) | FxSet::Clear | FxSet::Reset | FxSet::EqStandard | FxSet::EqFlat | FxSet::RemoveBand(_) | FxSet::Enabled(_)) {
         f.ui.holds.clear();
     }
     f.out.actions.push(Action::Fx(change));
@@ -142,22 +142,42 @@ impl Frame<'_> {
     pub(super) fn audio_page(&mut self, content: Rect) {
         let t = self.s;
         let fx = self.snap.prefs.fx.clone();
+        // The mode is read first: a click on the switch changes it for the next picture, so the
+        // change can fade from one screen to the other.
+        let advanced = self.ui.adv_shown;
         let head = Rect::new(content.x, content.y, content.w, 40.0);
-        let seg = Rect::new(head.x, head.y, 230.0, 40.0);
-        if let Some(i) = self.segmented("fx-mode", seg, [t.tab_simple, t.tab_advanced], fx.advanced as usize, true) {
+        // Back to the main window.
+        let back = Rect::new(head.x, head.y, 40.0, 40.0);
+        if self.icon_button("fx-back", back, Canvas::icon_back) {
+            self.ui.page = 0;
+        }
+        self.tip(id("fx-back"), back, t.tip_back);
+        let seg = Rect::new(back.right() + 10.0, head.y, 230.0, 40.0);
+        if let Some(i) = self.segmented("fx-mode", seg, [t.tab_simple, t.tab_advanced], advanced as usize, true) {
+            self.ui.adv_shown = i == 1;
             push(self, FxSet::Advanced(i == 1));
         }
-        let advanced = self.held(id("fx-mode"), fx.advanced as u8 as f32) > 0.5;
-        // The treatment as a whole, and the way back to nothing set.
-        let reset = Rect::new(head.right() - 104.0, head.y + 2.0, 104.0, 36.0);
-        if (Fx { advanced: fx.advanced, ..Fx::default() }) != fx && self.button("fx-reset", reset, t.fx_reset, false) {
-            push(self, FxSet::Reset);
+        // On the right: the treatment as a whole (on or off, the settings are kept), and starting over.
+        let restore = Rect::new(head.right() - 40.0, head.y, 40.0, 40.0);
+        if (Fx { advanced: fx.advanced, ..Fx::default() }) != fx {
+            if self.icon_button("fx-reset", restore, Canvas::icon_restore) {
+                push(self, FxSet::Reset);
+            }
+            self.tip(id("fx-reset"), restore, t.tip_fx_restore);
         }
-        let on_row = Rect::new(reset.x - 14.0 - 112.0, head.y + 4.0, 112.0, 32.0);
-        let on_now = fx.active();
-        if let Some(v) = self.switch_row("fx-on", on_row, t.fx_on, on_now, true) {
-            push(self, FxSet::Enabled(v));
-            self.hold(id("fx-on"), v as u8 as f32);
+        let on_now = self.held(id("fx-power"), fx.active() as u8 as f32) > 0.5;
+        let label = if on_now { t.fx_on } else { t.fx_off };
+        let lw = self.cv.text_width(label, 13.5, Weight::Semi).max(self.cv.text_width(t.fx_on, 13.5, Weight::Semi));
+        let power = Rect::new(restore.x - 10.0 - (lw + 56.0), head.y, lw + 56.0, 40.0);
+        let pill = self.pill("fx-power", power, on_now, true);
+        let fg = self.pill_fg(pill.t);
+        let start = pill.rect.cx() - (18.0 + 8.0 + self.cv.text_width(label, 13.5, Weight::Semi)) / 2.0;
+        self.cv.icon_power(start + 9.0, pill.rect.cy(), 18.0, fg);
+        self.text(label, start + 26.0, pill.rect.cy(), 13.5, Weight::Semi, fg, Align::Left);
+        self.tip(id("fx-power-tip"), power, t.tip_fx_on);
+        if pill.clicked {
+            push(self, FxSet::Enabled(!on_now));
+            self.hold(id("fx-power"), (!on_now) as u8 as f32);
         }
         let body = Rect::new(content.x, head.bottom() + 12.0, content.w, content.bottom() - head.bottom() - 12.0);
         self.ui.spectrum_wanted = false;
@@ -212,7 +232,8 @@ impl Frame<'_> {
             self.tip(id(&format!("fx-auto-tip{i}")), r, &tip);
             if pill.clicked && enabled {
                 if i < 4 {
-                    push(self, FxSet::Preset(i as u8));
+                    // Clicking the chosen one takes it back.
+                    push(self, if selected { FxSet::Clear } else { FxSet::Preset(i as u8) });
                 } else if !busy {
                     self.out.actions.push(Action::VoiceCalibrate);
                 }
@@ -354,6 +375,7 @@ impl Frame<'_> {
         let names = [t.eq_title, t.tab_gate, t.tab_comp, t.tab_suppressor];
         let icons = [TileIcon::Equalizer, TileIcon::Gate, TileIcon::Compress, TileIcon::Sparkle];
         let gap = 8.0;
+        let tab = self.ui.audio_tab;
         let each = ((body.w - 3.0 * gap) / 4.0).min(190.0);
         let mut x = body.x;
         for i in 0..4usize {
@@ -372,7 +394,7 @@ impl Frame<'_> {
             x += each + gap;
         }
         let panel = Rect::new(body.x, body.y + 36.0 + 10.0, body.w, (body.bottom() - body.y - 36.0 - 10.0).max(0.0));
-        match self.ui.audio_tab {
+        match tab {
             0 => self.eq_tab(panel, fx),
             1 => self.gate_tab(panel, fx),
             2 => self.comp_tab(panel, fx),
@@ -724,6 +746,19 @@ impl Frame<'_> {
 
     // ----- the gate ----------------------------------------------------------------------------
 
+    /// A setting that can be worked out by itself ("Auto") or set by hand ("Manual"): the choice
+    /// sits right beside the slider it is about. Returns the new choice and the new value.
+    #[allow(clippy::too_many_arguments)]
+    fn auto_param(&mut self, key: &str, name: &str, r: Rect, label: &str, tip: &str, value: f32, range: (f32, f32), text: fn(f32) -> String, auto: bool, slider_on: bool) -> (Option<bool>, Option<f32>) {
+        let t = self.s;
+        let seg_w = 128.0;
+        let block = r.y + ((r.h - ROW) / 2.0).max(0.0);
+        let seg = Rect::new(r.right() - seg_w, block + 22.0, seg_w, 28.0);
+        let choice = self.segmented(&format!("{key}-mode"), seg, [t.mode_auto, t.mode_manual], if auto { 0 } else { 1 }, true).map(|i| i == 0);
+        let changed = self.param(name, Rect::new(r.x, r.y, r.w - seg_w - 16.0, r.h), label, tip, value, range, false, false, text, slider_on);
+        (choice, changed)
+    }
+
     fn gate_tab(&mut self, panel: Rect, fx: &Fx) {
         let t = self.s;
         let p = self.pal;
@@ -737,43 +772,44 @@ impl Frame<'_> {
         let gap = 24.0;
         let cw = (left.w - 2.0 * pad - gap) / 2.0;
         let row_h = ((left.bottom() - y - 14.0) / 3.0).clamp(ROW, 78.0);
-        let cell = |col: usize, row: usize, y0: f32| Rect::new(left.x + pad + (cw + gap) * col as f32, y0 + row_h * row as f32, cw, row_h);
         y = y.min(left.bottom() - 3.0 * row_h - 8.0);
+        let cell = |col: usize, row: usize| Rect::new(left.x + pad + (cw + gap) * col as f32, y + row_h * row as f32, cw, row_h);
         let before = self.cv.alpha();
         if !fx.gate_on {
             self.cv.set_alpha(before * 0.55);
         }
-        // The first cell: automatic or by hand; the second: its level.
-        let auto_cell = cell(0, 0, y);
-        self.tip(id("gate-auto-tip"), auto_cell, t.gate_auto_hint);
-        if let Some(v) = self.switch_row("gate-auto", Rect::new(auto_cell.x, auto_cell.y + (auto_cell.h - ROW) / 2.0 + 20.0, auto_cell.w, 32.0), t.gate_auto, fx.gate_auto, true) {
+        // Where it closes: by itself (a little above the room's noise) or at a level set by hand.
+        let wide = Rect::new(left.x + pad, y, left.w - 2.0 * pad, row_h);
+        let auto = fx.gate_auto;
+        let (choice, changed) = if auto {
+            self.auto_param("gate-level", "gate-margin", wide, t.gate_margin, t.gate_tips[1], fx.gate_margin_db, (3.0, 24.0), plus_db, true, true)
+        } else {
+            self.auto_param("gate-level", "gate-db", wide, t.gate_level, t.gate_tips[0], fx.gate_db, (-80.0, -10.0), whole_db, false, true)
+        };
+        if let Some(v) = choice {
             push(self, FxSet::GateAuto(v));
         }
-        let auto_on = self.held(id("gate-auto"), fx.gate_auto as u8 as f32) > 0.5;
-        if auto_on {
-            if let Some(v) = self.param("gate-margin", cell(1, 0, y), t.gate_margin, t.gate_tips[1], fx.gate_margin_db, (3.0, 24.0), false, false, plus_db, true) {
-                push(self, FxSet::GateMargin(v));
-            }
-        } else if let Some(v) = self.param("gate-db", cell(1, 0, y), t.gate_level, t.gate_tips[0], fx.gate_db, (-80.0, -10.0), false, false, whole_db, true) {
-            push(self, FxSet::GateDb(v));
+        if let Some(v) = changed {
+            push(self, if auto { FxSet::GateMargin(v) } else { FxSet::GateDb(v) });
         }
-        if let Some(v) = self.param("gate-attack", cell(0, 1, y), t.gate_attack, t.gate_tips[2], fx.gate_attack_ms, (0.5, 50.0), true, false, ms_text, true) {
+        // How it opens and closes.
+        if let Some(v) = self.param("gate-attack", cell(0, 1), t.gate_attack, t.gate_tips[2], fx.gate_attack_ms, (0.5, 50.0), true, false, ms_text, true) {
             push(self, FxSet::GateAttack(v));
         }
-        if let Some(v) = self.param("gate-hold", cell(1, 1, y), t.gate_hold, t.gate_tips[3], fx.gate_hold_ms, (0.0, 1000.0), false, false, ms_text, true) {
+        if let Some(v) = self.param("gate-hold", cell(1, 1), t.gate_hold, t.gate_tips[3], fx.gate_hold_ms, (0.0, 1000.0), false, false, ms_text, true) {
             push(self, FxSet::GateHold(v));
         }
-        if let Some(v) = self.param("gate-release", cell(0, 2, y), t.gate_release, t.gate_tips[4], fx.gate_release_ms, (10.0, 1000.0), true, false, ms_text, true) {
+        if let Some(v) = self.param("gate-release", cell(0, 2), t.gate_release, t.gate_tips[4], fx.gate_release_ms, (10.0, 1000.0), true, false, ms_text, true) {
             push(self, FxSet::GateRelease(v));
         }
-        if let Some(v) = self.param("gate-range", cell(1, 2, y), t.gate_range, t.gate_tips[5], fx.gate_range_db, (-80.0, -6.0), false, false, whole_db, true) {
+        if let Some(v) = self.param("gate-range", cell(1, 2), t.gate_range, t.gate_tips[5], fx.gate_range_db, (-80.0, -6.0), false, false, whole_db, true) {
             push(self, FxSet::GateRange(v));
         }
         self.cv.set_alpha(before);
 
         // --- the meter: the volume now against the level where the gate closes
         self.text(t.meter_now, right.cx(), right.y + 28.0, 14.0, Weight::Semi, p.on_surface, Align::Center);
-        let m = Rect::new(right.cx() - 26.0, right.y + 54.0, 52.0, (right.h - 54.0 - 62.0).max(40.0));
+        let m = Rect::new(right.cx() - 20.0, right.y + 52.0, 40.0, (right.h - 52.0 - 64.0).max(40.0));
         self.cv.fill_rrect(m, 14.0, p.secondary_container);
         let level = self.level_db();
         let limit = if fx.gate_auto { self.snap.gate_db } else { fx.gate_db };
@@ -784,15 +820,17 @@ impl Frame<'_> {
         }
         if fx.gate_on {
             let ty = m.bottom() - along(limit, -80.0, 0.0) * m.h;
-            self.cv.fill_rrect(Rect::new(m.x - 10.0, ty - 1.5, m.w + 20.0, 3.0), 1.5, p.on_surface);
-            self.text(&format!("{}", limit.round()), m.right() + 14.0, ty, 12.0, Weight::Semi, p.on_surface, Align::Left);
+            self.cv.fill_rrect(Rect::new(m.x - 8.0, ty - 1.0, m.w + 16.0, 2.0), 1.0, p.on_surface);
+            self.text(&format!("{}", limit.round()), m.right() + 12.0, ty, 12.0, Weight::Semi, p.on_surface, Align::Left);
         }
         for db in [0.0f32, -20.0, -40.0, -60.0, -80.0] {
             let yy = m.bottom() - along(db, -80.0, 0.0) * m.h;
             self.text(&format!("{db}"), m.x - 8.0, yy, 11.0, Weight::Regular, p.on_surface_variant, Align::Right);
         }
         if fx.gate_on {
-            self.text(if open { t.gate_open } else { t.gate_closed }, right.cx(), right.bottom() - 28.0, 14.0, Weight::Semi, if open { p.primary } else { p.on_surface_variant }, Align::Center);
+            let chip = Rect::new(right.cx() - 48.0, right.bottom() - 14.0 - 30.0, 96.0, 30.0);
+            self.cv.fill_rrect(chip, 15.0, if open { p.primary_container } else { p.card_high });
+            self.text(if open { t.gate_open } else { t.gate_closed }, chip.cx(), chip.cy(), 13.0, Weight::Semi, if open { p.on_primary_container } else { p.on_surface_variant }, Align::Center);
         }
     }
 
@@ -811,33 +849,33 @@ impl Frame<'_> {
         let gap = 24.0;
         let cw = (left.w - 2.0 * pad - gap) / 2.0;
         let row_h = ((left.bottom() - y - 14.0) / 3.0).clamp(ROW, 78.0);
-        let cell = |col: usize, row: usize, y0: f32| Rect::new(left.x + pad + (cw + gap) * col as f32, y0 + row_h * row as f32, cw, row_h);
         y = y.min(left.bottom() - 3.0 * row_h - 8.0);
+        let cell = |col: usize, row: usize| Rect::new(left.x + pad + (cw + gap) * col as f32, y + row_h * row as f32, cw, row_h);
         let before = self.cv.alpha();
         if !fx.comp_on {
             self.cv.set_alpha(before * 0.55);
         }
-        if let Some(v) = self.param("comp-threshold", cell(0, 0, y), t.comp_threshold, t.comp_tips[0], fx.comp_threshold_db, (-50.0, -3.0), false, false, whole_db, true) {
+        if let Some(v) = self.param("comp-threshold", cell(0, 0), t.comp_threshold, t.comp_tips[0], fx.comp_threshold_db, (-50.0, -3.0), false, false, whole_db, true) {
             push(self, FxSet::CompThreshold(v));
         }
-        if let Some(v) = self.param("comp-ratio", cell(1, 0, y), t.comp_ratio, t.comp_tips[1], fx.comp_ratio, (1.0, 20.0), true, false, ratio_text, true) {
+        if let Some(v) = self.param("comp-ratio", cell(1, 0), t.comp_ratio, t.comp_tips[1], fx.comp_ratio, (1.0, 20.0), true, false, ratio_text, true) {
             push(self, FxSet::CompRatio(v));
         }
-        if let Some(v) = self.param("comp-attack", cell(0, 1, y), t.comp_attack, t.comp_tips[2], fx.comp_attack_ms, (0.5, 100.0), true, false, ms_text, true) {
+        if let Some(v) = self.param("comp-attack", cell(0, 1), t.comp_attack, t.comp_tips[2], fx.comp_attack_ms, (0.5, 100.0), true, false, ms_text, true) {
             push(self, FxSet::CompAttack(v));
         }
-        if let Some(v) = self.param("comp-release", cell(1, 1, y), t.comp_release, t.comp_tips[3], fx.comp_release_ms, (10.0, 1000.0), true, false, ms_text, true) {
+        if let Some(v) = self.param("comp-release", cell(1, 1), t.comp_release, t.comp_tips[3], fx.comp_release_ms, (10.0, 1000.0), true, false, ms_text, true) {
             push(self, FxSet::CompRelease(v));
         }
-        // The lift after compressing: worked out, or chosen.
+        // The lift after compressing: worked out by itself, or set by hand.
+        let wide = Rect::new(left.x + pad, y + 2.0 * row_h, left.w - 2.0 * pad, row_h);
         let manual = fx.comp_makeup_db.is_some();
-        let makeup = cell(0, 2, y);
-        if let Some(v) = self.param("comp-makeup", makeup, t.comp_makeup, t.comp_tips[4], fx.makeup_db(), (0.0, 24.0), false, false, plus_db, manual) {
-            push(self, FxSet::CompMakeup(Some(v)));
+        let (choice, changed) = self.auto_param("comp-makeup", "comp-makeup-db", wide, t.comp_makeup, t.comp_tips[4], fx.makeup_db(), (0.0, 24.0), plus_db, !manual, manual);
+        if let Some(auto) = choice {
+            push(self, FxSet::CompMakeup(if auto { None } else { Some(fx.makeup_db().round()) }));
         }
-        let auto_cell = cell(1, 2, y);
-        if let Some(v) = self.switch_row("comp-makeup-auto", Rect::new(auto_cell.x, auto_cell.y + (auto_cell.h - ROW) / 2.0 + 20.0, auto_cell.w, 32.0), t.gate_auto, !manual, true) {
-            push(self, FxSet::CompMakeup(if v { None } else { Some(fx.makeup_db().round()) }));
+        if let Some(v) = changed {
+            push(self, FxSet::CompMakeup(Some(v)));
         }
         self.cv.set_alpha(before);
 

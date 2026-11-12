@@ -147,6 +147,15 @@ struct Popup {
 /// (in pixels) they were made for.
 /// The picture under the preferences (the window, its dimming and the dialog's shadow), kept
 /// while it cannot change: drawing it again on every frame was most of the cost of the dialog.
+/// A picture of the screen as it was, taken when the content changes.
+struct Trans {
+    img: tiny_skia::Pixmap,
+    rect: Rect,
+    start: u64,
+    /// 1 when the new screen is "ahead" of the old one (the old one leaves to the left).
+    dir: f32,
+}
+
 struct Frozen {
     /// 1: under the preferences, 2: the window under an open menu (a dropdown).
     kind: u8,
@@ -185,6 +194,13 @@ pub struct Ui {
     /// In the advanced audio page: which tab (0 equalizer, 1 gate, 2 compressor, 3 suppressor), and the equalizer band being edited.
     audio_tab: u8,
     eq_sel: usize,
+    /// What the content area showed last: the page, the advanced mode and the tab.
+    drawn_key: Option<(u8, bool, u8)>,
+    /// The old picture fading away over the new one while the screen changes.
+    trans: Option<Trans>,
+    /// Whether the audio page is in its advanced mode (changes when the switch is clicked).
+    adv_shown: bool,
+    adv_init: bool,
     /// A band was just added and has not reached the settings yet: until then it is not missing.
     eq_wait_until: u64,
     /// The page is showing the spectrum (so the window should ask for it).
@@ -352,6 +368,10 @@ impl Ui {
             page: 0,
             audio_tab: 0,
             eq_sel: 0,
+            drawn_key: None,
+            trans: None,
+            adv_shown: false,
+            adv_init: false,
             eq_wait_until: 0,
             spectrum_wanted: false,
             menu_bg: None,
@@ -1010,31 +1030,6 @@ impl Frame<'_> {
         emit
     }
 
-    /// The button that switches between the main window and the audio treatment.
-    fn page_button(&mut self, r: Rect) {
-        let wid = id("page-audio");
-        let (hover, clicked) = self.click_area(wid, r, true);
-        let on = self.ui.page == 1;
-        let p = self.pal;
-        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
-        let hov = self.anim(wid ^ 5, hover as u8 as f32);
-        let t = self.anim(wid ^ 2, on as u8 as f32);
-        let shape = self.spring_with(wid ^ 3, on as u8 as f32, 330.0, 0.6);
-        let k = 1.0 - 0.08 * press;
-        let rr = Rect::new(r.cx() - r.w * k / 2.0, r.cy() - r.h * k / 2.0, r.w * k, r.h * k);
-        let radius = 18.0 - 8.0 * shape.clamp(0.0, 1.0);
-        let bg = lerp(p.card_high, p.primary_container, t);
-        let fg = lerp(p.on_surface_variant, p.on_primary_container, t);
-        self.cv.fill_rrect(rr, radius, bg);
-        if hover {
-            self.overlay(rr, radius, 14);
-        }
-        self.cv.icon_eq(rr.cx(), rr.cy() - 1.0 * hov, 22.0 * (1.0 + 0.1 * hov) * (1.0 - 0.1 * press), fg, t);
-        self.tip(wid, r, self.s.tip_audio);
-        if clicked {
-            self.ui.page = if on { 0 } else { 1 };
-        }
-    }
 
     /// A vertical slider from `min` to `max`; with a negative `min` the bar grows from the middle.
     /// Returns the new value while it is dragged (not too often).
@@ -1238,8 +1233,57 @@ impl Frame<'_> {
 
     // ----- the screen ------------------------------------------------------------------
 
+    /// The content area is a different screen than in the last picture (another page, the advanced
+    /// mode, another tab): keep the last picture, which is still on the canvas, to fade it out.
+    fn begin_transition(&mut self) {
+        if self.cv.is_dry() {
+            return;
+        }
+        if !self.ui.adv_init {
+            self.ui.adv_init = true;
+            self.ui.adv_shown = self.snap.prefs.fx.advanced;
+        }
+        let audio = self.ui.page == 1;
+        let key = (self.ui.page, audio && self.ui.adv_shown, if audio && self.ui.adv_shown { self.ui.audio_tab } else { 0 });
+        let Some(old) = self.ui.drawn_key.replace(key) else { return };
+        if old == key || self.input.reduce_motion {
+            return;
+        }
+        let order = |k: (u8, bool, u8)| if k.0 == 0 { 0 } else if !k.1 { 1 } else { 2 + k.2 as i32 };
+        let dir = if order(key) > order(old) { 1.0 } else { -1.0 };
+        let top = TITLE_H + 4.0;
+        let rect = Rect::new(0.0, top, self.size.0, (self.size.1 - FOOTER - top).max(0.0));
+        if let Some(img) = self.cv.copy_rect(rect) {
+            self.ui.trans = Some(Trans { img, rect, start: self.input.now_ms, dir });
+        }
+    }
+
+    /// The old picture, over the new one, fading out and sliding a little away.
+    fn transition_layer(&mut self) {
+        if self.cv.is_dry() {
+            return;
+        }
+        let Some(tr) = self.ui.trans.as_ref() else { return };
+        let t = (self.input.now_ms.saturating_sub(tr.start) as f32 / 240.0).clamp(0.0, 1.0);
+        let scale = self.cv.scale;
+        if t >= 1.0 || tr.img.width() as f32 != (tr.rect.w * scale).round() {
+            self.ui.trans = None;
+            return;
+        }
+        let e = 1.0 - (1.0 - t).powi(3);
+        let dx = -tr.dir * 22.0 * e;
+        let (img, rect) = (&tr.img, tr.rect);
+        self.cv.set_clip(Some(rect));
+        self.cv.set_alpha(1.0 - e);
+        self.cv.composite(img, ((rect.x + dx) * scale).round() as i32, (rect.y * scale).round() as i32);
+        self.cv.set_alpha(1.0);
+        self.cv.set_clip(None);
+        self.out.animating = true;
+    }
+
     fn run(&mut self) {
         let p = self.pal;
+        self.begin_transition();
         self.cv.clear(p.surface);
         let (w, h) = self.size;
 
@@ -1265,6 +1309,8 @@ impl Frame<'_> {
             self.bottom_card(bottom);
             self.footer(Rect::new(0.0, h - FOOTER, w, FOOTER));
         }
+
+        self.transition_layer();
 
         // Dialogs are not clickable while a menu is open over them; the menu is drawn on top.
         self.modal = self.ui.popup.is_some();
@@ -1379,11 +1425,6 @@ impl Frame<'_> {
             self.ui.prefs_open = true;
         }
         self.tip(id("prefs"), prefs, self.s.tip_prefs);
-        // The audio treatment: a button that stays filled while that page is shown.
-        let audio = Rect::new(prefs.x - 6.0 - 36.0, prefs.y, 36.0, 36.0);
-        self.ui.nodrag.push(audio);
-        self.page_button(audio);
-        let prefs = Rect::new(audio.x - 2.0, prefs.y, prefs.w, prefs.h);
         // One chip for the phone: who is connected, and a click opens the list of paired phones.
         let connected = self.snap.phone.is_some();
         let text = if connected { self.snap.phone_name.clone() } else { self.s.waiting.to_string() };

@@ -175,6 +175,8 @@ pub enum FxSet {
     CompRelease(f32),
     CompMakeup(Option<f32>),
     Preset(u8),
+    /// Nothing set (the suppressor's strength and the page's mode stay): a ready-made setting taken back.
+    Clear,
     Reset,
 }
 
@@ -298,6 +300,12 @@ impl Fx {
             FxSet::CompRelease(v) => self.comp_release_ms = v,
             FxSet::CompMakeup(v) => self.comp_makeup_db = v,
             FxSet::Preset(i) => self.preset(i),
+            FxSet::Clear => {
+                let (advanced, strength) = (self.advanced, self.strength);
+                *self = Fx::default();
+                self.advanced = advanced;
+                self.strength = strength;
+            }
             FxSet::Reset => {
                 let advanced = self.advanced;
                 *self = Fx::default();
@@ -832,6 +840,10 @@ mod tests {
         fx.apply(FxSet::Enabled(false));
         fx.apply(FxSet::GateOn(true));
         assert!(fx.enabled, "changing a setting while it is off turns it on");
+        fx.apply(FxSet::Preset(1));
+        fx.apply(FxSet::Strength(0.5));
+        fx.apply(FxSet::Clear);
+        assert!(!fx.active() && fx.strength == 0.5, "a ready-made setting can be taken back");
         // Off, the chain leaves the sound alone.
         let mut off = Fx::default();
         off.apply(FxSet::Preset(3));

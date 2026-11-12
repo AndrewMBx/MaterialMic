@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.74] - 2026-11-11
+
+### Windows (0.0.60)
+- Audio page: the topbar audio button is gone; the page now opens from the Home tile and has a **back button**.
+- Cleaner header: Simples | Avançado, a power pill (Ligado/Desligado) and a restore icon that only appears when
+  something changed.
+- Automatic adjustments are now per setting: an **Auto | Manual** selector sits beside the gate level and the
+  compressor's final volume, instead of a generic block.
+- Simple: clicking the selected preset again deselects it (no need to restore).
+- Smooth fade/slide transition between screens and tabs (no constant redraws; rests when finished).
+
 ## [0.0.73] - 2026-11-11
 
 ### Windows (0.0.59)

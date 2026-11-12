@@ -242,6 +242,15 @@ impl Canvas {
         self.pm.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, x, y), self.mask.as_ref());
     }
 
+    /// A copy of what is drawn so far in a rectangle (logical pixels).
+    pub fn copy_rect(&self, r: Rect) -> Option<Pixmap> {
+        if self.dry {
+            return None;
+        }
+        let k = self.scale;
+        self.pm.clone_rect(tiny_skia::IntRect::from_xywh((r.x * k).round() as i32, (r.y * k).round() as i32, (r.w * k).round() as u32, (r.h * k).round() as u32)?)
+    }
+
     /// A copy of the picture from row `y` (real pixels) down to the bottom, the whole width.
     pub fn snapshot_below(&self, y: u32) -> Option<Pixmap> {
         if self.dry || y >= self.pm.height() {
@@ -771,6 +780,27 @@ impl Canvas {
             self.fill_poly(&pts, with_alpha(c, (fill * c[3] as f32) as u8));
             self.stroke_poly(&pts, 1.4 * k, c);
         }
+    }
+
+    /// An arrow to the left (back).
+    pub fn icon_back(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let k = s / 24.0;
+        let w = 2.0 * k;
+        self.line(cx - 8.0 * k, cy, cx + 8.0 * k, cy, w, c);
+        self.stroke_poly(&[(cx - 1.5 * k, cy - 6.5 * k), (cx - 8.0 * k, cy), (cx - 1.5 * k, cy + 6.5 * k)], w, c);
+    }
+
+    /// An arrow going round (start over).
+    pub fn icon_restore(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let k = s / 24.0;
+        let mut pb = PathBuilder::new();
+        Self::arc(&mut pb, cx, cy, 7.5 * k, -2.4, 3.1);
+        if let Some(p) = pb.finish() {
+            self.stroke(&p, 2.0 * k, c);
+        }
+        // The head, at the start of the arc (up and left).
+        let (hx, hy) = (cx + 7.5 * k * (-2.4f32).cos(), cy + 7.5 * k * (-2.4f32).sin());
+        self.stroke_poly(&[(hx + 5.0 * k, hy - 1.0 * k), (hx, hy), (hx - 0.5 * k, hy + 5.5 * k)], 2.0 * k, c);
     }
 
     /// A point to the right (an arrow that opens something).

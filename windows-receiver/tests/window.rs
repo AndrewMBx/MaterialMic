@@ -120,6 +120,13 @@ impl Screen {
         self.ui.frame(&mut self.cv, &self.snap, &input).actions
     }
 
+    /// A picture `ms` later, with everything it says (not only the actions).
+    fn out(&mut self, ms: u64) -> materialmic::ui::FrameOut {
+        self.now += ms;
+        let input = Input { mouse: (5.0, 300.0), now_ms: self.now, dt: ms as f32 / 1000.0, ..Input::default() };
+        self.ui.frame(&mut self.cv, &self.snap, &input)
+    }
+
     fn click(&mut self, at: (f32, f32)) -> Vec<Action> {
         self.frame(Input { mouse: at, ..Input::default() });
         let mut actions = self.frame(Input { mouse: at, down: true, pressed: true, ..Input::default() });
@@ -572,7 +579,7 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     use materialmic::fx::FxSet;
     let mut screen = Screen::new(demo_snapshot());
     // The audio button is the one left of the preferences button.
-    screen.click((520.0, 26.0));
+    screen.ui.set_page_for_tests(1);
     settle(&mut screen);
     save(&screen, "audio");
     // With things on and moved: the other look of the page.
@@ -606,13 +613,13 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     // The gate's tile is on the right of the simple page: turning it on asks for the gate.
     let found = (60..520).step_by(16).find_map(|y| {
         let mut probe = Screen::new(demo_snapshot());
-        probe.click((520.0, 26.0));
+        probe.ui.set_page_for_tests(1);
         probe.click((402.0, y as f32)).into_iter().find(|a| matches!(a, Action::Fx(FxSet::GateOn(true))))
     });
     assert!(found.is_some(), "the gate can be turned on from its tile");
     // A band's slider: pressing high up on the 1 kHz band lifts it.
     let mut probe = Screen::new(demo_snapshot());
-    probe.click((520.0, 26.0));
+    probe.ui.set_page_for_tests(1);
     let actions = probe.click((184.0, 320.0));
     assert!(
         actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Eq(2, v)) if *v > 3.0)),
@@ -620,8 +627,8 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     );
     // The mode switch asks for the advanced page.
     let mut probe = Screen::new(demo_snapshot());
-    probe.click((520.0, 26.0));
-    let actions = probe.click((200.0, 76.0));
+    probe.ui.set_page_for_tests(1);
+    let actions = probe.click((240.0, 76.0));
     assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Advanced(true)))), "{actions:?}");
 }
 
@@ -717,7 +724,7 @@ fn the_home_has_a_tile_for_the_audio_treatment_that_turns_it_on_and_opens_its_pa
     let mut screen = Screen::new(demo_snapshot());
     settle(&mut screen);
     screen.click((666.0, 196.0));
-    let actions = screen.click((190.0, 76.0));
+    let actions = screen.click((240.0, 76.0));
     assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Advanced(true)))), "{actions:?}");
     // With it on and something set, the tile asks to turn it off.
     let mut snap = demo_snapshot();
@@ -726,4 +733,37 @@ fn the_home_has_a_tile_for_the_audio_treatment_that_turns_it_on_and_opens_its_pa
     settle(&mut screen);
     let actions = screen.click((560.0, 196.0));
     assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Enabled(false)))), "{actions:?}");
+}
+
+#[test]
+fn a_chosen_ready_made_setting_is_taken_back_and_the_back_button_leaves_the_page() {
+    use materialmic::fx::FxSet;
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.apply(FxSet::Preset(0));
+    let mut screen = Screen::new(snap);
+    screen.ui.set_page_for_tests(1);
+    settle(&mut screen);
+    let actions = screen.click((80.0, 150.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Clear))), "the chosen one is taken back: {actions:?}");
+    // The back button (top left of the page) goes home: the home's audio tile is there again.
+    screen.click((36.0, 76.0));
+    settle(&mut screen);
+    let actions = screen.click((560.0, 196.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(_))), "back home: {actions:?}");
+}
+
+#[test]
+fn changing_screens_fades_the_old_picture_away_and_then_rests() {
+    let mut screen = Screen::new(demo_snapshot());
+    settle(&mut screen);
+    assert!(!screen.out(200).animating, "the home rests");
+    // Open the audio page with the tile's arrow: the next picture still shows the old screen fading.
+    screen.click((666.0, 196.0));
+    assert!(screen.out(16).animating, "the change is animated");
+    save(&screen, "transition_start");
+    screen.out(70);
+    save(&screen, "transition_mid");
+    assert!(screen.out(100).animating, "and still is a bit later");
+    screen.out(400);
+    assert!(!screen.out(16).animating, "and it ends");
 }
