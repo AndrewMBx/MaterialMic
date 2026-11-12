@@ -114,6 +114,8 @@ enum PopKind {
     Channels,
     /// The action of one row of the shortcuts list.
     ShortcutAction(usize),
+    /// The ready-made and saved settings of a part of the audio treatment.
+    FxPreset(crate::fx::Part),
 }
 
 /// The picture on a toggle tile.
@@ -209,6 +211,8 @@ pub struct Ui {
     spectrum_wanted: bool,
     /// An audio picture that follows the sound is on screen (it asks for frames at 60 a second).
     live_wanted: bool,
+    /// Where the "Presets" buttons were drawn (the center), for the tests.
+    preset_at: [(f32, f32); 3],
     /// What the spectrum shows now, in dB per bar (it glides toward the latest analysis).
     spec_shown: Vec<f32>,
     /// What the volume meter shows now, in dB.
@@ -383,6 +387,7 @@ impl Ui {
             eq_wait_until: 0,
             spectrum_wanted: false,
             live_wanted: false,
+            preset_at: [(0.0, 0.0); 3],
             spec_shown: Vec::new(),
             lvl_shown: -90.0,
             menu_bg: None,
@@ -503,6 +508,11 @@ impl Ui {
     /// Whether the window shows something that follows the sound (the graph, a meter).
     pub fn wants_live(&self) -> bool {
         self.page == 1 && self.live_wanted
+    }
+
+    /// Where the "Presets" button of a part is (its center), as it was last drawn: for the tests.
+    pub fn preset_button_for_tests(&self, part: crate::fx::Part) -> (f32, f32) {
+        self.preset_at[part as usize]
     }
 
     /// The volume the meter shows now (dB), for the tests.
@@ -2133,7 +2143,7 @@ impl Frame<'_> {
         let reveal = self.anim(reveal_id, 1.0);
         let item_h = POPUP_ITEM_H;
         // A long list shows half an item at the bottom, so it is plain that it goes on.
-        let rows = (pop.items.len() as f32).min(6.5);
+        let rows = if pop.items.len() <= 8 { pop.items.len() as f32 } else { 7.5 };
         let inner_h = rows * item_h;
         let h = inner_h + 16.0;
         let below = pop.anchor.bottom() + 4.0;
@@ -2143,6 +2153,7 @@ impl Frame<'_> {
             PopKind::Codec => 290.0,
             PopKind::Bitrate => 170.0,
             PopKind::Channels => 130.0,
+            PopKind::FxPreset(_) => 230.0,
             _ => 0.0,
         };
         let width = pop.anchor.w.max(want);
@@ -2189,6 +2200,20 @@ impl Frame<'_> {
                         PopKind::Output => Action::Output(value),
                         PopKind::MonitorDevice => Action::MonitorDevice(value),
                         PopKind::ShortcutAction(row) => Action::ShortcutAction(row, value),
+                        PopKind::FxPreset(part) => {
+                            // "r2" a ready-made one, "s0" one saved (its cross, at the right end, deletes it), "save".
+                            let n = value[1..].parse::<usize>().unwrap_or(0);
+                            let cross = mx > r.right() - 8.0 - 40.0;
+                            use crate::fx::FxSet;
+                            // A whole setting arrives at once: what was held from the mouse is stale.
+                            self.ui.holds.clear();
+                            Action::Fx(match value.as_str() {
+                                "save" => FxSet::Save(part),
+                                v if v.starts_with('s') && cross => FxSet::Delete(part, n),
+                                v if v.starts_with('s') => FxSet::Load(part, n),
+                                _ => FxSet::Ready(part, n),
+                            })
+                        }
                     };
                     self.out.actions.push(action);
                     closed = true;
@@ -2252,7 +2277,16 @@ impl Frame<'_> {
             let color = if selected { p.on_secondary_container } else { p.on_surface };
             let text = self.cv.fit(&pop.items[index].0, item.w - 50.0, 13.5, Weight::Regular);
             self.text(&text, item.x + 14.0, item.cy(), 13.5, Weight::Regular, color, Align::Left);
-            if selected {
+            if pop.items[index].1.starts_with('s') && pop.items[index].1 != "save" {
+                // A saved setting has a cross to delete it.
+                let x = Rect::new(item.right() - 40.0, item.y, 40.0, item.h);
+                let on_cross = hover && x.contains(mx, my);
+                if on_cross {
+                    self.cv.fill_rrect(Rect::new(x.cx() - 14.0, x.cy() - 14.0, 28.0, 28.0), 14.0, with_alpha(p.error, 40));
+                    self.tip(id("popup-delete"), x, self.s.preset_delete);
+                }
+                self.cv.icon_x(x.cx(), x.cy(), 12.0, if on_cross { p.error } else { with_alpha(color, 150) });
+            } else if selected {
                 self.cv.icon_check(item.right() - 22.0, item.cy(), 16.0, color);
             }
         }

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.76] - 2026-11-12
+
+### Windows (0.0.62)
+- Presets in the advanced audio tabs: a **Presets** button on the Equalizer (6: Flat, Clear voice, Fuller, More
+  presence, Less hiss, Call), the Gate (4: Gentle, Normal, Strong, Fast) and the Compressor (4: Light, Voice,
+  Podcast, Strong). The button shows the one in use.
+- Save your own: "+ Save the current setting" in the same menu (up to 8 per tab, named "My setting 1, 2...");
+  a cross on a saved one deletes it. Saved settings stay when the treatment is restored/zeroed and are kept in
+  the settings file.
+- Menus show up to 8 items before scrolling.
+
 ## [0.0.75] - 2026-11-11
 
 ### Windows (0.0.61)

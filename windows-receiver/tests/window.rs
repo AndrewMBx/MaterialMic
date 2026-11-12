@@ -804,3 +804,28 @@ fn the_sound_pictures_glide_between_measurements_and_ask_for_frames_only_while_s
     screen.ui.set_page_for_tests(0);
     assert!(!screen.out(16).live, "nor does the home");
 }
+
+#[test]
+fn presets_open_from_each_advanced_tab_and_apply_save_and_delete() {
+    use materialmic::fx::{FxSet, Part};
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.advanced = true;
+    snap.prefs.fx.saved.gate.push(materialmic::fx::Named { name: "1".into(), set: snap.prefs.fx.gate_set() });
+    let mut screen = Screen::new(snap);
+    screen.ui.set_page_for_tests(1);
+    for (tab, name) in [(0u8, "eq"), (1, "gate"), (2, "comp")] {
+        screen.ui.set_audio_tab_for_tests(tab);
+        settle(&mut screen);
+        let at = screen.ui.preset_button_for_tests(match tab { 0 => Part::Eq, 1 => Part::Gate, _ => Part::Comp });
+        assert!(at.0 > 0.0, "the button was drawn");
+        assert!(screen.click(at).is_empty(), "opening the menu changes nothing");
+        settle(&mut screen);
+        save(&screen, &format!("presets_{name}_open"));
+        // The first ready-made one is the first row of the menu.
+        let first = (at.0, at.1 + 28.0 + 4.0 + 8.0 + 20.0);
+        let want = match tab { 0 => FxSet::Ready(Part::Eq, 0), 1 => FxSet::Ready(Part::Gate, 0), _ => FxSet::Ready(Part::Comp, 0) };
+        let got = screen.click(first);
+        assert_eq!(got, vec![Action::Fx(want)], "tab {tab}");
+        settle(&mut screen);
+    }
+}

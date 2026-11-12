@@ -3,7 +3,7 @@
 //! (click the graph to make a band), the gate, the compressor and the cleaning strength.
 
 use super::*;
-use crate::fx::{self, Band, BandKind, Fx, FxSet};
+use crate::fx::{self, Band, BandKind, Fx, FxSet, Part, Which};
 use crate::spectrum;
 
 /// How wide the equalizer's graph is in octaves: 20 Hz to 20 kHz.
@@ -107,6 +107,50 @@ impl Frame<'_> {
             self.overlay(rect, radius, 14);
         }
         Pill { rect, t, clicked }
+    }
+
+    /// The "Presets" button of a part (the equalizer, the gate, the compressor): it shows the
+    /// setting in use, and opens a menu with the ready-made ones, the saved ones and "save". Its
+    /// right edge is at `right`; returns its left edge.
+    fn presets_button(&mut self, part: Part, right: f32, y: f32, fx: &Fx) -> f32 {
+        let t = self.s;
+        let (names, key): (Vec<&str>, &str) = match part {
+            Part::Eq => (t.eq_presets.to_vec(), "presets-eq"),
+            Part::Gate => (t.gate_presets.to_vec(), "presets-gate"),
+            Part::Comp => (t.comp_presets.to_vec(), "presets-comp"),
+        };
+        let saved = fx.saved.names(part);
+        let mine = |n: &str| format!("{} {}", t.preset_mine, n);
+        let current = fx.current(part);
+        let label = match current {
+            Some(Which::Ready(i)) => names[i].to_string(),
+            Some(Which::Saved(i)) => mine(&saved[i]),
+            None => t.preset_btn.to_string(),
+        };
+        let label = self.cv.fit(&label, 150.0, 13.0, Weight::Semi);
+        let w = self.cv.text_width(&label, 13.0, Weight::Semi) + 14.0 + 34.0;
+        let r = Rect::new(right - w, y, w, 28.0);
+        self.ui.preset_at[part as usize] = (r.cx(), r.cy());
+        let open = matches!(&self.ui.popup, Some(pop) if pop.kind == PopKind::FxPreset(part));
+        let pill = self.pill(key, r, open || current.is_some(), true);
+        let fg = self.pill_fg(pill.t);
+        self.text(&label, pill.rect.x + 14.0, pill.rect.cy(), 13.0, Weight::Semi, fg, Align::Left);
+        let turn = self.anim(id(key) ^ 2, open as u8 as f32);
+        self.cv.icon_chevron_turn(pill.rect.right() - 18.0, pill.rect.cy(), 14.0, fg, turn);
+        self.tip(id(&format!("{key}-tip")), r, t.tip_presets);
+        if pill.clicked {
+            let mut items: Vec<(String, String)> = names.iter().enumerate().map(|(i, n)| (n.to_string(), format!("r{i}"))).collect();
+            items.extend(saved.iter().enumerate().map(|(i, n)| (mine(n), format!("s{i}"))));
+            if saved.len() < fx::MAX_SAVED {
+                items.push((t.preset_save.to_string(), "save".to_string()));
+            }
+            let selected = current.map(|w| match w {
+                Which::Ready(i) => i,
+                Which::Saved(i) => names.len() + i,
+            });
+            self.open_popup(PopKind::FxPreset(part), r, items, selected);
+        }
+        r.x
     }
 
     fn pill_fg(&self, t: f32) -> Color {
@@ -551,7 +595,9 @@ impl Frame<'_> {
             if pill.clicked && connected && !busy {
                 self.out.actions.push(Action::VoiceCalibrate);
             }
+            rx -= 6.0;
         }
+        self.presets_button(Part::Eq, rx, top_row, fx);
 
         let g = Rect::new(graph_card.x + 46.0, graph_card.y + 44.0, graph_card.w - 46.0 - 22.0, (graph_card.h - 44.0 - 30.0).max(40.0));
         let fx_of = |hz: f32| g.x + (hz / 20.0).ln() / std::f32::consts::LN_2 / OCTAVES * g.w;
@@ -830,6 +876,7 @@ impl Frame<'_> {
         self.card(right);
         let pad = 18.0;
         let mut y = self.card_title(left, TileIcon::Gate, t.tab_gate, t.gate_hint, ("gate-on", fx.gate_on));
+        self.presets_button(Part::Gate, left.right() - pad - 52.0 - 10.0, left.y + 18.0, fx);
         let gap = 24.0;
         let cw = (left.w - 2.0 * pad - gap) / 2.0;
         let row_h = ((left.bottom() - y - 14.0) / 3.0).clamp(ROW, 78.0);
@@ -907,6 +954,7 @@ impl Frame<'_> {
         self.card(right);
         let pad = 18.0;
         let mut y = self.card_title(left, TileIcon::Compress, t.tab_comp, t.comp_hint, ("comp-on", fx.comp_on));
+        self.presets_button(Part::Comp, left.right() - pad - 52.0 - 10.0, left.y + 18.0, fx);
         let gap = 24.0;
         let cw = (left.w - 2.0 * pad - gap) / 2.0;
         let row_h = ((left.bottom() - y - 14.0) / 3.0).clamp(ROW, 78.0);

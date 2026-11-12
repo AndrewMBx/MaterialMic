@@ -75,6 +75,86 @@ impl Band {
     }
 }
 
+/// The three parts of the advanced treatment that have ready-made and saved settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Part {
+    Eq,
+    Gate,
+    Comp,
+}
+
+/// An equalizer setting: the bands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EqSet {
+    pub bands: Vec<Band>,
+}
+
+/// A gate setting.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GateSet {
+    pub auto: bool,
+    pub db: f32,
+    pub margin: f32,
+    pub attack: f32,
+    pub hold: f32,
+    pub release: f32,
+    pub range: f32,
+}
+
+/// A compressor setting.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompSet {
+    pub threshold: f32,
+    pub ratio: f32,
+    pub attack: f32,
+    pub release: f32,
+    pub makeup: Option<f32>,
+}
+
+/// A setting the person saved, with its name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Named<T> {
+    pub name: String,
+    pub set: T,
+}
+
+/// How many settings of each part can be saved, and how long a name can be.
+pub const MAX_SAVED: usize = 8;
+
+/// The settings the person saved (they stay when everything else is set back).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Saved {
+    pub eq: Vec<Named<EqSet>>,
+    pub gate: Vec<Named<GateSet>>,
+    pub comp: Vec<Named<CompSet>>,
+}
+
+impl Saved {
+    pub fn count(&self, part: Part) -> usize {
+        match part {
+            Part::Eq => self.eq.len(),
+            Part::Gate => self.gate.len(),
+            Part::Comp => self.comp.len(),
+        }
+    }
+
+    pub fn names(&self, part: Part) -> Vec<String> {
+        match part {
+            Part::Eq => self.eq.iter().map(|n| n.name.clone()).collect(),
+            Part::Gate => self.gate.iter().map(|n| n.name.clone()).collect(),
+            Part::Comp => self.comp.iter().map(|n| n.name.clone()).collect(),
+        }
+    }
+}
+
+/// Which setting a part has now: one of the ready-made ones, or one the person saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Ready(usize),
+    Saved(usize),
+}
+
 /// What the person chose in the audio tab.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -108,6 +188,8 @@ pub struct Fx {
     pub comp_release_ms: f32,
     /// The loudness lifted back after compressing; `None` picks what keeps the voice as loud.
     pub comp_makeup_db: Option<f32>,
+    /// The settings the person saved for the equalizer, the gate and the compressor.
+    pub saved: Saved,
 }
 
 impl Default for Fx {
@@ -134,6 +216,7 @@ impl Default for Fx {
             comp_attack_ms: 8.0,
             comp_release_ms: 180.0,
             comp_makeup_db: None,
+            saved: Saved::default(),
         };
         fx.set_comp_amount(0.4);
         fx
@@ -175,9 +258,50 @@ pub enum FxSet {
     CompRelease(f32),
     CompMakeup(Option<f32>),
     Preset(u8),
+    /// A ready-made setting of one part (the equalizer, the gate or the compressor).
+    Ready(Part, usize),
+    /// A setting the person saved.
+    Load(Part, usize),
+    /// Keeps what a part has now. It gets a number as its name ("1", "2", ...): the window writes
+    /// "My setting 1" in the language it is in.
+    Save(Part),
+    Delete(Part, usize),
     /// Nothing set (the suppressor's strength and the page's mode stay): a ready-made setting taken back.
     Clear,
     Reset,
+}
+
+/// The ready-made equalizer settings (their names are in the strings, in the same order).
+pub fn eq_presets() -> Vec<EqSet> {
+    let b = |kind, hz, gain| Band::new(kind, hz, gain);
+    let q = |kind, hz, gain, q| Band { q, ..Band::new(kind, hz, gain) };
+    use BandKind::*;
+    vec![
+        // Flat
+        EqSet { bands: Band::standard() },
+        // Clear voice: no rumble, less mud, a little presence and air.
+        EqSet { bands: vec![b(HighPass, 80.0, 0.0), q(Bell, 250.0, -2.5, 1.0), q(Bell, 3000.0, 3.0, 0.9), b(HighShelf, 9000.0, 2.0)] },
+        // Fuller: more body, a little less harshness.
+        EqSet { bands: vec![b(LowShelf, 120.0, 3.5), q(Bell, 300.0, -1.5, 1.0), q(Bell, 3500.0, 1.5, 0.9), b(HighShelf, 10000.0, -1.5)] },
+        // More presence: for a dull or distant sound.
+        EqSet { bands: vec![b(HighPass, 70.0, 0.0), q(Bell, 400.0, -3.0, 1.2), q(Bell, 2500.0, 4.0, 0.8), b(HighShelf, 8000.0, 3.0)] },
+        // Less hiss: the top is brought down.
+        EqSet { bands: vec![b(HighPass, 80.0, 0.0), q(Bell, 4000.0, -1.0, 1.0), b(HighShelf, 7000.0, -4.0), b(LowPass, 14000.0, 0.0)] },
+        // Call: only what a conversation needs.
+        EqSet { bands: vec![b(HighPass, 150.0, 0.0), q(Bell, 2000.0, 3.0, 0.9), b(HighShelf, 6000.0, -3.0)] },
+    ]
+}
+
+/// The ready-made gate settings: soft, normal, strong and fast.
+pub fn gate_presets() -> Vec<GateSet> {
+    let g = |margin, attack, hold, release, range| GateSet { auto: true, db: -50.0, margin, attack, hold, release, range };
+    vec![g(6.0, 6.0, 300.0, 250.0, -12.0), g(9.0, 4.0, 250.0, 150.0, -30.0), g(12.0, 3.0, 180.0, 120.0, -50.0), g(10.0, 2.0, 120.0, 80.0, -40.0)]
+}
+
+/// The ready-made compressor settings: light, voice, podcast and strong.
+pub fn comp_presets() -> Vec<CompSet> {
+    let c = |threshold, ratio, attack, release| CompSet { threshold, ratio, attack, release, makeup: None };
+    vec![c(-22.0, 2.0, 15.0, 200.0), c(-24.0, 3.0, 10.0, 150.0), c(-26.0, 4.0, 8.0, 120.0), c(-30.0, 6.0, 5.0, 90.0)]
 }
 
 /// The ready-made settings: (name in Portuguese, name in English).
@@ -233,12 +357,33 @@ impl Fx {
         self.comp_attack_ms = self.comp_attack_ms.clamp(0.5, 100.0);
         self.comp_release_ms = self.comp_release_ms.clamp(10.0, 1000.0);
         self.comp_makeup_db = self.comp_makeup_db.map(|v| v.clamp(0.0, 24.0));
+        self.saved.eq.truncate(MAX_SAVED);
+        self.saved.gate.truncate(MAX_SAVED);
+        self.saved.comp.truncate(MAX_SAVED);
+        for n in &mut self.saved.eq {
+            n.set.bands = n.set.bands.iter().map(|b| b.clamped()).take(MAX_BANDS).collect();
+        }
+        for n in &mut self.saved.gate {
+            n.set.db = n.set.db.clamp(-80.0, -10.0);
+            n.set.margin = n.set.margin.clamp(3.0, 24.0);
+            n.set.attack = n.set.attack.clamp(0.5, 50.0);
+            n.set.hold = n.set.hold.clamp(0.0, 1000.0);
+            n.set.release = n.set.release.clamp(10.0, 1000.0);
+            n.set.range = n.set.range.clamp(-80.0, -6.0);
+        }
+        for n in &mut self.saved.comp {
+            n.set.threshold = n.set.threshold.clamp(-50.0, -3.0);
+            n.set.ratio = n.set.ratio.clamp(1.0, 20.0);
+            n.set.attack = n.set.attack.clamp(0.5, 100.0);
+            n.set.release = n.set.release.clamp(10.0, 1000.0);
+            n.set.makeup = n.set.makeup.map(|v| v.clamp(0.0, 24.0));
+        }
         self
     }
 
     pub fn apply(&mut self, change: FxSet) {
         // Changing any setting is asking for the treatment, so it comes on with it.
-        if !matches!(change, FxSet::Advanced(_) | FxSet::Enabled(_) | FxSet::Reset) {
+        if !matches!(change, FxSet::Advanced(_) | FxSet::Enabled(_) | FxSet::Reset | FxSet::Save(..) | FxSet::Delete(..)) {
             self.enabled = true;
         }
         match change {
@@ -300,26 +445,145 @@ impl Fx {
             FxSet::CompRelease(v) => self.comp_release_ms = v,
             FxSet::CompMakeup(v) => self.comp_makeup_db = v,
             FxSet::Preset(i) => self.preset(i),
+            FxSet::Ready(part, i) => match part {
+                Part::Eq => {
+                    if let Some(s) = eq_presets().get(i) {
+                        self.apply_eq(s);
+                    }
+                }
+                Part::Gate => {
+                    if let Some(s) = gate_presets().get(i) {
+                        self.apply_gate(s);
+                    }
+                }
+                Part::Comp => {
+                    if let Some(s) = comp_presets().get(i) {
+                        self.apply_comp(s);
+                    }
+                }
+            },
+            FxSet::Load(part, i) => {
+                match part {
+                    Part::Eq => {
+                        if let Some(n) = self.saved.eq.get(i).cloned() {
+                            self.apply_eq(&n.set);
+                        }
+                    }
+                    Part::Gate => {
+                        if let Some(n) = self.saved.gate.get(i).cloned() {
+                            self.apply_gate(&n.set);
+                        }
+                    }
+                    Part::Comp => {
+                        if let Some(n) = self.saved.comp.get(i).cloned() {
+                            self.apply_comp(&n.set);
+                        }
+                    }
+                }
+                // What a settings file holds may be anything.
+                *self = std::mem::take(self).clamped();
+            }
+            FxSet::Save(part) => {
+                let name = (self.saved.names(part).iter().filter_map(|n| n.parse::<u32>().ok()).max().unwrap_or(0) + 1).to_string();
+                if self.saved.count(part) < MAX_SAVED {
+                    match part {
+                        Part::Eq => self.saved.eq.push(Named { name, set: self.eq_set() }),
+                        Part::Gate => self.saved.gate.push(Named { name, set: self.gate_set() }),
+                        Part::Comp => self.saved.comp.push(Named { name, set: self.comp_set() }),
+                    }
+                }
+            }
+            FxSet::Delete(part, i) => match part {
+                Part::Eq if i < self.saved.eq.len() => {
+                    self.saved.eq.remove(i);
+                }
+                Part::Gate if i < self.saved.gate.len() => {
+                    self.saved.gate.remove(i);
+                }
+                Part::Comp if i < self.saved.comp.len() => {
+                    self.saved.comp.remove(i);
+                }
+                _ => {}
+            },
             FxSet::Clear => {
-                let (advanced, strength) = (self.advanced, self.strength);
+                let (advanced, strength, saved) = (self.advanced, self.strength, std::mem::take(&mut self.saved));
                 *self = Fx::default();
                 self.advanced = advanced;
                 self.strength = strength;
+                self.saved = saved;
             }
             FxSet::Reset => {
-                let advanced = self.advanced;
+                let (advanced, saved) = (self.advanced, std::mem::take(&mut self.saved));
                 *self = Fx::default();
                 self.advanced = advanced;
+                self.saved = saved;
             }
+        }
+    }
+
+    pub fn eq_set(&self) -> EqSet {
+        EqSet { bands: self.bands.clone() }
+    }
+
+    pub fn gate_set(&self) -> GateSet {
+        GateSet { auto: self.gate_auto, db: self.gate_db, margin: self.gate_margin_db, attack: self.gate_attack_ms, hold: self.gate_hold_ms, release: self.gate_release_ms, range: self.gate_range_db }
+    }
+
+    pub fn comp_set(&self) -> CompSet {
+        CompSet { threshold: self.comp_threshold_db, ratio: self.comp_ratio, attack: self.comp_attack_ms, release: self.comp_release_ms, makeup: self.comp_makeup_db }
+    }
+
+    fn apply_eq(&mut self, s: &EqSet) {
+        self.bands = s.bands.iter().copied().take(MAX_BANDS).collect();
+        self.eq_on = true;
+    }
+
+    fn apply_gate(&mut self, s: &GateSet) {
+        self.gate_auto = s.auto;
+        self.gate_db = s.db;
+        self.gate_margin_db = s.margin;
+        self.gate_attack_ms = s.attack;
+        self.gate_hold_ms = s.hold;
+        self.gate_release_ms = s.release;
+        self.gate_range_db = s.range;
+        self.gate_on = true;
+    }
+
+    fn apply_comp(&mut self, s: &CompSet) {
+        self.comp_threshold_db = s.threshold;
+        self.comp_ratio = s.ratio;
+        self.comp_attack_ms = s.attack;
+        self.comp_release_ms = s.release;
+        self.comp_makeup_db = s.makeup;
+        self.comp_on = true;
+    }
+
+    /// Which setting of `part` is in use now (only while that part is on).
+    pub fn current(&self, part: Part) -> Option<Which> {
+        match part {
+            Part::Eq if self.eq_on => {
+                let now = self.eq_set();
+                eq_presets().iter().position(|s| *s == now).map(Which::Ready).or_else(|| self.saved.eq.iter().position(|n| n.set == now).map(Which::Saved))
+            }
+            Part::Gate if self.gate_on => {
+                let now = self.gate_set();
+                gate_presets().iter().position(|s| *s == now).map(Which::Ready).or_else(|| self.saved.gate.iter().position(|n| n.set == now).map(Which::Saved))
+            }
+            Part::Comp if self.comp_on => {
+                let now = self.comp_set();
+                comp_presets().iter().position(|s| *s == now).map(Which::Ready).or_else(|| self.saved.comp.iter().position(|n| n.set == now).map(Which::Saved))
+            }
+            _ => None,
         }
     }
 
     /// Ready-made settings for a few common situations (the suppressor's strength is left alone).
     fn preset(&mut self, i: u8) {
-        let (advanced, strength) = (self.advanced, self.strength);
+        let (advanced, strength, saved) = (self.advanced, self.strength, std::mem::take(&mut self.saved));
         *self = Fx::default();
         self.advanced = advanced;
         self.strength = strength;
+        self.saved = saved;
         let gains: [f32; 5] = match i {
             0 => [-3.0, -2.0, 0.0, 3.0, 2.0],
             1 => [2.0, -2.0, 0.0, 2.5, 1.5],
@@ -878,5 +1142,78 @@ mod tests {
     fn old_settings_without_the_new_fields_still_load() {
         let fx: Fx = serde_json::from_str(r#"{"strength":0.5,"high_pass":true,"eq":[1,2,3,4,5]}"#).unwrap();
         assert!(fx.high_pass && fx.strength == 0.5 && fx.is_standard_layout());
+    }
+
+    #[test]
+    fn ready_made_and_saved_settings_apply_save_and_keep() {
+        let mut fx = Fx::default();
+        for i in 0..eq_presets().len() {
+            fx.apply(FxSet::Ready(Part::Eq, i));
+            assert_eq!(fx.current(Part::Eq), Some(Which::Ready(i)));
+        }
+        assert!(fx.eq_on);
+        fx.apply(FxSet::Ready(Part::Gate, 2));
+        assert!(fx.gate_on && fx.gate_auto && fx.gate_range_db == -50.0);
+        assert_eq!(fx.current(Part::Gate), Some(Which::Ready(2)));
+        fx.apply(FxSet::Ready(Part::Comp, 3));
+        assert!(fx.comp_on && fx.comp_ratio == 6.0 && fx.current(Part::Comp) == Some(Which::Ready(3)));
+        // A change makes it "custom"; saving keeps it, and loading brings it back.
+        fx.apply(FxSet::GateHold(777.0));
+        assert_eq!(fx.current(Part::Gate), None);
+        fx.apply(FxSet::Save(Part::Gate));
+        assert_eq!(fx.saved.gate.len(), 1);
+        assert_eq!(fx.saved.gate[0].name, "1");
+        assert_eq!(fx.current(Part::Gate), Some(Which::Saved(0)));
+        fx.apply(FxSet::Ready(Part::Gate, 0));
+        assert_eq!(fx.current(Part::Gate), Some(Which::Ready(0)));
+        fx.apply(FxSet::Load(Part::Gate, 0));
+        assert_eq!(fx.gate_hold_ms, 777.0);
+        // Saved settings survive everything being set back, and travel in the settings file.
+        fx.apply(FxSet::Reset);
+        assert!(fx.is_neutral() && fx.saved.gate.len() == 1);
+        let again: Fx = serde_json::from_str(&serde_json::to_string(&fx).unwrap()).unwrap();
+        assert_eq!(again.saved, fx.saved);
+        // Only so many can be kept; deleting frees a place.
+        for n in 0..MAX_SAVED + 3 {
+            fx.apply(FxSet::Save(Part::Eq));
+            let _ = n;
+        }
+        assert_eq!(fx.saved.eq.len(), MAX_SAVED);
+        assert_eq!(fx.saved.eq[MAX_SAVED - 1].name, MAX_SAVED.to_string());
+        fx.apply(FxSet::Delete(Part::Eq, 0));
+        assert_eq!(fx.saved.eq.len(), MAX_SAVED - 1);
+        fx.apply(FxSet::Save(Part::Eq));
+        assert_eq!(fx.saved.eq.last().unwrap().name, (MAX_SAVED + 1).to_string(), "names are not reused");
+        // Saving or deleting does not turn the treatment on.
+        let mut off = Fx { enabled: false, ..Fx::default() };
+        off.apply(FxSet::Save(Part::Comp));
+        off.apply(FxSet::Delete(Part::Comp, 0));
+        assert!(!off.enabled);
+    }
+
+    #[test]
+    fn every_ready_made_setting_is_inside_the_limits_and_none_is_a_copy_of_another() {
+        for part in [eq_presets().len(), gate_presets().len(), comp_presets().len()] {
+            assert!(part >= 4);
+        }
+        let fx = Fx::default();
+        for set in eq_presets() {
+            assert!(set.bands.len() <= MAX_BANDS);
+            let mut f = Fx { bands: set.bands.clone(), ..fx.clone() };
+            f = f.clamped();
+            assert_eq!(f.bands, set.bands, "a ready-made band was out of range");
+        }
+        for set in gate_presets() {
+            let f = Fx { gate_margin_db: set.margin, gate_attack_ms: set.attack, gate_hold_ms: set.hold, gate_release_ms: set.release, gate_range_db: set.range, ..fx.clone() }.clamped();
+            assert_eq!((f.gate_margin_db, f.gate_attack_ms, f.gate_hold_ms, f.gate_release_ms, f.gate_range_db), (set.margin, set.attack, set.hold, set.release, set.range));
+        }
+        for set in comp_presets() {
+            let f = Fx { comp_threshold_db: set.threshold, comp_ratio: set.ratio, comp_attack_ms: set.attack, comp_release_ms: set.release, ..fx.clone() }.clamped();
+            assert_eq!((f.comp_threshold_db, f.comp_ratio, f.comp_attack_ms, f.comp_release_ms), (set.threshold, set.ratio, set.attack, set.release));
+        }
+        let (e, g, c) = (eq_presets(), gate_presets(), comp_presets());
+        assert!((0..e.len()).all(|i| (0..i).all(|j| e[i] != e[j])));
+        assert!((0..g.len()).all(|i| (0..i).all(|j| g[i] != g[j])));
+        assert!((0..c.len()).all(|i| (0..i).all(|j| c[i] != c[j])));
     }
 }
