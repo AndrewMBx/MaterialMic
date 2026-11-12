@@ -767,3 +767,40 @@ fn changing_screens_fades_the_old_picture_away_and_then_rests() {
     screen.out(400);
     assert!(!screen.out(16).animating, "and it ends");
 }
+
+#[test]
+fn the_sound_pictures_glide_between_measurements_and_ask_for_frames_only_while_shown() {
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.advanced = true;
+    snap.spectrum = fake_spectrum();
+    snap.input_peak = 0.001; // -60 dB
+    let mut screen = Screen::new(snap);
+    screen.ui.set_page_for_tests(1);
+    screen.ui.set_audio_tab_for_tests(1); // the gate: its meter
+    settle(&mut screen);
+    assert!(screen.out(16).live, "the gate's meter follows the sound");
+    assert!(screen.ui.wants_live() && !screen.ui.wants_spectrum(), "and only the equalizer needs the spectrum");
+    let before = screen.ui.meter_db_for_tests();
+    assert!((before + 60.0).abs() < 1.0, "it has reached the level: {before}");
+    // A loud sound: the meter rises over a few frames, it does not jump to the new level at once.
+    screen.snap.input_peak = 0.5; // -6 dB
+    screen.out(16);
+    let one = screen.ui.meter_db_for_tests();
+    assert!(one > before + 3.0 && one < -6.0, "one frame moves it part of the way: {one}");
+    for _ in 0..10 {
+        screen.out(16);
+    }
+    assert!(screen.ui.meter_db_for_tests() > -8.0, "and it gets there");
+    // Then silence: it falls slowly, like a meter.
+    screen.snap.input_peak = 0.0;
+    screen.out(16);
+    let fall = screen.ui.meter_db_for_tests();
+    assert!(fall > -20.0, "it does not drop at once: {fall}");
+    // The equalizer wants the spectrum too; the cleaning tab and the simple page need no frames.
+    screen.ui.set_audio_tab_for_tests(0);
+    assert!(screen.out(16).live && screen.ui.wants_spectrum());
+    screen.ui.set_audio_tab_for_tests(3);
+    assert!(!screen.out(16).live, "the cleaning tab shows nothing that moves");
+    screen.ui.set_page_for_tests(0);
+    assert!(!screen.out(16).live, "nor does the home");
+}

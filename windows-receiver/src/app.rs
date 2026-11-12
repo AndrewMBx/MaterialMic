@@ -120,6 +120,8 @@ pub struct Snapshot {
     /// The spectrum bars (empty unless the window is showing it) and where the gate closes now (dB).
     pub spectrum: Vec<u8>,
     pub gate_db: f32,
+    /// The loudest sample just before the treatment (0 to 1), more finely than `levels`.
+    pub input_peak: f32,
     /// A pairing waiting for an answer: (phone name, 6-digit code).
     pub pairing: Option<(String, String)>,
     pub output: Output,
@@ -380,6 +382,15 @@ impl App {
         f32::from_bits(self.server.stats.gate_db.load(Ordering::Relaxed))
     }
 
+    /// The peak of the sound as it goes into the treatment (0 to 1), not rounded to 64 steps.
+    pub fn input_peak(&self) -> f32 {
+        match &self.demo {
+            Some(d) if d.connected.load(Ordering::Relaxed) => (d.levels()[0] as f32 * 0.6).powi(2),
+            Some(_) => 0.0,
+            None => f32::from_bits(self.server.stats.fx_in_peak.load(Ordering::Relaxed)),
+        }
+    }
+
     pub fn levels(&self) -> [u8; 3] {
         let (level, before) = match &self.demo {
             Some(d) if d.connected.load(Ordering::Relaxed) => {
@@ -432,6 +443,7 @@ impl App {
             levels: self.levels(),
             spectrum: Vec::new(),
             gate_db: self.gate_db(),
+            input_peak: self.input_peak(),
             pairing: self.ui.current(),
             output: Output {
                 devices: self.devices(),

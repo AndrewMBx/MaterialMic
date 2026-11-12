@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.75] - 2026-11-11
+
+### Windows (0.0.61)
+- Sound pictures are smoother: the equalizer's spectrum and the volume meters (gate, compressor) now glide
+  between measurements every frame (up fast, down slowly) and are drawn about 60 times a second while one of
+  those tabs is open (nothing extra runs on other screens). The newest measurement is read right before each
+  picture, and the meter has finer steps than before.
+- Spectrum drawn as a smooth neutral curve (so it is not confused with the equalizer's colored curve); the
+  equalizer's own fill is lighter.
+
 ## [0.0.74] - 2026-11-11
 
 ### Windows (0.0.60)

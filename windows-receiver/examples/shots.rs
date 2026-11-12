@@ -34,6 +34,7 @@ fn snapshot(connected: bool) -> Snapshot {
         levels: [34, 20, 30],
         spectrum: Vec::new(),
         gate_db: -50.0,
+        input_peak: 0.0,
         output: Output {
             devices: vec!["CABLE Input (VB-Audio Virtual Cable)".into(), "Alto-falantes (Realtek Audio)".into()],
             wanted: "CABLE Input".into(),

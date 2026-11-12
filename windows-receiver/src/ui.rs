@@ -92,6 +92,8 @@ pub struct FrameOut {
     pub animating: bool,
     /// Only something light moves (the level meter): about 30 frames a second are enough.
     pub light: bool,
+    /// Something follows the sound and is worth about 60 frames a second.
+    pub live: bool,
     /// Something turns slowly (the logo): about 30 frames a second are enough.
     pub slow_tick: bool,
     /// A control is being dragged or a list is open: every mouse move needs a repaint.
@@ -205,6 +207,12 @@ pub struct Ui {
     eq_wait_until: u64,
     /// The page is showing the spectrum (so the window should ask for it).
     spectrum_wanted: bool,
+    /// An audio picture that follows the sound is on screen (it asks for frames at 60 a second).
+    live_wanted: bool,
+    /// What the spectrum shows now, in dB per bar (it glides toward the latest analysis).
+    spec_shown: Vec<f32>,
+    /// What the volume meter shows now, in dB.
+    lvl_shown: f32,
     prefs_open: bool,
     /// Waiting for the person to press the new shortcut.
     capturing: Option<usize>,
@@ -374,6 +382,9 @@ impl Ui {
             adv_init: false,
             eq_wait_until: 0,
             spectrum_wanted: false,
+            live_wanted: false,
+            spec_shown: Vec::new(),
+            lvl_shown: -90.0,
             menu_bg: None,
             chip_turn: 0.0,
             phases: HashMap::new(),
@@ -487,6 +498,16 @@ impl Ui {
     /// The page is showing the spectrum of the sound.
     pub fn wants_spectrum(&self) -> bool {
         self.page == 1 && self.spectrum_wanted
+    }
+
+    /// Whether the window shows something that follows the sound (the graph, a meter).
+    pub fn wants_live(&self) -> bool {
+        self.page == 1 && self.live_wanted
+    }
+
+    /// The volume the meter shows now (dB), for the tests.
+    pub fn meter_db_for_tests(&self) -> f32 {
+        self.lvl_shown
     }
 
     /// Shows a page without a click (for the picture tests).

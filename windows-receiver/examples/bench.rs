@@ -14,6 +14,7 @@ fn snap(levels: [u8; 3]) -> Snapshot {
         levels,
         spectrum: Vec::new(),
         gate_db: -50.0,
+        input_peak: 0.0,
         output: Output { devices: vec!["CABLE Input".into()], wanted: "CABLE Input".into(), current: "CABLE Input".into(), error: false },
         monitor: Monitor { enabled: false, device: String::new(), volume: 1.0, error: false },
         phones: vec![("a".into(), "Galaxy".into())], nearby: vec![], trying: None, failed: None,

@@ -220,6 +220,8 @@ struct Win {
     painted: bool,
     /// The slow frame timer is running (see `TIMER_LOGO`).
     ticking: bool,
+    /// The last frame showed something that follows the sound (drawn about 60 times a second).
+    live: bool,
     /// When the input was last looked at because of the mouse moving, and whether a move is
     /// waiting for that (see `WM_MOUSEMOVE`).
     last_move: Instant,
@@ -278,6 +280,9 @@ fn pace(win: &Win, out: &crate::ui::FrameOut, extra: bool) -> (bool, u32) {
     let moving = out.animating || extra;
     if moving {
         (true, if win.input.unfocused { 33 } else { 0 })
+    } else if out.live {
+        // A picture that follows the sound: 60 a second is smooth, and more is wasted.
+        (true, if win.input.unfocused { 100 } else { 16 })
     } else if out.light {
         (true, if win.input.unfocused { 100 } else { 33 })
     } else {
@@ -1054,6 +1059,7 @@ fn show_menu() {
             layered: false,
             painted: false,
             ticking: false,
+            live: false,
         };
         with_shell(|sh| {
             let mut menu = menu;
@@ -1100,7 +1106,7 @@ fn frame_time(win: &mut Win) -> f32 {
     let now = Instant::now();
     let since = now.duration_since(win.last_frame).as_secs_f32();
     win.last_frame = now;
-    if win.animating {
+    if win.animating || win.live {
         since.clamp(0.001, 0.05)
     } else if win.ticking {
         since.clamp(0.001, 0.1)
@@ -1387,6 +1393,7 @@ fn show_window() {
             layered,
             painted: false,
             ticking: false,
+            live: false,
         };
         LAYERED.store(layered, Ordering::Relaxed);
         PAINT_QUEUED.store(false, Ordering::Relaxed);
@@ -1531,7 +1538,38 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     }
 }
 
+/// Reads the latest levels, spectrum and gate mark into the snapshot for what the window shows
+/// that follows the sound. Returns whether something changed.
+fn refresh_live(sh: &mut Shell) -> bool {
+    let (live, spec) = match sh.win.as_ref() {
+        Some(w) => (w.ui.wants_live(), w.ui.wants_spectrum()),
+        None => (false, false),
+    };
+    let mut changed = false;
+    if live {
+        let (peak, gate) = (sh.app.input_peak(), sh.app.gate_db());
+        if peak != sh.snap.input_peak || (gate - sh.snap.gate_db).abs() > 0.05 {
+            sh.snap.input_peak = peak;
+            sh.snap.gate_db = gate;
+            changed = true;
+        }
+    }
+    if spec {
+        // Asking for the spectrum is also what makes the receiver compute it.
+        let spectrum = sh.app.spectrum();
+        if spectrum != sh.snap.spectrum {
+            sh.snap.spectrum = spectrum;
+            changed = true;
+        }
+    } else if !sh.snap.spectrum.is_empty() {
+        sh.snap.spectrum.clear();
+    }
+    changed
+}
+
 fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
+    // The picture is made from the newest measurements, not those of the last timer tick.
+    refresh_live(sh);
     let Some(win) = sh.win.as_mut() else { return };
     win.input.dt = frame_time(win);
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
@@ -1540,6 +1578,7 @@ fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
     let out = win.ui.frame(&mut win.canvas, &sh.snap, &win.input);
     win.input.painting = false;
     win.animating = out.animating;
+    win.live = out.live;
     win.hand = out.hand;
     let (run, gap) = pace(win, &out, false);
     drive(win, run, gap);
@@ -2262,18 +2301,13 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                             sh.snap.levels = levels;
                             sh.stale = true;
                         }
-                        // The equalizer's graph (and the gate's mark) follow the sound while shown;
-                        // asking for the spectrum is also what makes the receiver compute it.
-                        if sh.win.as_ref().is_some_and(|w| w.ui.wants_spectrum()) {
-                            let spectrum = sh.app.spectrum();
-                            let gate = sh.app.gate_db();
-                            if spectrum != sh.snap.spectrum || (gate - sh.snap.gate_db).abs() > 0.2 {
-                                sh.snap.spectrum = spectrum;
-                                sh.snap.gate_db = gate;
-                                sh.stale = true;
-                            }
-                        } else if !sh.snap.spectrum.is_empty() {
-                            sh.snap.spectrum.clear();
+                        // The equalizer's graph (and the gate's mark) follow the sound while shown.
+                        if refresh_live(sh) {
+                            sh.stale = true;
+                        }
+                        // While something follows the sound the frame clock draws (60 a second).
+                        if sh.win.as_ref().is_some_and(|w| w.live && w.clock.is_some()) {
+                            sh.stale = false;
                         }
                         if sh.stale && unsafe { IsIconic(hwnd) } == 0 && paint_allowed(sh) {
                             sh.stale = false;

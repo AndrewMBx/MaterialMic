@@ -181,6 +181,7 @@ impl Frame<'_> {
         }
         let body = Rect::new(content.x, head.bottom() + 12.0, content.w, content.bottom() - head.bottom() - 12.0);
         self.ui.spectrum_wanted = false;
+        self.ui.live_wanted = false;
         // Turned off, the page is dimmed: what is set is kept, but not heard.
         let before = self.cv.alpha();
         if !fx.enabled {
@@ -360,11 +361,54 @@ impl Frame<'_> {
 
     /// The volume of the sound as it goes into the treatment, in dB.
     fn level_db(&self) -> f32 {
-        let l = self.snap.levels[2];
-        if l == 0 {
+        self.ui.lvl_shown
+    }
+
+    /// The volume now as it is measured, without any gliding.
+    fn level_db_raw(&self) -> f32 {
+        let peak = if self.snap.input_peak > 0.0 {
+            self.snap.input_peak
+        } else {
+            // Only the rounded levels are known (square roots of the amplitude, 0 to 64).
+            (self.snap.levels[2] as f32 / 64.0).powi(2)
+        };
+        if peak < 3e-5 {
             -90.0
         } else {
-            40.0 * (l as f32 / 64.0).log10()
+            20.0 * peak.log10()
+        }
+    }
+
+    /// Makes the meter and the spectrum glide toward the latest measurements, a little at every
+    /// frame: they are measured about 50 times a second, in steps, and a picture that only jumped
+    /// from one to the next would stutter. Up is fast, down is slow, like a meter. The window is
+    /// asked for 60 frames a second while this is on screen (`FrameOut::live`).
+    fn follow_sound(&mut self) {
+        self.ui.live_wanted = true;
+        self.out.live = true;
+        let dt = self.input.dt;
+        let glide = |tau: f32| 1.0 - (-dt / tau).exp();
+        let target = self.level_db_raw();
+        let shown = self.ui.lvl_shown;
+        self.ui.lvl_shown = if dt <= 0.0 {
+            // A frame that does not draw: nothing glides (but the first picture starts right).
+            if shown <= -89.9 { target } else { shown }
+        } else if target > shown {
+            shown + (target - shown) * glide(0.02)
+        } else {
+            shown + (target - shown) * glide(0.18)
+        };
+        if self.snap.spectrum.len() == spectrum::BINS {
+            let bars: Vec<f32> = self.snap.spectrum.iter().map(|b| spectrum::byte_to_db(*b)).collect();
+            let up = glide(0.03);
+            let down = glide(0.14);
+            if self.ui.spec_shown.len() != bars.len() {
+                self.ui.spec_shown = bars;
+            } else if dt > 0.0 {
+                for (s, t) in self.ui.spec_shown.iter_mut().zip(&bars) {
+                    *s += (t - *s) * if t > s { up } else { down };
+                }
+            }
         }
     }
 
@@ -394,6 +438,9 @@ impl Frame<'_> {
             x += each + gap;
         }
         let panel = Rect::new(body.x, body.y + 36.0 + 10.0, body.w, (body.bottom() - body.y - 36.0 - 10.0).max(0.0));
+        if tab < 3 {
+            self.follow_sound();
+        }
         match tab {
             0 => self.eq_tab(panel, fx),
             1 => self.gate_tab(panel, fx),
@@ -543,17 +590,31 @@ impl Frame<'_> {
         }
 
         // The spectrum of the sound, behind the curve.
-        let bars = self.snap.spectrum.clone();
+        let bars = self.ui.spec_shown.clone();
         if bars.len() == spectrum::BINS {
-            let mut pts: Vec<(f32, f32)> = Vec::with_capacity(bars.len() + 2);
-            pts.push((fx_of(spectrum::bin_hz(0)), g.bottom()));
-            for (i, b) in bars.iter().enumerate() {
-                let t = along(spectrum::byte_to_db(*b), SPEC_BOTTOM, SPEC_TOP);
-                pts.push((fx_of(spectrum::bin_hz(i)), g.bottom() - t * g.h));
+            // A little smoothing across neighbours, then a smooth line through the points (the
+            // low bars come from fewer measurements and would look like steps).
+            let n = bars.len();
+            let blur: Vec<f32> = (0..n).map(|i| (bars[i.saturating_sub(1)] + 2.0 * bars[i] + bars[(i + 1).min(n - 1)]) / 4.0).collect();
+            let ys: Vec<f32> = blur.iter().map(|db| g.bottom() - along(*db, SPEC_BOTTOM, SPEC_TOP) * g.h).collect();
+            let xs: Vec<f32> = (0..n).map(|i| fx_of(spectrum::bin_hz(i))).collect();
+            let mut line: Vec<(f32, f32)> = Vec::with_capacity(n * 3);
+            for i in 0..n - 1 {
+                let (y0, y1, y2, y3) = (ys[i.saturating_sub(1)], ys[i], ys[i + 1], ys[(i + 2).min(n - 1)]);
+                for k in 0..3 {
+                    let u = k as f32 / 3.0;
+                    let y = 0.5 * (2.0 * y1 + (y2 - y0) * u + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * u * u + (3.0 * y1 - y0 - 3.0 * y2 + y3) * u * u * u);
+                    line.push((xs[i] + (xs[i + 1] - xs[i]) * u, y.clamp(g.y, g.bottom())));
+                }
             }
-            pts.push((fx_of(spectrum::bin_hz(bars.len() - 1)), g.bottom()));
-            self.cv.fill_poly(&pts, with_alpha(p.primary, 46));
-            self.cv.stroke_poly(&pts[1..pts.len() - 1], 1.2, with_alpha(p.primary, 120));
+            line.push((xs[n - 1], ys[n - 1]));
+            let mut area = Vec::with_capacity(line.len() + 2);
+            area.push((line[0].0, g.bottom()));
+            area.extend_from_slice(&line);
+            area.push((line[line.len() - 1].0, g.bottom()));
+            // Neutral, so it does not get mixed up with the equalizer's own (colored) curve.
+            self.cv.fill_poly(&area, with_alpha(p.on_surface_variant, 40));
+            self.cv.stroke_poly(&line, 1.4, with_alpha(p.on_surface_variant, 150));
         }
 
         // The curve the equalizer makes (the rumble filter included).
@@ -567,7 +628,7 @@ impl Frame<'_> {
         let mut area = curve.clone();
         area.push((g.right(), fy_of(0.0)));
         area.push((g.x, fy_of(0.0)));
-        self.cv.fill_poly(&area, with_alpha(p.primary, 38));
+        self.cv.fill_poly(&area, with_alpha(p.primary, 26));
         // The band being edited, alone.
         if let Some(b) = bands.get(self.ui.eq_sel).filter(|b| b.on) {
             let mut one: Vec<(f32, f32)> = Vec::with_capacity(steps + 1);
