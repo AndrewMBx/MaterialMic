@@ -176,6 +176,13 @@ object PcFx {
         commit(next, if (key == "eq") "eq$index" else key, message)
     }
 
+    /** The PC's equalizer had its own bands (made on its advanced page): back to the five simple ones, flat. */
+    @Synchronized
+    fun useSimpleEq() {
+        val next = _state.value.copy(eq = List(5) { 0f })
+        commit(next, "all", next.toJson().put("t", "fx_all"))
+    }
+
     /** A ready-made voice (0 to 3), or -1 to take it back: everything goes to the PC at once. */
     @Synchronized
     fun voice(i: Int) {

@@ -92,6 +92,8 @@
     <string name="fx_highpass">Cortar graves</string>
     <string name="fx_gate">Silenciar pausas</string>
     <string name="fx_comp">Nivelar volume</string>
+    <string name="eq_custom">Equalizador personalizado</string>
+    <string name="eq_custom_desc">Feito no PC. Toque para voltar aos 5 controles simples.</string>
     <string name="eq_bass">Graves</string>
     <string name="eq_body">Corpo</string>
     <string name="eq_voice">Voz</string>

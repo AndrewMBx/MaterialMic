@@ -112,7 +112,20 @@ internal fun AudioTab() {
     }
 
     val gains = s.eq
-    if (gains != null) {
+    if (gains == null) {
+        // The PC's equalizer has bands of its own: they stay as they are until the person goes back to five.
+        OptionGroup(title = stringResource(R.string.audio_eq)) {
+            item { shape ->
+                ActionOption(
+                    shape = shape,
+                    icon = R.drawable.ic_tune,
+                    title = stringResource(R.string.eq_custom),
+                    subtitle = stringResource(R.string.eq_custom_desc),
+                    onClick = { PcFx.useSimpleEq() },
+                )
+            }
+        }
+    } else {
         val names = listOf(R.string.eq_bass, R.string.eq_body, R.string.eq_voice, R.string.eq_presence, R.string.eq_bright)
         OptionGroup(title = stringResource(R.string.audio_eq)) {
             names.forEachIndexed { i, name ->

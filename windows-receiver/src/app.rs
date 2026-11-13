@@ -475,9 +475,10 @@ impl App {
             stats: StatsView {
                 codec: stats.codec.load(Ordering::Relaxed),
                 channels: stats.channels.load(Ordering::Relaxed),
-                delay_ms: self.server.playback.target_ms(),
-                lost: stats.lost.load(Ordering::Relaxed),
-                jitter_ms: stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0,
+                // Nothing is being sent without a phone, so there is no delay, loss or jitter to show.
+                delay_ms: if connected { self.server.playback.target_ms() } else { 0 },
+                lost: if connected { stats.lost.load(Ordering::Relaxed) } else { 0 },
+                jitter_ms: if connected { stats.jitter_ms10.load(Ordering::Relaxed) as f32 / 10.0 } else { 0.0 },
                 calib_left_ms: stats.calib_ms.load(Ordering::Relaxed),
                 calib_result: stats.calib_result.load(Ordering::Relaxed),
             },

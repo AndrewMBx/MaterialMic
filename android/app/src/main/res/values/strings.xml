@@ -92,6 +92,8 @@
     <string name="fx_highpass">Cut low rumble</string>
     <string name="fx_gate">Mute pauses</string>
     <string name="fx_comp">Even out volume</string>
+    <string name="eq_custom">Custom equalizer</string>
+    <string name="eq_custom_desc">Made on the PC. Tap to go back to the five simple sliders.</string>
     <string name="eq_bass">Bass</string>
     <string name="eq_body">Body</string>
     <string name="eq_voice">Voice</string>

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.84] - 2026-11-13
+
+### Windows (0.0.70)
+- The footer shows no delay, loss or jitter (0) when no phone is connected.
+- **Installer**: the release now also has `MaterialMic-Setup.exe`: it installs for the current person only (no
+  administrator), adds the Start menu entry (and a desktop one if wanted), shows in "Installed apps" to be removed
+  and starts the app when done. The single `MaterialMic-Receiver.exe` still runs on its own.
+
+### Android (0.0.50)
+- Audio tab: when the PC's equalizer has bands of its own, a tile offers to go back to the five simple sliders.
+
 ## [0.0.83] - 2026-11-13
 
 ### Android (0.0.49)
