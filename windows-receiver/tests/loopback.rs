@@ -141,6 +141,16 @@ fn sine(frame: usize) -> [f32; FRAME] {
     out
 }
 
+/// The next message from the PC that is not the audio treatment summary (`fx`, sent on its own).
+fn read_next(conn: &mut TcpStream, open: &mut Sealer) -> anyhow::Result<Value> {
+    loop {
+        let m: Value = read_json(conn, Some(open))?;
+        if m["t"] != "fx" {
+            return Ok(m);
+        }
+    }
+}
+
 fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
     for _ in 0..100 {
         if condition() {
@@ -212,13 +222,46 @@ fn opus_audio_reaches_playback_and_control_works() {
     .unwrap();
     assert!(wait_until(|| rig.server.controller.state()["volume"] == 1.0));
     assert!(rig.server.controller.set(json!({"muted": true})));
-    let set: Value = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
+    let set: Value = read_next(&mut session.conn, &mut session.open).unwrap();
     assert_eq!(set["t"], "set");
     assert_eq!(set["muted"], true);
 
     write_json(&mut session.conn, Some(&mut session.seal), &json!({"t":"ping"})).unwrap();
-    let pong = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
+    let pong = read_next(&mut session.conn, &mut session.open).unwrap();
     assert_eq!(pong["t"], "pong");
+}
+
+#[test]
+fn the_phone_sees_and_changes_the_audio_treatment() {
+    let rig = start(true);
+    let (phone, _) = pair(rig.port, true).unwrap();
+    assert!(wait_until(|| rig.server.store.key_for(&phone.id).is_some()));
+    let mut session = connect(rig.port, &phone, "pcm16");
+    // Right after connecting the PC tells what is set.
+    session.conn.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let first: Value = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
+    assert_eq!(first["t"], "fx");
+    assert_eq!(first["on"], true);
+    // A change from the phone is applied (kept in range) and reported back.
+    write_json(
+        &mut session.conn,
+        Some(&mut session.seal),
+        &json!({"t":"fx_set","k":"strength","v":0.25}),
+    )
+    .unwrap();
+    write_json(&mut session.conn, Some(&mut session.seal), &json!({"t":"fx_set","k":"hp_hz","v":5000})).unwrap();
+    assert!(wait_until(|| {
+        let fx = rig.server.store.fx_handle();
+        let fx = fx.read().unwrap();
+        fx.strength == 0.25 && fx.high_pass_hz == 300.0
+    }));
+    let told: Value = loop {
+        let m: Value = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
+        if m["t"] == "fx" && m["strength"] == 0.25 && m["hp_hz"] == 300.0 {
+            break m;
+        }
+    };
+    assert_eq!(told["voice"], -1);
 }
 
 #[test]
@@ -385,7 +428,7 @@ fn a_phone_that_reconnects_is_not_removed_when_its_old_connection_ends() {
     let new = connect(rig.port, &phone, "opus");
     // The PC cuts the old one off at once...
     old.conn.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-    assert!(read_json(&mut old.conn, Some(&mut old.open)).is_err(), "the old connection was closed");
+    assert!(read_next(&mut old.conn, &mut old.open).is_err(), "the old connection was closed");
     // ...and the phone stays connected, now and after the old session has been cleaned up.
     std::thread::sleep(Duration::from_millis(500));
     assert!(rig.server.controller.connected());
