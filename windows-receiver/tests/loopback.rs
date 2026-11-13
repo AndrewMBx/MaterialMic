@@ -201,9 +201,16 @@ fn opus_audio_reaches_playback_and_control_works() {
         send_packet(&udp, &session, n, &packet[..len]);
     }
     assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 10));
-    let mut out = vec![0f32; FRAME * 8];
-    rig.server.playback.pull(&mut out);
-    assert!(out.iter().any(|s| s.abs() > 0.1), "decoded audio should not be silent");
+    // (The audio is decoded and queued a moment after it is counted, so keep listening.)
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut loud = false;
+    while !loud && Instant::now() < deadline {
+        let mut out = vec![0f32; FRAME * 8];
+        rig.server.playback.pull(&mut out);
+        loud = out.iter().any(|s| s.abs() > 0.1);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(loud, "decoded audio should not be silent");
 
     // A packet with a wrong counter in the header is rejected.
     let header = audio_header(session.sid, 11);

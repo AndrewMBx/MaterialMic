@@ -37,7 +37,8 @@ fn a_waiting_receiver_has_no_phone() {
     assert!(s.phone.is_none());
     assert_eq!(s.pc_name, "TEST-PC");
     assert!(!s.monitor.enabled);
-    assert!(s.stats.delay_ms >= 20);
+    // Without a phone there is no delay, loss or jitter to show.
+    assert_eq!((s.stats.delay_ms, s.stats.lost), (0, 0));
     assert!(s.pairing.is_none());
 }
 
