@@ -34,4 +34,8 @@ object SettingsHub {
     fun loadVolume(): Float = store.loadVolume()
 
     fun saveVolume(volume: Float) = store.saveVolume(volume)
+
+    fun onboarded(): Boolean = store.loadOnboarded()
+
+    fun finishOnboarding() = store.saveOnboarded()
 }

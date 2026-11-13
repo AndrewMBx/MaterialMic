@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.85] - 2026-11-13
+
+### Android (0.0.51)
+- **First-run steps**: what the app is (with the brand's shape turning), the two permissions it needs (microphone,
+  notifications) and how to find the PC. It can be skipped, and someone who already uses the app does not see it.
+
 ## [0.0.84] - 2026-11-13
 
 ### Windows (0.0.70)

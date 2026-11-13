@@ -85,6 +85,23 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val tab = Tab.entries[tabIndex]
     var showPc by rememberSaveable { mutableStateOf(false) }
 
+    // First run: a few steps (what it is, permissions, finding the PC). Someone who already uses the
+    // app (it has the permission or a paired PC) does not see them.
+    var showOnboarding by rememberSaveable {
+        mutableStateOf(
+            !SettingsHub.onboarded() &&
+                !hasPermission(context, Manifest.permission.RECORD_AUDIO) &&
+                viewModel.pcs.isEmpty(),
+        )
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!showOnboarding) SettingsHub.finishOnboarding()
+    }
+    var permissionsTick by remember { mutableStateOf(0) }
+    val onboardingLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        permissionsTick++
+    }
+
     val effects = remember {
         EffectsAvailability(
             echo = AcousticEchoCanceler.isAvailable(),
@@ -253,6 +270,31 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                 onSelect = { tabIndex = it.ordinal },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+
+            // The first-run steps cover everything until they are finished or skipped.
+            AnimatedVisibility(visible = showOnboarding, enter = fadeIn(), exit = fadeOut()) {
+                val tick = permissionsTick
+                Onboarding(
+                    micGranted = tick >= 0 && hasPermission(context, Manifest.permission.RECORD_AUDIO),
+                    notificationsGranted = tick >= 0 && (
+                        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                            hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                        ),
+                    onAllow = {
+                        val missing = requiredPermissions().filter { !hasPermission(context, it) }
+                        if (missing.isNotEmpty()) onboardingLauncher.launch(missing.toTypedArray())
+                    },
+                    onFindPc = {
+                        SettingsHub.finishOnboarding()
+                        showOnboarding = false
+                        showPc = true
+                    },
+                    onDone = {
+                        SettingsHub.finishOnboarding()
+                        showOnboarding = false
+                    },
+                )
+            }
 
             // The PC screen covers everything, dock included, until the person goes back.
             AnimatedVisibility(visible = showPc, enter = fadeIn(), exit = fadeOut()) {

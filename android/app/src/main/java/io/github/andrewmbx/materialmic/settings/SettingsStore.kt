@@ -52,6 +52,13 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_FX, text).apply()
     }
 
+    /** Whether the first-run steps were shown (or skipped). */
+    fun loadOnboarded(): Boolean = prefs.getBoolean(KEY_ONBOARDED, false)
+
+    fun saveOnboarded() {
+        prefs.edit().putBoolean(KEY_ONBOARDED, true).apply()
+    }
+
     fun saveVolume(volume: Float) {
         prefs.edit().putFloat(KEY_VOLUME, volume).apply()
     }
@@ -62,6 +69,7 @@ class SettingsStore(context: Context) {
     private companion object {
         const val FILE = "mic_settings"
         const val KEY_FX = "pc_fx"
+        const val KEY_ONBOARDED = "onboarded"
         const val KEY_DEVICE = "device_id"
         const val KEY_SOURCE = "source"
         const val KEY_DIRECTION = "direction"
