@@ -627,10 +627,23 @@ private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready:
     )
     val iconColor = androidx.compose.ui.graphics.lerp(content, scheme.onErrorContainer, flash.value)
     val morph by animateFloatAsState(
-        targetValue = if (running) 0f else 1f,
+        // Muted is the sun (as on the PC): the cookie is for a voice that is going out.
+        targetValue = if (running && !muted) 0f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
         label = "orbShape",
     )
+    // Every change of shape adds a turn, always the same way (clockwise), so the shape never goes
+    // back and forth: it only ever goes on.
+    val spin = remember { Animatable(0f) }
+    val firstShape = remember { running && !muted }
+    var lastShape by remember { mutableStateOf(firstShape) }
+    LaunchedEffect(running, muted) {
+        val now = running && !muted
+        if (now != lastShape) {
+            lastShape = now
+            spin.animateTo(spin.value + 1.4f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessVeryLow))
+        }
+    }
     // Radians per second: the cookie while sending or looking, the sun very slowly while ready.
     val rate = when {
         live -> 0.6f
@@ -718,7 +731,7 @@ private fun LiveOrb(errorKey: Long, running: Boolean, connected: Boolean, ready:
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        LogoBlob(morph = morph, angle = angle.value, color = androidx.compose.ui.graphics.lerp(container, scheme.errorContainer, flash.value))
+        LogoBlob(morph = morph, angle = angle.value + spin.value, color = androidx.compose.ui.graphics.lerp(container, scheme.errorContainer, flash.value))
         // The picture is 92 dp; the layer is bigger, with room around it, so the phone is not cut off
         // at the edge when it moves (the layer clips to its own bounds).
         val room = 24.dp

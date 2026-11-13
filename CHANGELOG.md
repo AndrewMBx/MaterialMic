@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.79] - 2026-11-12
+
+### Windows (0.0.65)
+- Home, Audio tile: the arrow's hover is now the exact mirror of the other part's hover: a rounded shape flush
+  to the tile's edges, rounded on the outside (like the tile) and on the inside.
+
+### Android (0.0.46)
+- The shape on Home behaves like the PC's: muted is the sun, the cookie is for a voice going out, and every
+  change of shape turns it one more time clockwise (it never goes back and forth).
+
 ## [0.0.78] - 2026-11-12
 
 ### Windows (0.0.64)

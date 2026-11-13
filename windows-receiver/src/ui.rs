@@ -886,21 +886,25 @@ impl Frame<'_> {
         self.cv.fill_rrect(r, CARD_RADIUS, c);
     }
 
-    /// The light of a hover on one end of a tile made of two buttons: it fills that end all the way
-    /// to the tile's edges (the tile's rounded corners on the outside, a straight edge where the
-    /// two buttons meet). `right` says which end it is.
+    /// The light of a hover on one end of a tile made of two buttons (`zone` wide at the right end
+    /// is the second one). Each end is lit as a rounded shape that reaches the tile's edges: the
+    /// tile's own rounded corners on the outside, and on the inside, where the two buttons meet, a
+    /// rounded end too, so the two are mirror images of each other. `right` says which end it is.
     fn overlay_end(&mut self, tile: Rect, zone: f32, right: bool, radius: f32, alpha: u8) {
         if alpha == 0 {
             return;
         }
-        let (part, wide) = if right {
-            (Rect::new(tile.right() - zone, tile.y, zone, tile.h), Rect::new(tile.right() - zone - 2.0 * radius, tile.y, zone + 2.0 * radius, tile.h))
+        let c = with_alpha(self.pal.on_surface, alpha);
+        if right {
+            let part = Rect::new(tile.right() - zone, tile.y, zone, tile.h);
+            // The outside follows the tile; what is left of the width goes to the inside.
+            let outer = radius.min(part.h / 2.0).min(part.w - 8.0);
+            let inner = (part.w - outer).clamp(0.0, radius.min(part.h / 2.0));
+            self.cv.fill_rrect4(part, [inner, outer, outer, inner], c);
         } else {
-            (Rect::new(tile.x, tile.y, tile.w - zone, tile.h), Rect::new(tile.x, tile.y, tile.w - zone + 2.0 * radius, tile.h))
-        };
-        self.cv.set_clip(Some(part));
-        self.overlay(wide, radius, alpha);
-        self.cv.set_clip(None);
+            let part = Rect::new(tile.x, tile.y, tile.w - zone, tile.h);
+            self.cv.fill_rrect(part, radius, c);
+        }
     }
 
     fn overlay(&mut self, r: Rect, radius: f32, alpha: u8) {
@@ -1032,7 +1036,7 @@ impl Frame<'_> {
         let wid = id("audio-tile");
         let real = self.snap.prefs.fx.active();
         let on = self.held(wid, real as u8 as f32) > 0.5;
-        let zone = 36.0;
+        let zone = 44.0;
         let main = Rect::new(r.x, r.y, r.w - zone, r.h);
         let arrow = Rect::new(r.right() - zone, r.y, zone, r.h);
         let (hover, clicked) = self.click_area(wid, main, true);
