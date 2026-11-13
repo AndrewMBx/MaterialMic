@@ -450,9 +450,11 @@ impl Server {
         let mut last_heard = Instant::now();
         // The treatment as the phone last heard it (it hears it again when it changes, from either side).
         let mut told_fx = Value::Null;
+        // The phone has said it keeps the settings of the treatment (new phones do, in `fx_all` or `fx_get`).
+        let mut phone_fx = false;
         let mut told_at = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         loop {
-            if told_at.elapsed() >= Duration::from_millis(120) {
+            if phone_fx && told_at.elapsed() >= Duration::from_millis(120) {
                 told_at = Instant::now();
                 let now = crate::phonefx::view(&self.store.fx_handle().read().unwrap());
                 if now != told_fx {
@@ -480,7 +482,13 @@ impl Server {
                             self.store.see_send_state(&msg);
                             self.controller.new_state(msg);
                         }
+                        Some("fx_all") => {
+                            phone_fx = true;
+                            let _ = self.store.edit_fx(|fx| crate::phonefx::apply_all(fx, &msg));
+                        }
+                        Some("fx_get") => phone_fx = true,
                         Some("fx_set") => {
+                            phone_fx = true;
                             if let Some(change) = crate::phonefx::change(&msg) {
                                 let _ = self.store.change_fx(change);
                             }

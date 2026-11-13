@@ -1,97 +1,163 @@
 package io.github.andrewmbx.materialmic.audio
 
+import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import io.github.andrewmbx.materialmic.settings.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 
-/** The audio treatment done by the PC, as the PC reports it (the simple page of its audio tab). */
-data class PcFxState(
-    val on: Boolean,
-    val strength: Float,
-    val hp: Boolean,
-    val hpHz: Float,
-    val gate: Boolean,
-    val gateDb: Float,
-    val comp: Boolean,
-    val compAmt: Float,
-    /** The five equalizer gains in dB, or null when the PC's bands were made in its advanced page. */
-    val eq: List<Float>?,
-    /** The ready-made voice in use (0 to 3), or -1. */
-    val voice: Int,
+/** A ready-made voice: what it sets (the same ones the PC has). */
+private class Voice(val gains: List<Float>, val hpHz: Float, val comp: Float, val gateMargin: Float?)
+
+private val VOICES = listOf(
+    Voice(listOf(-3f, -2f, 0f, 3f, 2f), 80f, 0.35f, null),
+    Voice(listOf(2f, -2f, 0f, 2.5f, 1.5f), 70f, 0.6f, null),
+    Voice(listOf(-4f, -1f, 0f, 2f, -3f), 110f, 0.5f, 9f),
+    Voice(listOf(-5f, -2f, 0f, 2f, -2f), 120f, 0.5f, 12f),
 )
 
 /**
- * The PC's audio treatment: it tells the phone what is set (`fx`), and the phone asks for one
- * change at a time (`fx_set`). A control that was just touched here keeps its value for a moment, so
- * that what the PC reports about the step before does not pull a slider back while it is dragged.
+ * The audio treatment of this microphone. It is kept here, on the phone, because the voice is the
+ * phone's: whichever PC it is connected to just does the treatment with these settings.
+ */
+data class PcFxState(
+    val on: Boolean = true,
+    val strength: Float = 1f,
+    val hp: Boolean = false,
+    val hpHz: Float = 90f,
+    val eqOn: Boolean = false,
+    /** The five equalizer gains in dB, or null when the PC's bands were made in its advanced page. */
+    val eq: List<Float>? = List(5) { 0f },
+    val gate: Boolean = false,
+    val gateDb: Float = -50f,
+    val gateAuto: Boolean = false,
+    val gateMargin: Float = 9f,
+    val comp: Boolean = false,
+    val compAmt: Float = 0.4f,
+) {
+    /** The ready-made voice these settings are (0 to 3), or -1. */
+    val voice: Int
+        get() = VOICES.indexOfFirst { v ->
+            eqOn && eq != null && eq.zip(v.gains).all { (a, b) -> abs(a - b) < 0.05f } &&
+                hp && abs(hpHz - v.hpHz) < 0.5f && comp && abs(compAmt - v.comp) < 0.01f &&
+                gate == (v.gateMargin != null) &&
+                (v.gateMargin == null || (gateAuto && abs(gateMargin - v.gateMargin) < 0.1f))
+        }
+
+    fun withVoice(i: Int): PcFxState {
+        val v = VOICES.getOrNull(i) ?: return PcFxState(on = on, strength = strength)
+        return PcFxState(
+            on = on,
+            strength = strength,
+            hp = true,
+            hpHz = v.hpHz,
+            eqOn = true,
+            eq = v.gains,
+            gate = v.gateMargin != null,
+            gateAuto = v.gateMargin != null,
+            gateMargin = v.gateMargin ?: 9f,
+            comp = true,
+            compAmt = v.comp,
+        )
+    }
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("on", on).put("strength", strength.toDouble())
+        .put("hp", hp).put("hp_hz", hpHz.toDouble())
+        .put("eq_on", eqOn).put("eq", eq?.let { g -> JSONArray(g.map { it.toDouble() }) } ?: JSONObject.NULL)
+        .put("gate", gate).put("gate_db", gateDb.toDouble()).put("gate_auto", gateAuto).put("gate_margin", gateMargin.toDouble())
+        .put("comp", comp).put("comp_amt", compAmt.toDouble())
+
+    companion object {
+        /** From a message or what was saved; what it does not say stays as in [base]. */
+        fun from(m: JSONObject, base: PcFxState): PcFxState {
+            fun f(k: String, d: Float) = if (m.has(k) && !m.isNull(k)) m.optDouble(k, d.toDouble()).toFloat() else d
+            fun b(k: String, d: Boolean) = if (m.has(k) && !m.isNull(k)) m.optBoolean(k, d) else d
+            val eq = if (m.has("eq")) {
+                m.optJSONArray("eq")?.let { a -> List(a.length()) { a.optDouble(it, 0.0).toFloat() } }?.takeIf { it.size == 5 }
+            } else {
+                base.eq
+            }
+            return PcFxState(
+                on = b("on", base.on), strength = f("strength", base.strength),
+                hp = b("hp", base.hp), hpHz = f("hp_hz", base.hpHz),
+                eqOn = b("eq_on", base.eqOn), eq = eq,
+                gate = b("gate", base.gate), gateDb = f("gate_db", base.gateDb),
+                gateAuto = b("gate_auto", base.gateAuto), gateMargin = f("gate_margin", base.gateMargin),
+                comp = b("comp", base.comp), compAmt = f("comp_amt", base.compAmt),
+            )
+        }
+    }
+}
+
+/**
+ * The audio treatment settings: always here, saved on the phone, changed in the Audio tab. When the
+ * phone connects to a PC it hands them over (`fx_all`) and the PC does the treatment; a change made on
+ * the PC's own screen comes back (`fx`) and is kept too. A phone that has never saved any settings
+ * takes the PC's the first time (`fx_get`).
  */
 object PcFx {
-    private const val HOLD_MS = 600L
     private const val SEND_EVERY_MS = 60L
+    private const val IGNORE_PC_MS = 700L
 
-    private val _state = MutableStateFlow<PcFxState?>(null)
-    val state: StateFlow<PcFxState?> = _state.asStateFlow()
+    private val _state = MutableStateFlow(PcFxState())
+    val state: StateFlow<PcFxState> = _state.asStateFlow()
 
     private val thread = HandlerThread("MaterialMic-fx").apply { start() }
     private val handler = Handler(thread.looper)
-    private val touched = HashMap<String, Long>()
     private val pending = LinkedHashMap<String, JSONObject>()
+    private var store: SettingsStore? = null
+    private var saved = false
+    private var lastLocal = 0L
     @Volatile private var out: ((JSONObject) -> Unit)? = null
 
-    /** A link to the PC is up: changes can be sent through [send]. */
+    @Synchronized
+    fun init(context: Context) {
+        if (store != null) return
+        val s = SettingsStore(context)
+        store = s
+        s.loadFx()?.let { text ->
+            try {
+                _state.value = PcFxState.from(JSONObject(text), PcFxState())
+                saved = true
+            } catch (e: Exception) {
+                // Unreadable: start again from the defaults.
+            }
+        }
+    }
+
+    /** A link to the PC is up: hand over the settings (or, with none saved yet, ask for the PC's). */
     fun attach(send: (JSONObject) -> Unit) {
         out = send
+        val first = synchronized(this) { saved }
+        send(if (first) _state.value.toJson().put("t", "fx_all") else JSONObject().put("t", "fx_get"))
     }
 
-    /** The link is gone: nothing is known about the PC's treatment any more. */
     fun detach() {
         out = null
-        synchronized(this) {
-            pending.clear()
-            touched.clear()
-        }
-        _state.value = null
+        synchronized(this) { pending.clear() }
     }
 
-    /** What the PC said (`{"t":"fx",…}`). */
+    /** What the PC said (`{"t":"fx",…}`): its own screen changed something, or this is the first time. */
     @Synchronized
     fun update(m: JSONObject) {
-        val now = System.currentTimeMillis()
-        val old = _state.value
-        fun fresh(k: String) = old == null || (touched[k] ?: 0L) + HOLD_MS < now
-        val eq = m.optJSONArray("eq")?.let { a -> List(a.length()) { a.optDouble(it, 0.0).toFloat() } }?.takeIf { it.size == 5 }
-        val n = PcFxState(
-            on = m.optBoolean("on", true),
-            strength = m.optDouble("strength", 1.0).toFloat(),
-            hp = m.optBoolean("hp"),
-            hpHz = m.optDouble("hp_hz", 90.0).toFloat(),
-            gate = m.optBoolean("gate"),
-            gateDb = m.optDouble("gate_db", -50.0).toFloat(),
-            comp = m.optBoolean("comp"),
-            compAmt = m.optDouble("comp_amt", 0.4).toFloat(),
-            eq = eq,
-            voice = m.optInt("voice", -1),
-        )
-        _state.value = if (old == null) n else n.copy(
-            on = if (fresh("on")) n.on else old.on,
-            strength = if (fresh("strength")) n.strength else old.strength,
-            hp = if (fresh("hp")) n.hp else old.hp,
-            hpHz = if (fresh("hp_hz")) n.hpHz else old.hpHz,
-            gate = if (fresh("gate")) n.gate else old.gate,
-            gateDb = if (fresh("gate_db")) n.gateDb else old.gateDb,
-            comp = if (fresh("comp")) n.comp else old.comp,
-            compAmt = if (fresh("comp_amt")) n.compAmt else old.compAmt,
-            eq = if (fresh("eq")) n.eq else old.eq,
-            voice = if (fresh("voice")) n.voice else old.voice,
-        )
+        if (System.currentTimeMillis() - lastLocal < IGNORE_PC_MS) return
+        val next = PcFxState.from(m, _state.value)
+        if (next != _state.value || !saved) {
+            _state.value = next
+            save(next)
+        }
     }
 
-    /** Changes one thing: shown at once here, sent to the PC (a few times a second at most). */
+    /** Changes one thing: kept and shown at once, sent to the PC (a few times a second at most). */
+    @Synchronized
     fun set(key: String, value: Any, index: Int? = null) {
-        val s = _state.value ?: return
+        val s = _state.value
         val f = (value as? Number)?.toFloat()
         val next = when (key) {
             "on" -> s.copy(on = value as Boolean)
@@ -103,20 +169,33 @@ object PcFx {
             "comp" -> s.copy(comp = value as Boolean)
             "comp_amt" -> s.copy(compAmt = f!!)
             "eq" -> s.copy(eq = s.eq?.toMutableList()?.also { it[index ?: 0] = f!! })
-            "voice" -> s.copy(voice = (value as Number).toInt())
-            else -> s
+            else -> return
         }
-        val id = if (key == "eq") "eq$index" else key
         val message = JSONObject().put("t", "fx_set").put("k", key).put("v", value)
         if (index != null) message.put("i", index)
-        synchronized(this) {
-            touched[key] = System.currentTimeMillis()
-            if (key == "voice") touched["eq"] = touched.getValue(key)
-            _state.value = next
-            val first = pending.isEmpty()
-            pending[id] = message
-            if (first) handler.postDelayed({ flush() }, SEND_EVERY_MS)
-        }
+        commit(next, if (key == "eq") "eq$index" else key, message)
+    }
+
+    /** A ready-made voice (0 to 3), or -1 to take it back: everything goes to the PC at once. */
+    @Synchronized
+    fun voice(i: Int) {
+        val next = _state.value.withVoice(i)
+        commit(next, "all", next.toJson().put("t", "fx_all"))
+    }
+
+    private fun commit(next: PcFxState, id: String, message: JSONObject) {
+        lastLocal = System.currentTimeMillis()
+        _state.value = next
+        saved = true
+        save(next)
+        val first = pending.isEmpty()
+        if (id == "all") pending.clear()
+        pending[id] = message
+        if (first) handler.postDelayed({ flush() }, SEND_EVERY_MS)
+    }
+
+    private fun save(state: PcFxState) {
+        store?.saveFx(state.toJson().toString())
     }
 
     private fun flush() {

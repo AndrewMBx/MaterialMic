@@ -237,7 +237,8 @@ fn the_phone_sees_and_changes_the_audio_treatment() {
     let (phone, _) = pair(rig.port, true).unwrap();
     assert!(wait_until(|| rig.server.store.key_for(&phone.id).is_some()));
     let mut session = connect(rig.port, &phone, "pcm16");
-    // Right after connecting the PC tells what is set.
+    // The phone asks, and the PC tells what is set.
+    write_json(&mut session.conn, Some(&mut session.seal), &json!({"t":"fx_get"})).unwrap();
     session.conn.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let first: Value = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
     assert_eq!(first["t"], "fx");
@@ -262,6 +263,18 @@ fn the_phone_sees_and_changes_the_audio_treatment() {
         }
     };
     assert_eq!(told["voice"], -1);
+    // The phone's whole set of settings is applied too.
+    write_json(
+        &mut session.conn,
+        Some(&mut session.seal),
+        &json!({"t":"fx_all","on":true,"strength":0.8,"hp":true,"hp_hz":110,"eq_on":true,"eq":[1,0,0,0,-2],"gate":true,"gate_auto":true,"gate_margin":12,"comp":true,"comp_amt":0.5}),
+    )
+    .unwrap();
+    assert!(wait_until(|| {
+        let fx = rig.server.store.fx_handle();
+        let fx = fx.read().unwrap();
+        fx.strength == 0.8 && fx.high_pass && fx.high_pass_hz == 110.0 && fx.gate_auto && fx.bands[4].gain == -2.0
+    }));
 }
 
 #[test]

@@ -78,9 +78,8 @@
     <string name="pair_ok">OK</string>
     <string name="tab_settings">Settings</string>
     <string name="tab_audio">Audio</string>
-    <string name="audio_need_pc">Connect to the PC to adjust the sound: the PC does the work.</string>
     <string name="audio_title">Sound treatment</string>
-    <string name="audio_desc">Done by the PC. Off: the voice goes as it is.</string>
+    <string name="audio_desc">Saved on this phone; the PC does the work. Off: the voice goes as it is.</string>
     <string name="audio_voices">Voices</string>
     <string name="audio_effects">Effects</string>
     <string name="audio_eq">Equalizer</string>

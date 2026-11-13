@@ -29,9 +29,60 @@ pub fn view(fx: &Fx) -> Value {
         "comp": fx.comp_on,
         "comp_amt": fx.comp_amount(),
         // The five sliders of the equalizer, or none when the bands were made in the advanced page.
+        "eq_on": fx.eq_on,
+        "gate_margin": fx.gate_margin_db,
         "eq": if fx.is_standard_layout() { json!(fx.bands.iter().map(|b| b.gain).collect::<Vec<_>>()) } else { Value::Null },
         "voice": voice,
     })
+}
+
+/// The whole treatment as the phone has it (`{"t":"fx_all",…}`, the same fields as `view`): the phone
+/// is the one that keeps these settings, and the PC does the treatment with them. What the phone
+/// does not say, or says out of range, is left as it is or kept in range. The equalizer gains put
+/// the five simple bands back if the PC had others.
+pub fn apply_all(fx: &mut Fx, msg: &Value) {
+    let num = |k: &str, lo: f64, hi: f64| msg[k].as_f64().filter(|v| v.is_finite()).map(|v| v.clamp(lo, hi) as f32);
+    if let Some(v) = msg["on"].as_bool() {
+        fx.enabled = v;
+    }
+    if let Some(v) = num("strength", 0.0, 1.0) {
+        fx.strength = v;
+    }
+    if let Some(v) = msg["hp"].as_bool() {
+        fx.high_pass = v;
+    }
+    if let Some(v) = num("hp_hz", 40.0, 300.0) {
+        fx.high_pass_hz = v;
+    }
+    if let Some(v) = msg["eq_on"].as_bool() {
+        fx.eq_on = v;
+    }
+    if let Some(gains) = msg["eq"].as_array().filter(|a| a.len() == 5) {
+        if !fx.is_standard_layout() {
+            fx.bands = crate::fx::Band::standard();
+        }
+        for (band, g) in fx.bands.iter_mut().zip(gains) {
+            band.gain = g.as_f64().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-12.0, 12.0) as f32;
+        }
+    }
+    if let Some(v) = msg["gate"].as_bool() {
+        fx.gate_on = v;
+    }
+    if let Some(v) = num("gate_db", -80.0, -10.0) {
+        fx.gate_db = v;
+    }
+    if let Some(v) = msg["gate_auto"].as_bool() {
+        fx.gate_auto = v;
+    }
+    if let Some(v) = num("gate_margin", 3.0, 30.0) {
+        fx.gate_margin_db = v;
+    }
+    if let Some(v) = msg["comp"].as_bool() {
+        fx.comp_on = v;
+    }
+    if let Some(v) = num("comp_amt", 0.0, 1.0) {
+        fx.set_comp_amount(v);
+    }
 }
 
 /// The change the phone asked for (`{"t":"fx_set","k":…,"v":…}`), with its values kept in range.
@@ -79,6 +130,29 @@ mod tests {
         assert_eq!(view(&fx)["voice"], json!(2));
         fx.apply(FxSet::AddBand(crate::fx::Band::standard()[0].clone()));
         assert!(view(&fx)["eq"].is_null());
+    }
+
+    #[test]
+    fn the_phones_settings_are_applied_whole() {
+        let mut fx = Fx::default();
+        fx.apply(FxSet::AddBand(crate::fx::Band::standard()[0].clone()));
+        let mut phone = view(&Fx::default());
+        phone["strength"] = json!(0.5);
+        phone["gate"] = json!(true);
+        phone["gate_db"] = json!(-300.0);
+        phone["eq_on"] = json!(true);
+        phone["eq"] = json!([1.0, 2.0, 3.0, 4.0, 40.0]);
+        apply_all(&mut fx, &phone);
+        assert_eq!((fx.strength, fx.gate_on, fx.gate_db), (0.5, true, -80.0));
+        assert!(fx.is_standard_layout() && fx.eq_on);
+        assert_eq!(fx.bands.iter().map(|b| b.gain).collect::<Vec<_>>(), vec![1.0, 2.0, 3.0, 4.0, 12.0]);
+        // Without the equalizer in the message the bands stay.
+        let mut custom = Fx::default();
+        custom.apply(FxSet::AddBand(crate::fx::Band::standard()[0].clone()));
+        let mut m = phone.clone();
+        m["eq"] = Value::Null;
+        apply_all(&mut custom, &m);
+        assert!(!custom.is_standard_layout());
     }
 
     #[test]

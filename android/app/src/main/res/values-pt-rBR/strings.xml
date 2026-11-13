@@ -78,9 +78,8 @@
     <string name="pair_ok">OK</string>
     <string name="tab_settings">Configurações</string>
     <string name="tab_audio">Áudio</string>
-    <string name="audio_need_pc">Conecte ao PC para ajustar o som: é o PC que faz o tratamento.</string>
     <string name="audio_title">Tratamento de áudio</string>
-    <string name="audio_desc">Feito pelo PC. Desligado, a voz vai como está.</string>
+    <string name="audio_desc">Fica salvo no celular; o PC faz o tratamento. Desligado, a voz vai como está.</string>
     <string name="audio_voices">Vozes</string>
     <string name="audio_effects">Efeitos</string>
     <string name="audio_eq">Equalizador</string>

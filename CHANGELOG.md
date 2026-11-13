@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.82] - 2026-11-13
+
+### Android (0.0.48)
+- The **Audio** tab is always there and its settings are saved **on the phone** (the voice is the phone's;
+  the PC only does the treatment). When it connects to a PC it hands the settings over. The ready-made
+  voices work without a connection too. A phone with nothing saved yet takes the PC's settings the first time.
+
+### Windows (0.0.68)
+- The audio treatment follows the phone it is connected to (`fx_all`); a change made on the PC's own
+  screen goes back to the phone and is kept there.
+
 ## [0.0.81] - 2026-11-13
 
 ### Android (0.0.47)

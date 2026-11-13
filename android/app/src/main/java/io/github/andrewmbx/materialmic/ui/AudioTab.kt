@@ -21,28 +21,13 @@ import io.github.andrewmbx.materialmic.audio.PcFx
 import kotlin.math.roundToInt
 
 /**
- * Audio: the treatment the PC applies to the voice (the simple page of its audio tab), changed
- * from the phone. It is the PC that does it, so there is nothing to show until it is connected.
+ * Audio: the treatment of this microphone's voice. The settings live on the phone and are always here,
+ * connected or not; the PC only does the treatment, with what the phone hands it when they connect.
  */
 @Composable
 internal fun AudioTab() {
-    val fx by PcFx.state.collectAsStateWithLifecycle()
+    val s by PcFx.state.collectAsStateWithLifecycle()
     PageTitle(stringResource(R.string.tab_audio))
-    val s = fx
-    if (s == null) {
-        OptionGroup {
-            item { shape ->
-                OptionExtra(shape) {
-                    Text(
-                        text = stringResource(R.string.audio_need_pc),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        return
-    }
 
     OptionGroup {
         item { shape ->
@@ -67,7 +52,7 @@ internal fun AudioTab() {
                     title = stringResource(name),
                     selected = s.voice == i,
                     // The chosen one, tapped again, is taken back.
-                    onClick = { PcFx.set("voice", if (s.voice == i) -1 else i) },
+                    onClick = { PcFx.voice(if (s.voice == i) -1 else i) },
                 )
             }
         }

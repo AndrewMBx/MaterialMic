@@ -10,6 +10,7 @@ class MaterialMicApp : Application() {
     override fun onCreate() {
         super.onCreate()
         SettingsHub.init(this)
+        io.github.andrewmbx.materialmic.audio.PcFx.init(this)
         Appearance.init(this)
         Haptics.init(this)
         LiveControls.setVolume(SettingsHub.loadVolume())

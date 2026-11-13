@@ -45,6 +45,13 @@ class SettingsStore(context: Context) {
 
     fun loadVolume(): Float = prefs.getFloat(KEY_VOLUME, 1f)
 
+    /** The audio treatment settings, as text (see `PcFx`); null if never saved. */
+    fun loadFx(): String? = prefs.getString(KEY_FX, null)
+
+    fun saveFx(text: String) {
+        prefs.edit().putString(KEY_FX, text).apply()
+    }
+
     fun saveVolume(volume: Float) {
         prefs.edit().putFloat(KEY_VOLUME, volume).apply()
     }
@@ -54,6 +61,7 @@ class SettingsStore(context: Context) {
 
     private companion object {
         const val FILE = "mic_settings"
+        const val KEY_FX = "pc_fx"
         const val KEY_DEVICE = "device_id"
         const val KEY_SOURCE = "source"
         const val KEY_DIRECTION = "direction"
