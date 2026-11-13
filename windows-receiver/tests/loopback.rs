@@ -141,11 +141,11 @@ fn sine(frame: usize) -> [f32; FRAME] {
     out
 }
 
-/// The next message from the PC that is not the audio treatment summary (`fx`, sent on its own).
+/// The next message from the PC that is not one it sends on its own (`fx`, `link`).
 fn read_next(conn: &mut TcpStream, open: &mut Sealer) -> anyhow::Result<Value> {
     loop {
         let m: Value = read_json(conn, Some(open))?;
-        if m["t"] != "fx" {
+        if m["t"] != "fx" && m["t"] != "link" {
             return Ok(m);
         }
     }
@@ -240,7 +240,14 @@ fn the_phone_sees_and_changes_the_audio_treatment() {
     // The phone asks, and the PC tells what is set.
     write_json(&mut session.conn, Some(&mut session.seal), &json!({"t":"fx_get"})).unwrap();
     session.conn.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-    let first: Value = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
+    let first: Value = loop {
+        let m: Value = read_json(&mut session.conn, Some(&mut session.open)).unwrap();
+        if m["t"] == "link" {
+            assert!(m["delay_ms"].is_number() && m["lost"].is_number());
+            continue;
+        }
+        break m;
+    };
     assert_eq!(first["t"], "fx");
     assert_eq!(first["on"], true);
     // A change from the phone is applied (kept in range) and reported back.

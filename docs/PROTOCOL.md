@@ -62,6 +62,7 @@ that make both codes match.
 | --- | --- | --- |
 | `{"t":"state", …}` | phone | The full state: sent after `ready` and whenever something changes. |
 | `{"t":"set", …}` | PC | Change only the fields present. The phone applies them and replies with `state`. |
+| `{"t":"link","delay_ms":…,"lost":…,"jitter":…}` | PC | How the link is doing (the delay the PC keeps, packets lost, jitter in ms): about once a second. The phone shows it on Home. |
 | `{"t":"fx_all", …}` | phone | The phone's whole audio treatment settings (the fields of `fx`): sent on connecting, and when a ready-made voice is chosen. The settings live on the phone; the PC only does the treatment. |
 | `{"t":"fx_get"}` | phone | For a phone with no settings saved yet: asks the PC to tell its own. |
 | `{"t":"fx", …}` | PC | The audio treatment as the PC has it: sent once the phone has sent `fx_all`, `fx_get` or `fx_set`, and whenever it changes (on the PC's own screen or by the phone). The phone keeps it. |

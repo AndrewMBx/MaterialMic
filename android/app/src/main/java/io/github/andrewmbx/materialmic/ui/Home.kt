@@ -80,6 +80,7 @@ import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.audio.CaptureState
 import io.github.andrewmbx.materialmic.audio.LiveControls
 import io.github.andrewmbx.materialmic.audio.MicSettings
+import io.github.andrewmbx.materialmic.net.LinkInfoStatus
 import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkState
 import io.github.andrewmbx.materialmic.net.PairedPc
@@ -226,6 +227,16 @@ internal fun HomeTab(
                 onDisconnect = onStop,
                 onSelect = onSelectPc,
                 onPairNew = onOpenPc,
+            )
+            // How the link is doing; the line keeps its place when there is nothing to say.
+            val info by LinkInfoStatus.state.collectAsStateWithLifecycle()
+            Text(
+                text = info?.takeIf { connected }?.let {
+                    stringResource(R.string.link_info, it.delayMs, it.lost, it.jitterMs)
+                } ?: " ",
+                style = MaterialTheme.typography.labelMedium,
+                color = heroText.copy(alpha = 0.6f),
+                textAlign = TextAlign.Center,
             )
         }
     }

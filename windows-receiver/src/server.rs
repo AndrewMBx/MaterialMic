@@ -452,8 +452,24 @@ impl Server {
         let mut told_fx = Value::Null;
         // The phone has said it keeps the settings of the treatment (new phones do, in `fx_all` or `fx_get`).
         let mut phone_fx = false;
+        let mut link_told = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         let mut told_at = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         loop {
+            // How the link is doing, for the phone to show (about once a second).
+            if link_told.elapsed() >= Duration::from_secs(1) {
+                link_told = Instant::now();
+                let st = &self.stats;
+                write_json(
+                    conn,
+                    Some(seal),
+                    &json!({
+                        "t": "link",
+                        "delay_ms": self.playback.target_ms(),
+                        "lost": st.lost.load(Ordering::Relaxed),
+                        "jitter": st.jitter_ms10.load(Ordering::Relaxed) as f64 / 10.0,
+                    }),
+                )?;
+            }
             if phone_fx && told_at.elapsed() >= Duration::from_millis(120) {
                 told_at = Instant::now();
                 let now = crate::phonefx::view(&self.store.fx_handle().read().unwrap());

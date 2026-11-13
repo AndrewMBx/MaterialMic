@@ -78,6 +78,26 @@ object LinkStatus {
     }
 }
 
+/** How the link is doing, as the PC tells it about once a second (null: not connected). */
+data class LinkInfo(val delayMs: Int, val lost: Long, val jitterMs: Float)
+
+object LinkInfoStatus {
+    private val _state = MutableStateFlow<LinkInfo?>(null)
+    val state: StateFlow<LinkInfo?> = _state.asStateFlow()
+
+    fun update(message: JSONObject) {
+        _state.value = LinkInfo(
+            delayMs = message.optInt("delay_ms"),
+            lost = message.optLong("lost"),
+            jitterMs = message.optDouble("jitter", 0.0).toFloat(),
+        )
+    }
+
+    fun clear() {
+        _state.value = null
+    }
+}
+
 /** Small notes the phone passes to the PC's connection log, to help find problems. */
 object Diag {
     /** How long the microphone took to be released the last time it was stopped. */
@@ -336,6 +356,7 @@ class LinkClient(
                 conn.run(input, open)
             } finally {
                 PcFx.detach()
+                LinkInfoStatus.clear()
                 connection = null
                 conn.close()
                 lastDrop = "${conn.why.ifEmpty { "ended" }} | ${situation()}"
@@ -435,6 +456,7 @@ class LinkClient(
                         when (message.optString("t")) {
                             "set" -> onSet(message)
                             "fx" -> PcFx.update(message)
+                            "link" -> LinkInfoStatus.update(message)
                             "bye" -> {
                                 fail("bye from the PC")
                                 byeReceived = true

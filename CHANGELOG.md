@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.83] - 2026-11-13
+
+### Android (0.0.49)
+- Home shows how the link is doing while connected: the PC's delay, lost packets and jitter.
+
+### Windows (0.0.69)
+- The PC tells the phone how the link is doing about once a second (`link`).
+
 ## [0.0.82] - 2026-11-13
 
 ### Android (0.0.48)

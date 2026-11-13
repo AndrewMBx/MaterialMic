@@ -78,6 +78,7 @@
     <string name="pair_ok">OK</string>
     <string name="tab_settings">Settings</string>
     <string name="tab_audio">Audio</string>
+    <string name="link_info">Delay %1$d ms · Lost %2$d · Jitter %3$.1f ms</string>
     <string name="audio_title">Sound treatment</string>
     <string name="audio_desc">Saved on this phone; the PC does the work. Off: the voice goes as it is.</string>
     <string name="audio_voices">Voices</string>
