@@ -16,6 +16,7 @@ pub mod beacon;
 pub mod logo;
 pub mod output;
 pub mod phonefx;
+pub mod qrpair;
 pub mod playback;
 pub mod server;
 pub mod spectrum;

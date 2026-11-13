@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 mod audio;
 mod prefs;
+mod qr;
 
 /// The smallest size (logical pixels) at which everything still fits, and the usual size.
 pub const MIN_SIZE: (f32, f32) = (640.0, 548.0);
@@ -198,6 +199,10 @@ pub struct Ui {
     /// A menu that was just closed, fading out: (menu, where it was).
     popup_out: Option<(Popup, Rect)>,
     phones_open: bool,
+    /// The "add device" dialog (with the QR code) is open.
+    qr_open: bool,
+    /// A pairing was waiting while that dialog was open: when it ends, the dialog goes away.
+    qr_pairing: bool,
     /// 0 is the main window, 1 the audio treatment.
     page: u8,
     /// In the advanced audio page: which tab (0 equalizer, 1 gate, 2 compressor, 3 suppressor), and the equalizer band being edited.
@@ -380,6 +385,8 @@ impl Ui {
             popup: None,
             popup_out: None,
             phones_open: false,
+            qr_open: false,
+            qr_pairing: false,
             prefs_open: false,
             capturing: None,
             prefs_page: 0,
@@ -547,6 +554,10 @@ impl Ui {
     }
 
     /// Shows a page without a click (for the picture tests).
+    pub fn open_qr_for_tests(&mut self) {
+        self.qr_open = true;
+    }
+
     pub fn set_page_for_tests(&mut self, page: u8) {
         self.page = page;
     }
@@ -579,7 +590,7 @@ impl Ui {
             pal: self.pal,
             s: self.s,
             active_start: self.active,
-            modal: self.popup.is_some() || self.phones_open || self.prefs_open || snap.pairing.is_some(),
+            modal: self.popup.is_some() || self.phones_open || self.prefs_open || self.qr_open || snap.pairing.is_some(),
             ui: self,
             cv,
             input,
@@ -1423,10 +1434,19 @@ impl Frame<'_> {
 
         self.transition_layer();
 
+        if self.ui.qr_open && self.snap.pairing.is_some() {
+            self.ui.qr_pairing = true;
+        } else if self.ui.qr_pairing && self.snap.pairing.is_none() {
+            self.ui.qr_pairing = false;
+            self.ui.qr_open = false;
+            self.out.actions.push(Action::QrClose);
+        }
+
         // Dialogs are not clickable while a menu is open over them; the menu is drawn on top.
         self.modal = self.ui.popup.is_some();
         self.phones_dialog();
         self.prefs_dialog();
+        self.qr_dialog();
         self.modal = false;
         self.popup_layer();
         self.pairing_dialog();
@@ -1439,6 +1459,9 @@ impl Frame<'_> {
         if self.input.escape {
             if self.snap.pairing.is_some() {
                 self.out.actions.push(Action::Pair(false));
+            } else if self.ui.qr_open {
+                self.ui.qr_open = false;
+                self.out.actions.push(Action::QrClose);
             } else if self.ui.popup.is_some() {
                 self.ui.popup = None;
             } else if self.ui.capturing.is_some() {
@@ -1665,6 +1688,11 @@ impl Frame<'_> {
             }
             y += lines.len() as f32 * 17.0 + 9.0;
         }
+        let add = Rect::new(r.cx() - 110.0, y + 8.0, 220.0, 40.0);
+        if self.button("add-device", add, self.s.add_device, false) {
+            self.ui.qr_open = true;
+            self.out.actions.push(Action::QrOpen);
+        }
     }
 
     /// Nobody is connected, but phones are paired: they are listed (most used first) and can be
@@ -1776,6 +1804,12 @@ impl Frame<'_> {
     fn paired_card(&mut self, r: Rect) {
         let p = self.pal;
         self.text(self.s.connect_title, r.x + 28.0, r.y + 34.0, 17.0, Weight::Semi, p.on_surface, Align::Left);
+        let add = Rect::new(r.right() - 20.0 - 36.0, r.y + 16.0, 36.0, 36.0);
+        if self.icon_button("add-device", add, Canvas::icon_plus) {
+            self.ui.qr_open = true;
+            self.out.actions.push(Action::QrOpen);
+        }
+        self.tip(id("add-device"), add, self.s.add_device);
         let phones = self.snap.phones.clone();
         // The row of the phone that connected (or is leaving): its picture is what flies.
         let flying = phones.iter().take(3).position(|(_, n)| *n == self.ui.joined_name).unwrap_or(0);
@@ -2403,7 +2437,7 @@ impl Frame<'_> {
     /// What is open over the window and has finished appearing, so the window under it is still:
     /// 1 the preferences, 2 a menu (a dropdown) over the window itself.
     fn frozen_kind(&self) -> Option<u8> {
-        if self.snap.pairing.is_some() || self.ui.phones_open {
+        if self.snap.pairing.is_some() || self.ui.phones_open || self.ui.qr_open {
             return None;
         }
         if self.ui.prefs_open {
@@ -2513,15 +2547,21 @@ impl Frame<'_> {
         let r = self.dialog_frame(360.0, 270.0);
         let title = self.cv.fit(&format!("{} {}", self.s.pair_title, name), r.w - 48.0, 17.0, Weight::Semi);
         self.text(&title, r.cx(), r.y + 38.0, 17.0, Weight::Semi, p.on_surface, Align::Center);
-        self.text(self.s.pair_ask, r.cx(), r.y + 66.0, 13.5, Weight::Regular, p.on_surface_variant, Align::Center);
-        let spaced: String = code.chars().flat_map(|c| [c, ' ']).collect::<String>().trim_end().to_string();
-        self.text(&spaced, r.cx(), r.y + 128.0, 40.0, Weight::Semi, p.primary, Align::Center);
+        self.text(if code.is_empty() { self.s.pair_qr_ask } else { self.s.pair_ask }, r.cx(), r.y + 66.0, 13.5, Weight::Regular, p.on_surface_variant, Align::Center);
+        // A phone that read the code on screen has nothing to compare: the person only says yes.
+        let by_code = code.is_empty();
+        if by_code {
+            self.cv.icon_phone(r.cx(), r.y + 128.0, 64.0, p.primary);
+        } else {
+            let spaced: String = code.chars().flat_map(|c| [c, ' ']).collect::<String>().trim_end().to_string();
+            self.text(&spaced, r.cx(), r.y + 128.0, 40.0, Weight::Semi, p.primary, Align::Center);
+        }
         let no = Rect::new(r.cx() - 8.0 - 120.0, r.bottom() - 28.0 - 44.0, 120.0, 44.0);
         let yes = Rect::new(r.cx() + 8.0, no.y, 120.0, 44.0);
-        if self.button("pair-no", no, self.s.different, false) {
+        if self.button("pair-no", no, if by_code { self.s.deny } else { self.s.different }, false) {
             self.out.actions.push(Action::Pair(false));
         }
-        if self.button("pair-yes", yes, self.s.same, true) {
+        if self.button("pair-yes", yes, if by_code { self.s.allow } else { self.s.same }, true) {
             self.out.actions.push(Action::Pair(true));
         }
     }

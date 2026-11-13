@@ -3,6 +3,7 @@
 use crate::crypto::{self, AudioCipher, Sealer};
 use crate::denoise::Denoiser;
 use crate::playback::{Playback, FRAME};
+use crate::qrpair;
 use crate::store::Store;
 use crate::util::{b64, unb64};
 use crate::wire::{parse_audio_header, read_json, write_json, AUDIO_HEADER_LEN};
@@ -257,6 +258,7 @@ impl Server {
         let first = read_json(&mut conn, None)?;
         match first["t"].as_str() {
             Some("pair1") => self.pairing(conn, first),
+            Some("pairq") => self.pairing_qr(conn, first),
             Some("hello") => self.session(conn, first),
             _ => bail!("unexpected first message"),
         }
@@ -298,6 +300,69 @@ impl Server {
             Ok(())
         } else {
             bail!("pairing was not confirmed on both devices")
+        }
+    }
+
+    /// Pairing by QR code: the phone proved it saw the code on screen, so there are no numbers to
+    /// compare; the person only says yes to this phone. The PC's answer proves it has the key the
+    /// code was made for.
+    fn pairing_qr(&self, mut conn: TcpStream, msg: Value) -> Result<()> {
+        let phone_id = msg["id"].as_str().context("missing id")?.to_string();
+        let phone_name = msg["name"].as_str().unwrap_or("Phone").to_string();
+        let pk_a = unb64(msg["pk"].as_str().context("missing pk")?)?;
+        let n_a = unb64(msg["n"].as_str().context("missing n")?)?;
+        let mac = unb64(msg["mac"].as_str().context("missing mac")?)?;
+
+        let session = {
+            let mut slot = self.store.qr.lock().unwrap();
+            let verdict = match slot.as_mut() {
+                None => Err("qr_none"),
+                Some(s) if s.expired() => Err("qr_expired"),
+                Some(s) => match s.check(&pk_a, &n_a, &mac) {
+                    qrpair::Check::Ok => Ok(()),
+                    qrpair::Check::Wrong => Err("qr_wrong"),
+                    qrpair::Check::TooMany => Err("qr_expired"),
+                },
+            };
+            match verdict {
+                // A code works once: from here on nobody else can use it.
+                Ok(()) => slot.take().unwrap(),
+                Err(code) => {
+                    if code == "qr_expired" {
+                        *slot = None;
+                    }
+                    drop(slot);
+                    write_json(&mut conn, None, &json!({"t":"error","code":code}))?;
+                    bail!("pairing by code refused: {code}");
+                }
+            }
+        };
+        let phone_pk = PublicKey::from_sec1_bytes(&pk_a).map_err(|_| anyhow!("bad public key"))?;
+        let z = session.secret.diffie_hellman(&phone_pk);
+        let mut n_b = [0u8; 16];
+        OsRng.fill_bytes(&mut n_b);
+        let (key, transcript) = qrpair::pairing_key(z.raw_secret_bytes(), &pk_a, &session.pk, &n_a, &n_b, &session.token);
+
+        // The phone that scanned is waiting; the person has up to a minute to say yes.
+        write_json(&mut conn, None, &json!({"t":"pairq_wait"}))?;
+        conn.set_read_timeout(Some(Duration::from_secs(90)))?;
+        if !self.ui.confirm_pairing(&phone_name, "") {
+            write_json(&mut conn, None, &json!({"t":"pair_no"}))?;
+            bail!("pairing was refused on the PC");
+        }
+        write_json(
+            &mut conn,
+            None,
+            &json!({"t":"pairq2","id":self.store.pc_id(),"name":self.display_name(),"pk":b64(&session.pk),"n":b64(&n_b),
+                    "mac":b64(&qrpair::reply_mac(&key, &transcript))}),
+        )?;
+        let answer = read_json(&mut conn, None)?;
+        if answer["t"] == "pair_ok" {
+            self.store.add_phone(&phone_id, &phone_name, &key)?;
+            self.ui.log(&format!("Paired with {phone_name} (by code)."));
+            Ok(())
+        } else {
+            bail!("the phone did not confirm the pairing")
         }
     }
 

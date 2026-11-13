@@ -207,6 +207,8 @@ pub struct Store {
     fx: std::sync::Arc<std::sync::RwLock<crate::fx::Fx>>,
     /// What the treatment was before each change, for undo and redo.
     fx_history: Mutex<crate::fx::History>,
+    /// The QR code on screen for pairing, if any (never saved).
+    pub qr: Mutex<Option<crate::qrpair::QrSession>>,
 }
 
 impl Store {
@@ -231,7 +233,7 @@ impl Store {
         }
         let pc_gain = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(data.settings.pc_gain));
         let fx = std::sync::Arc::new(std::sync::RwLock::new(data.settings.fx.clone().clamped()));
-        let store = Self { path, data: Mutex::new(data), pc_gain, fx, fx_history: Mutex::new(crate::fx::History::default()) };
+        let store = Self { path, data: Mutex::new(data), pc_gain, fx, fx_history: Mutex::new(crate::fx::History::default()), qr: Mutex::new(None) };
         store.save()?;
         Ok(store)
     }

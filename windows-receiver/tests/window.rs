@@ -905,3 +905,43 @@ fn preview_the_gate_meter_at_low_and_high_levels_and_the_audio_tile_hover() {
     }
     save(&screen, "tile_hover_arrow");
 }
+
+#[test]
+fn the_add_device_dialog_draws_a_code_a_camera_can_read_in_light_and_dark() {
+    use materialmic::app::QrView;
+    use materialmic::qrpair::{modules, Offer, QrSession};
+    let session = QrSession::new();
+    let offer = Offer::new(&session, "00112233445566778899aabbccddeeff", "Meu PC", 51234, vec!["192.168.0.12".parse().unwrap(), "10.0.0.7".parse().unwrap()]);
+    let link = offer.to_link();
+    let (width, squares) = modules(&link).unwrap();
+    for dark in [false, true] {
+        let mut snap = demo_snapshot();
+        snap.phone = None;
+        snap.qr = Some(QrView { width, modules: std::sync::Arc::new(squares.clone()) });
+        let mut screen = Screen::sized(snap, DEFAULT_SIZE, dark);
+        screen.ui.open_qr_for_tests();
+        settle(&mut screen);
+        save(&screen, if dark { "qr_dark" } else { "qr_light" });
+        let (w, h) = (screen.cv.width() as usize, screen.cv.height() as usize);
+        let data = screen.cv.pixmap().data().to_vec();
+        let mut img = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| {
+            let i = (y * w + x) * 4;
+            ((data[i] as u32 * 30 + data[i + 1] as u32 * 59 + data[i + 2] as u32 * 11) / 100) as u8
+        });
+        let grids = img.detect_grids();
+        assert_eq!(grids.len(), 1, "one code found (dark = {dark})");
+        let (_, text) = grids[0].decode().expect("the code decodes");
+        assert_eq!(text, link, "it carries the link (dark = {dark})");
+    }
+}
+
+#[test]
+fn the_add_device_dialog_closes_with_escape_and_takes_the_code_away() {
+    let mut snap = demo_snapshot();
+    snap.qr = None;
+    let mut screen = Screen::new(snap);
+    screen.ui.open_qr_for_tests();
+    settle(&mut screen);
+    let actions = screen.frame(Input { escape: true, ..Input::default() });
+    assert!(actions.contains(&Action::QrClose), "got {actions:?}");
+}

@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.86] - 2026-11-13
+
+### Windows (0.0.71)
+- **Add device** (a "+" button on the devices card and on the empty state): shows a QR code in the app's own
+  style (soft squares, round marks, the brand shape in the middle). Pointing the phone's camera at it opens
+  Material Mic and pairs; the PC only asks "pair with this phone?". The code renews itself, lasts two minutes
+  and works once. Pairing with the six digits stays as it was.
+- Tests decode the drawn code with an independent reader, in the light and dark themes.
+
 ## [0.0.85] - 2026-11-13
 
 ### Android (0.0.51)

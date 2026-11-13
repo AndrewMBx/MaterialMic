@@ -90,6 +90,90 @@ fn pair(port: u16, phone_confirms: bool) -> Option<(Phone, String)> {
     }
 }
 
+/// The phone side of pairing by QR code. `proof_token` is the secret the phone claims to have read.
+/// Returns what the PC answered first (`pairq_wait` or an error) and, if paired, the phone.
+fn pair_qr(port: u16, offer: &materialmic::qrpair::Offer, proof_token: [u8; 16]) -> (Value, Option<Phone>) {
+    let mut conn = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut id_bytes = [0u8; 16];
+    OsRng.fill_bytes(&mut id_bytes);
+    let id = hex(&id_bytes);
+    let secret = EphemeralSecret::random(&mut OsRng);
+    let pk_a = EncodedPoint::from(secret.public_key()).as_bytes().to_vec();
+    let mut n_a = [0u8; 16];
+    OsRng.fill_bytes(&mut n_a);
+    let mac = materialmic::qrpair::request_mac(&proof_token, &pk_a, &n_a);
+    write_json(&mut conn, None, &json!({"t":"pairq","v":1,"id":id,"name":"Fake phone","pk":b64(&pk_a),"n":b64(&n_a),"mac":b64(&mac)})).unwrap();
+    let first = read_json(&mut conn, None).unwrap();
+    if first["t"] != "pairq_wait" {
+        return (first, None);
+    }
+    let second = read_json(&mut conn, None).unwrap();
+    if second["t"] != "pairq2" {
+        return (second, None);
+    }
+    let pk_b = unb64(second["pk"].as_str().unwrap()).unwrap();
+    let n_b = unb64(second["n"].as_str().unwrap()).unwrap();
+    // The key must be the one the code was made for.
+    assert_eq!(materialmic::qrpair::fingerprint(&pk_b), offer.fp, "the PC's key is the one in the code");
+    let z = secret.diffie_hellman(&PublicKey::from_sec1_bytes(&pk_b).unwrap());
+    let (key, transcript) = materialmic::qrpair::pairing_key(z.raw_secret_bytes(), &pk_a, &pk_b, &n_a, &n_b, &proof_token);
+    let proof = unb64(second["mac"].as_str().unwrap()).unwrap();
+    assert_eq!(proof, materialmic::qrpair::reply_mac(&key, &transcript), "the PC proves it has the key");
+    write_json(&mut conn, None, &json!({"t":"pair_ok"})).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    (first, Some(Phone { id, key }))
+}
+
+fn new_offer(rig: &Rig) -> materialmic::qrpair::Offer {
+    let session = materialmic::qrpair::QrSession::new();
+    let offer = materialmic::qrpair::Offer::new(&session, &rig.server.store.pc_id(), "TEST-PC", rig.port, vec![]);
+    *rig.server.store.qr.lock().unwrap() = Some(session);
+    offer
+}
+
+#[test]
+fn pairing_by_qr_code_needs_no_numbers_and_works_once() {
+    let rig = start(true);
+    let offer = new_offer(&rig);
+    let (first, phone) = pair_qr(rig.port, &offer, offer.token);
+    assert_eq!(first["t"], "pairq_wait");
+    let phone = phone.expect("paired");
+    assert_eq!(rig.server.store.key_for(&phone.id), Some(phone.key));
+    // The code worked once: it is gone.
+    assert!(rig.server.store.qr.lock().unwrap().is_none());
+    let (again, none) = pair_qr(rig.port, &offer, offer.token);
+    assert_eq!(again["code"], "qr_none");
+    assert!(none.is_none());
+}
+
+#[test]
+fn pairing_by_qr_code_refuses_a_phone_that_did_not_see_the_code() {
+    let rig = start(true);
+    let offer = new_offer(&rig);
+    // Someone on the network who only guesses: wrong proofs are refused, and too many end the code.
+    for _ in 0..4 {
+        let (answer, none) = pair_qr(rig.port, &offer, [9u8; 16]);
+        assert_eq!(answer["code"], "qr_wrong");
+        assert!(none.is_none());
+    }
+    let (answer, _) = pair_qr(rig.port, &offer, [9u8; 16]);
+    assert_eq!(answer["code"], "qr_expired");
+    // The real phone arrives late: the code is gone.
+    let (answer, none) = pair_qr(rig.port, &offer, offer.token);
+    assert_eq!(answer["code"], "qr_none");
+    assert!(none.is_none());
+}
+
+#[test]
+fn pairing_by_qr_code_can_be_refused_on_the_pc() {
+    let rig = start(false);
+    let offer = new_offer(&rig);
+    let (answer, phone) = pair_qr(rig.port, &offer, offer.token);
+    assert_eq!(answer["t"], "pair_no");
+    assert!(phone.is_none());
+}
+
 struct Session {
     conn: TcpStream,
     seal: Sealer,

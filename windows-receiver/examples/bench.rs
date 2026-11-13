@@ -9,6 +9,7 @@ use std::time::Instant;
 
 fn snap(levels: [u8; 3]) -> Snapshot {
     Snapshot {
+        qr: None,
         pc_name: "DESKTOP".into(), phone_name: "Galaxy".into(),
         phone: Some(PhoneState { muted: false, volume: 1.0, echo: true, noise: true, gain: false, stereo: false, low_latency: false, bitrate: 0, can_echo: true, can_gain: true, can_stereo: true, mic: None, mics: (0..9).map(|i| (i, format!("Microfone {i}"))).collect() }),
         levels,

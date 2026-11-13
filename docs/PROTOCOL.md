@@ -44,6 +44,29 @@ The shared secret `Z` is the 32-byte X coordinate of the ECDH result. Nonces are
 The phone commits to its key before it sees the PC's, so a device in the middle cannot pick keys
 that make both codes match.
 
+### Pairing by QR code (second way, no code to compare)
+
+The PC (Add device) makes a *QR session*: a throwaway P-256 key, a 16-byte one-time `token`, valid for
+120 seconds and 5 wrong tries. It shows a link as a QR code, so the phone's camera app (or the app's own
+scanner) opens the Material Mic app on it:
+
+`materialmic://p/` + base64url (no padding) of
+`ver(1) || pc_id(16) || port(u16 BE) || n(1) || n × IPv4(4) || fp(16) || token(16) || name(UTF-8, rest)`.
+`fp` is the first 16 bytes of SHA-256 of the PC's throwaway public key. The phone tries the addresses in
+turn and checks the key it receives against `fp`.
+
+1. phone → PC `{"t":"pairq","id":…,"name":…,"pk":b64(pkA),"n":b64(nA),"mac":b64(HMAC-SHA256(token, "mm1 qr1" || pkA || nA))}`.
+   The PC answers `{"t":"error","code":"qr_none"|"qr_expired"|"qr_wrong"}` if it has no code open, the code
+   timed out or ran out of tries, or the mac is wrong. A code works once.
+2. PC → phone `{"t":"pairq_wait"}`. The PC asks its person "pair with this phone?"; on no, `{"t":"pair_no"}`.
+3. PC → phone `{"t":"pairq2","id":…,"name":…,"pk":b64(pkB),"n":b64(nB),"mac":b64(HMAC-SHA256(key, "mm1 qr2" || transcript))}`
+   with `transcript = pkA || pkB || nA || nB`,
+   `key = HKDF-SHA256(ikm = Z, salt = pkA || pkB || nA || nB || token, info = "mm1 pairing key qr", 32 bytes)`.
+4. The phone checks `SHA-256(pkB)[..16] == fp` and the mac, then sends `{"t":"pair_ok"}`; both store `key`.
+
+The token proves the phone saw the screen and the fingerprint proves the PC is the one that showed it, so
+no digits are compared. The pairing key is the same kind as in the code flow: sessions work as below.
+
 ### Session (every connection after pairing)
 
 1. phone → PC `{"t":"hello","v":1,"id":<phone id>,"n":b64(nA)}`
@@ -141,7 +164,5 @@ back to waiting.
 
 ## Open points
 
-- QR code pairing as a shortcut: the PC's public key fingerprint in the QR would replace the
-  code comparison.
 - USB (`adb reverse`) and Bluetooth carry the same frames; only the transport changes.
 - Batching two frames per datagram to save phone radio wake-ups.

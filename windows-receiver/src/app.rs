@@ -56,8 +56,12 @@ impl Ui for PairingUi {
         *self.pending.lock().unwrap() =
             Some(Pending { phone_name: phone_name.into(), code: code.into(), answer: tx });
         if self.console {
-            println!("\nPairing with \"{phone_name}\". Code: {code}");
-            println!("If the phone shows the same code, type y and press Enter (n to refuse).");
+            if code.is_empty() {
+                println!("\nPairing with \"{phone_name}\" (it read the code on screen). Type y and press Enter to accept (n to refuse).");
+            } else {
+                println!("\nPairing with \"{phone_name}\". Code: {code}");
+                println!("If the phone shows the same code, type y and press Enter (n to refuse).");
+            }
         }
         let answer = rx.recv_timeout(Duration::from_secs(60)).unwrap_or(false);
         self.pending.lock().unwrap().take();
@@ -107,9 +111,18 @@ impl Demo {
     }
 }
 
+/// The QR code for pairing, as the window draws it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QrView {
+    pub width: usize,
+    pub modules: Arc<Vec<bool>>,
+}
+
 /// Everything the window shows, copied out of the receiver in one go.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
+    /// The code for pairing a phone, while the person has asked for it.
+    pub qr: Option<QrView>,
     pub pc_name: String,
     pub phone_name: String,
     /// Set while a phone is connected.
@@ -270,6 +283,9 @@ pub enum Action {
     MonitorVolume(f32),
     Forget(String),
     Pair(bool),
+    /// The person opened "add device": a code for pairing a phone.
+    QrOpen,
+    QrClose,
     GetVbCable,
     /// Ask this paired phone (id) to connect, without touching it.
     Connect(String),
@@ -288,6 +304,8 @@ pub struct App {
     devices: Arc<Mutex<Option<(Instant, Vec<String>)>>>,
     devices_busy: Arc<AtomicBool>,
     advertiser: Mutex<Option<Advertiser>>,
+    /// The code on screen, if any (the key and secret behind it are in the store).
+    qr: Mutex<Option<QrView>>,
 }
 
 /// The announcement on the network that lets phones find this computer.
@@ -317,7 +335,7 @@ const DEVICES_REFRESH: Duration = Duration::from_secs(20);
 
 impl App {
     pub fn new(server: Arc<Server>, audio: AudioOut, ui: Arc<PairingUi>, demo: Option<Demo>) -> Self {
-        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Arc::new(Mutex::new(None)), devices_busy: Arc::new(AtomicBool::new(false)), advertiser: Mutex::new(None) }
+        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Arc::new(Mutex::new(None)), devices_busy: Arc::new(AtomicBool::new(false)), advertiser: Mutex::new(None), qr: Mutex::new(None) }
     }
 
     /// Applies the saved output settings (at start).
@@ -441,7 +459,9 @@ impl App {
                 })
                 .unwrap_or_default(),
         });
+        self.qr_keep_fresh();
         Snapshot {
+            qr: self.qr.lock().unwrap().clone(),
             pc_name: self.server.display_name(),
             phone_name,
             phone: phone_state,
@@ -512,6 +532,8 @@ impl App {
             Action::Pair(same) => {
                 self.ui.answer(same);
             }
+            Action::QrOpen => self.qr_open(),
+            Action::QrClose => self.qr_close(),
             Action::GetVbCable => crate::cable::start(),
             Action::Connect(id) => {
                 if let Some(key) = self.server.store.key_for(&id) {
@@ -618,6 +640,31 @@ impl App {
     }
 
     /// Keeps the network announcement, so a new computer name can be announced.
+    /// Makes a new code for pairing a phone (the old one stops working).
+    pub fn qr_open(&self) {
+        let port = self.advertiser.lock().unwrap().as_ref().map(|a| a.port).unwrap_or(0);
+        let session = crate::qrpair::QrSession::new();
+        let offer = crate::qrpair::Offer::new(&session, &self.server.store.pc_id(), &self.server.display_name(), port, crate::qrpair::local_ipv4s());
+        let Some((width, modules)) = crate::qrpair::modules(&offer.to_link()) else { return };
+        *self.server.store.qr.lock().unwrap() = Some(session);
+        *self.qr.lock().unwrap() = Some(QrView { width, modules: Arc::new(modules) });
+    }
+
+    /// Takes the code away: it no longer works.
+    pub fn qr_close(&self) {
+        *self.server.store.qr.lock().unwrap() = None;
+        *self.qr.lock().unwrap() = None;
+    }
+
+    /// A code that was shown for too long (or used) is replaced while the window still asks for one.
+    fn qr_keep_fresh(&self) {
+        let shown = self.qr.lock().unwrap().is_some();
+        let alive = self.server.store.qr.lock().unwrap().as_ref().map(|s| !s.expired()).unwrap_or(false);
+        if shown && !alive {
+            self.qr_open();
+        }
+    }
+
     pub fn set_advertiser(&self, advertiser: Advertiser) {
         *self.advertiser.lock().unwrap() = Some(advertiser);
     }
