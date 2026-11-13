@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.80] - 2026-11-13
+
+### Windows (0.0.66)
+- Home, Audio tile: the arrow's hover is the complement of the other part's hover: its corners on the
+  side where they meet are reversed (flaring out along the top and bottom edges) instead of rounded in.
+- The window kept the plain Windows frame after a game was opened: one failed or late frame (a full-screen
+  game covering it, a busy graphics driver) was enough to switch to the plain window *for good*. Now a window
+  that has already drawn just tries again, the fallback needs repeated failures, it is only for that run (the
+  next start tries the rounded window again) and it is not decided while the window is hidden behind a game.
+  The old saved "plain window" mark is cleared on start, so it comes back rounded after this update.
+
 ## [0.0.79] - 2026-11-12
 
 ### Windows (0.0.65)

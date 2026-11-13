@@ -185,8 +185,14 @@ fn invalidate(hwnd: HWND) {
 
 /// Started with `--classic`: the plain Windows window, whatever the preferences say.
 fn classic_forced() -> bool {
-    std::env::args().any(|a| a == "--classic")
+    SESSION_CLASSIC.load(Ordering::Relaxed) || std::env::args().any(|a| a == "--classic")
 }
+
+/// The rounded window failed to show up during this run (a game taking the screen, a graphics
+/// driver busy): the plain one is used until the program is started again, but nothing is saved,
+/// so the next start tries the rounded one again.
+static LAYERED_FAILS: AtomicU32 = AtomicU32::new(0);
+static SESSION_CLASSIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn lo(v: isize) -> i32 {
     (v & 0xffff) as u16 as i16 as i32
@@ -419,6 +425,11 @@ pub(crate) fn make_icon_rgba(size: u32, rgba: &[u8]) -> *mut core::ffi::c_void {
 
 /// Shows the tray icon and runs the message loop. Does not return.
 pub fn run(app: Arc<App>, show_now: bool) -> ! {
+    // Older versions saved "plain window" for good when the rounded one failed once (a game was
+    // enough); that is now only for the run it happened in, so the old mark is cleared.
+    if app.server.store.settings().classic_window {
+        let _ = app.server.store.update_settings(|s| s.classic_window = false);
+    }
     unsafe {
         SetProcessDpiAwarenessContext(-4isize as _);
         let hinst = GetModuleHandleW(null());
@@ -883,11 +894,8 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             0
         }
         WM_LAYERED_FAILED => {
-            // The rounded window did not work: back to the plain one, for good.
-            with_shell(|sh| {
-                let _ = sh.app.server.store.update_settings(|s| s.classic_window = true);
-                sh.snap = sh.app.snapshot();
-            });
+            // The rounded window did not work: the plain one for the rest of this run (not saved).
+            SESSION_CLASSIC.store(true, Ordering::Relaxed);
             reopen_window();
             0
         }
@@ -1822,7 +1830,11 @@ fn paint_layered(sh: &mut Shell) {
     };
     if ok {
         win.painted = true;
-    } else {
+        LAYERED_FAILS.store(0, Ordering::Relaxed);
+    } else if !win.painted && LAYERED_FAILS.fetch_add(1, Ordering::Relaxed) >= 5 {
+        // Never worked, and not for want of trying: the plain window instead. (A window that has
+        // shown a picture before just tries again on the next frame: a game or the graphics driver
+        // can make a single frame fail.)
         unsafe { PostMessageW(sh.tray, WM_LAYERED_FAILED, 0, 0) };
     }
 }
@@ -1970,7 +1982,18 @@ fn poll(sh: &mut Shell) {
     changed |= refresh_theme(sh, prefs_changed);
     // The rounded window never showed up: go back to the plain one.
     let want_layered = !sh.snap.prefs.classic_window && !classic_forced();
-    let stuck = sh.win.as_ref().map(|w| w.layered && !w.painted && w.born.elapsed() > Duration::from_secs(2)).unwrap_or(false);
+    // Not "stuck" while nothing could have been drawn: minimized, or hidden behind a full-screen game.
+    let stuck = sh
+        .win
+        .as_ref()
+        .map(|w| {
+            w.layered
+                && !w.painted
+                && w.born.elapsed() > Duration::from_secs(5)
+                && unsafe { IsIconic(w.hwnd) } == 0
+                && !covered_by_fullscreen(w.hwnd)
+        })
+        .unwrap_or(false);
     if stuck {
         unsafe { PostMessageW(sh.tray, WM_LAYERED_FAILED, 0, 0) };
     } else if sh.win.as_ref().map(|w| w.layered != want_layered).unwrap_or(false) {

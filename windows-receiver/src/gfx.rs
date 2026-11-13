@@ -356,6 +356,31 @@ impl Canvas {
         }
     }
 
+    /// The right end of a bar, as the complement of a rounded left part: its right corners are
+    /// rounded (`outer`), and on the left, where it meets the other part, its corners are
+    /// reversed: they flare out by `inner` (to the left of `r`) along the top and bottom edges
+    /// instead of rounding in.
+    pub fn fill_flared_end(&mut self, r: Rect, outer: f32, inner: f32, c: Color) {
+        let outer = outer.clamp(0.0, (r.h / 2.0).min(r.w - 1.0).max(0.0));
+        let inner = inner.clamp(0.0, r.h / 2.0);
+        let k = 0.552_284_75;
+        let (x, y, right, bottom) = (r.x, r.y, r.right(), r.y + r.h);
+        let mut pb = PathBuilder::new();
+        pb.move_to(x - inner, y);
+        pb.line_to(right - outer, y);
+        pb.cubic_to(right - outer + k * outer, y, right, y + outer - k * outer, right, y + outer);
+        pb.line_to(right, bottom - outer);
+        pb.cubic_to(right, bottom - outer + k * outer, right - outer + k * outer, bottom, right - outer, bottom);
+        pb.line_to(x - inner, bottom);
+        pb.cubic_to(x - inner + k * inner, bottom, x, bottom - inner + k * inner, x, bottom - inner);
+        pb.line_to(x, y + inner);
+        pb.cubic_to(x, y + inner - k * inner, x - inner + k * inner, y, x - inner, y);
+        pb.close();
+        if let Some(p) = pb.finish() {
+            self.fill(&p, c);
+        }
+    }
+
     pub fn stroke_rrect(&mut self, r: Rect, radius: f32, width: f32, c: Color) {
         let rad = (radius - width / 2.0).max(0.0);
         if let Some(p) = Self::rrect_path(r.inset(width / 2.0), [rad; 4]) {

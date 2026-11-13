@@ -887,9 +887,9 @@ impl Frame<'_> {
     }
 
     /// The light of a hover on one end of a tile made of two buttons (`zone` wide at the right end
-    /// is the second one). Each end is lit as a rounded shape that reaches the tile's edges: the
-    /// tile's own rounded corners on the outside, and on the inside, where the two buttons meet, a
-    /// rounded end too, so the two are mirror images of each other. `right` says which end it is.
+    /// is the second one). Each end is lit as a shape that reaches the tile's edges, with the tile's
+    /// own rounded corners on the outside. Where the two buttons meet, the left one ends rounded and
+    /// the right one is its complement, with reversed corners that flare out. `right` says which.
     fn overlay_end(&mut self, tile: Rect, zone: f32, right: bool, radius: f32, alpha: u8) {
         if alpha == 0 {
             return;
@@ -897,10 +897,9 @@ impl Frame<'_> {
         let c = with_alpha(self.pal.on_surface, alpha);
         if right {
             let part = Rect::new(tile.right() - zone, tile.y, zone, tile.h);
-            // The outside follows the tile; what is left of the width goes to the inside.
-            let outer = radius.min(part.h / 2.0).min(part.w - 8.0);
-            let inner = (part.w - outer).clamp(0.0, radius.min(part.h / 2.0));
-            self.cv.fill_rrect4(part, [inner, outer, outer, inner], c);
+            // The complement of the other part's hover: the same rounding in reverse where they meet.
+            let lim = tile.h / 2.0;
+            self.cv.fill_flared_end(part, radius.min(lim), radius.min(lim), c);
         } else {
             let part = Rect::new(tile.x, tile.y, tile.w - zone, tile.h);
             self.cv.fill_rrect(part, radius, c);
