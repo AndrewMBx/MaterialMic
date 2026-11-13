@@ -64,6 +64,7 @@ internal enum class Tab(
 ) {
     HOME(R.string.tab_home, R.drawable.ic_home),
     MICROPHONE(R.string.tab_microphone, R.drawable.ic_mic),
+    AUDIO(R.string.tab_audio, R.drawable.ic_tune),
     SETTINGS(R.string.tab_settings, R.drawable.ic_settings),
 }
 

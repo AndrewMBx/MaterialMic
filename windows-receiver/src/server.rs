@@ -448,7 +448,20 @@ impl Server {
         sets: &Receiver<Value>,
     ) -> Result<bool> {
         let mut last_heard = Instant::now();
+        // The treatment as the phone last heard it (it hears it again when it changes, from either side).
+        let mut told_fx = Value::Null;
+        let mut told_at = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         loop {
+            if told_at.elapsed() >= Duration::from_millis(120) {
+                told_at = Instant::now();
+                let now = crate::phonefx::view(&self.store.fx_handle().read().unwrap());
+                if now != told_fx {
+                    let mut msg = now.clone();
+                    msg["t"] = json!("fx");
+                    write_json(conn, Some(seal), &msg)?;
+                    told_fx = now;
+                }
+            }
             while let Ok(fields) = sets.try_recv() {
                 if fields.get("bye").is_some() {
                     write_json(conn, Some(seal), &json!({"t":"bye","why":"user"}))?;
@@ -466,6 +479,11 @@ impl Server {
                             self.noise_on.store(msg["noise"].as_bool().unwrap_or(false), Ordering::Relaxed);
                             self.store.see_send_state(&msg);
                             self.controller.new_state(msg);
+                        }
+                        Some("fx_set") => {
+                            if let Some(change) = crate::phonefx::change(&msg) {
+                                let _ = self.store.change_fx(change);
+                            }
                         }
                         Some("ping") => write_json(conn, Some(seal), &json!({"t":"pong"}))?,
                         // The phone only sets the audio up again: it comes right back.

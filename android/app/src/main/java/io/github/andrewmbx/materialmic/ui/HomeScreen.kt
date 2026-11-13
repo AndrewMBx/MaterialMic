@@ -230,6 +230,8 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                             onChange = { transform -> change(transform) },
                         )
 
+                        Tab.AUDIO -> AudioTab()
+
                         Tab.SETTINGS -> SettingsTab(
                             settings = settings,
                             allowed = unrestricted,

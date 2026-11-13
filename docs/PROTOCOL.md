@@ -62,6 +62,8 @@ that make both codes match.
 | --- | --- | --- |
 | `{"t":"state", …}` | phone | The full state: sent after `ready` and whenever something changes. |
 | `{"t":"set", …}` | PC | Change only the fields present. The phone applies them and replies with `state`. |
+| `{"t":"fx", …}` | PC | The audio treatment as the phone shows it: sent right after `ready` and whenever it changes (on the PC or by `fx_set`). |
+| `{"t":"fx_set","k":…,"v":…}` | phone | Change one thing of the treatment (see below). |
 | `{"t":"ping"}` / `{"t":"pong"}` | phone / PC | Every 3 s. No message for 10 s means the link is dead. |
 | `{"t":"bye"}` | either | Closing on purpose. |
 
@@ -78,6 +80,13 @@ instead of Opus).
 `A `set` that carries `muted` may also carry `at`: when the PC changed the mute while no phone was
 connected (sent right after `ready`). The phone applies it only if `at` is later than its own
 `muted_at`, so the last change wins wherever it was made. Without `at` it applies at once.
+
+`fx` fields: `on` (the whole treatment), `strength` (0 to 1, how much of the noise suppression is kept), `hp` and `hp_hz`
+(rumble filter, 40 to 300 Hz), `gate` and `gate_db` (-80 to -10), `comp` and `comp_amt` (0 to 1), `eq` (the five gains of the
+simple equalizer in dB, or `null` when the PC's bands were made in its advanced page) and `voice` (the ready-made voice in use,
+0 to 3, or -1). `fx_set` carries `k` (one of those names, or `eq_flat`), `v` (the new value) and, for `eq`, `i` (the band, 0 to
+4); `voice` with -1 takes the voice back. The PC keeps every value in range and ignores what it does not know. Old phones
+ignore `fx`; old PCs ignore `fx_set`.
 
 `noise` is noise suppression done **by the PC** (RNNoise), not by the phone: the phone only keeps
 the setting and the PC cleans the audio when it is on. `echo` and `gain` use the phone's own

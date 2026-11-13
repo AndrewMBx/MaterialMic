@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.81] - 2026-11-13
+
+### Android (0.0.47)
+- New **Audio** tab: the sound treatment the PC does, changed from the phone: on/off, the four ready-made
+  voices, noise cleaning, cut low rumble, mute pauses, even out volume and the five equalizer sliders. What
+  is changed on the phone shows on the PC and the other way round, at once. It asks for the PC to be connected.
+
+### Windows (0.0.67)
+- The PC tells the phone about its audio treatment and accepts changes from it (`fx` / `fx_set`, see
+  docs/PROTOCOL.md); the same undo as on the PC's own page applies.
+
 ## [0.0.80] - 2026-11-13
 
 ### Windows (0.0.66)

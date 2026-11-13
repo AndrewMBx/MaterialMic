@@ -7,6 +7,7 @@ import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import io.github.andrewmbx.materialmic.audio.PcFx
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -331,8 +332,10 @@ class LinkClient(
             failures = 0
             try {
                 conn.send(buildState().put("t", "state"))
+                PcFx.attach { conn.send(it) }
                 conn.run(input, open)
             } finally {
+                PcFx.detach()
                 connection = null
                 conn.close()
                 lastDrop = "${conn.why.ifEmpty { "ended" }} | ${situation()}"
@@ -431,6 +434,7 @@ class LinkClient(
                         lastHeard = System.currentTimeMillis()
                         when (message.optString("t")) {
                             "set" -> onSet(message)
+                            "fx" -> PcFx.update(message)
                             "bye" -> {
                                 fail("bye from the PC")
                                 byeReceived = true
