@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.78] - 2026-11-12
+
+### Windows (0.0.64)
+- Gate meter: the fill is rounded at the top and follows the track's rounded bottom at any level.
+- Home, Audio tile: the two ends light up as complements of each other: the arrow's hover fills the whole right
+  end up to the tile's edges (the tile's rounded corners outside, a straight edge in the middle), the other
+  part's hover is its mirror image.
+
 ## [0.0.77] - 2026-11-12
 
 ### Windows (0.0.63)

@@ -220,6 +220,7 @@ pub struct Ui {
     preset_at: [(f32, f32); 4],
     /// Where the equalizer's points were drawn, for the tests.
     node_at: Vec<(f32, f32)>,
+    audio_arrow_at: (f32, f32),
     /// What the spectrum shows now, in dB per bar (it glides toward the latest analysis).
     spec_shown: Vec<f32>,
     /// What the volume meter shows now, in dB.
@@ -400,6 +401,7 @@ impl Ui {
             live_wanted: false,
             preset_at: [(0.0, 0.0); 4],
             node_at: Vec::new(),
+            audio_arrow_at: (0.0, 0.0),
             spec_shown: Vec::new(),
             lvl_shown: -90.0,
             menu_bg: None,
@@ -527,6 +529,11 @@ impl Ui {
     /// Where the "Presets" button of a part is (its center), as it was last drawn: for the tests.
     pub fn preset_button_for_tests(&self, part: crate::fx::Part) -> (f32, f32) {
         self.preset_at[part as usize]
+    }
+
+    /// Where the arrow of the Home's Audio tile is (its center), for the tests.
+    pub fn audio_arrow_for_tests(&self) -> (f32, f32) {
+        self.audio_arrow_at
     }
 
     /// Where point `i` of the equalizer's graph is (as last drawn), for the tests.
@@ -879,6 +886,23 @@ impl Frame<'_> {
         self.cv.fill_rrect(r, CARD_RADIUS, c);
     }
 
+    /// The light of a hover on one end of a tile made of two buttons: it fills that end all the way
+    /// to the tile's edges (the tile's rounded corners on the outside, a straight edge where the
+    /// two buttons meet). `right` says which end it is.
+    fn overlay_end(&mut self, tile: Rect, zone: f32, right: bool, radius: f32, alpha: u8) {
+        if alpha == 0 {
+            return;
+        }
+        let (part, wide) = if right {
+            (Rect::new(tile.right() - zone, tile.y, zone, tile.h), Rect::new(tile.right() - zone - 2.0 * radius, tile.y, zone + 2.0 * radius, tile.h))
+        } else {
+            (Rect::new(tile.x, tile.y, tile.w - zone, tile.h), Rect::new(tile.x, tile.y, tile.w - zone + 2.0 * radius, tile.h))
+        };
+        self.cv.set_clip(Some(part));
+        self.overlay(wide, radius, alpha);
+        self.cv.set_clip(None);
+    }
+
     fn overlay(&mut self, r: Rect, radius: f32, alpha: u8) {
         let c = with_alpha(self.pal.on_surface, alpha);
         self.cv.fill_rrect(r, radius, c);
@@ -1013,6 +1037,7 @@ impl Frame<'_> {
         let arrow = Rect::new(r.right() - zone, r.y, zone, r.h);
         let (hover, clicked) = self.click_area(wid, main, true);
         let (arrow_hover, arrow_clicked) = self.click_area(wid ^ 7, arrow, true);
+        self.ui.audio_arrow_at = (arrow.cx(), arrow.cy());
         let shape = self.spring_with(wid ^ 3, on as u8 as f32, 330.0, 0.6);
         let color = self.anim(wid ^ 4, on as u8 as f32);
         let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
@@ -1021,7 +1046,7 @@ impl Frame<'_> {
         let radius = (rr.h / 2.0 + (18.0 - rr.h / 2.0) * shape).max(6.0);
         self.cv.fill_rrect(rr, radius, lerp(p.card_high, p.primary_container, color));
         if hover {
-            self.overlay(Rect::new(rr.x, rr.y, rr.w - zone, rr.h), radius, 14);
+            self.overlay_end(rr, zone, false, radius, 14);
         }
         let fg = lerp(p.on_surface_variant, p.on_primary_container, color);
         let hov = self.anim(wid ^ 5, hover as u8 as f32);
@@ -1032,7 +1057,7 @@ impl Frame<'_> {
         // The arrow: its whole area (the right end of the tile) lights up, not just the arrow.
         let glow = self.anim(wid ^ 8, arrow_hover as u8 as f32);
         let apress = self.anim(wid ^ 9, (arrow_hover && self.pressed(wid ^ 7)) as u8 as f32);
-        self.overlay(Rect::new(rr.right() - zone, rr.y, zone, rr.h), radius, (14.0 * glow + 12.0 * apress) as u8);
+        self.overlay_end(rr, zone, true, radius, (16.0 * glow + 12.0 * apress) as u8);
         self.cv.icon_chevron(arrow.cx() - 2.0 + 1.5 * glow, arrow.cy(), 20.0, fg);
         self.tip(wid, main, t.tip_tile_audio);
         self.tip(wid ^ 7, arrow, t.tip_open_audio);

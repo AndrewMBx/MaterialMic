@@ -880,3 +880,27 @@ fn the_header_has_one_presets_menu_for_the_whole_treatment_in_both_modes() {
         settle(&mut screen);
     }
 }
+
+#[test]
+fn preview_the_gate_meter_at_low_and_high_levels_and_the_audio_tile_hover() {
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.advanced = true;
+    snap.prefs.fx.gate_on = true;
+    for (name, peak) in [("low", 0.0001f32), ("mid", 0.01), ("high", 0.7)] {
+        let mut s = snap.clone();
+        s.input_peak = peak;
+        let mut screen = Screen::new(s);
+        screen.ui.set_page_for_tests(1);
+        screen.ui.set_audio_tab_for_tests(1);
+        settle(&mut screen);
+        save(&screen, &format!("meter_{name}"));
+    }
+    let mut screen = Screen::new(snap);
+    settle(&mut screen);
+    let at = screen.ui.audio_arrow_for_tests();
+    out_of(&mut screen, Input { mouse: at, ..Input::default() });
+    for _ in 0..8 {
+        out_of(&mut screen, Input { mouse: at, ..Input::default() });
+    }
+    save(&screen, "tile_hover_arrow");
+}

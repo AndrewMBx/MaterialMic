@@ -157,6 +157,36 @@ impl Frame<'_> {
         r.x
     }
 
+    /// The fill of a vertical meter: `fh` high from the bottom of the track `m`. Its bottom follows
+    /// the track's rounded bottom and its top is rounded too, at any height (a low level is a little
+    /// rounded cap at the bottom, not a pill floating in the track).
+    fn meter_fill(&mut self, m: Rect, fh: f32, color: Color) {
+        let r = 14.0_f32.min(m.w / 2.0);
+        let top = m.bottom() - fh;
+        let rt = r.min(fh / 2.0);
+        // How far in from the track's side the fill is at height `y`.
+        let inset = |y: f32| {
+            let below = (y - (m.bottom() - r)).max(0.0);
+            let bottom_in = r - (r * r - below * below).max(0.0).sqrt();
+            let above = (top + rt - y).max(0.0);
+            let top_in = rt - (rt * rt - above * above).max(0.0).sqrt();
+            bottom_in.max(top_in)
+        };
+        let mut ys: Vec<f32> = Vec::new();
+        for k in 0..=10 {
+            ys.push(top + rt * k as f32 / 10.0);
+            ys.push(m.bottom() - r + r * k as f32 / 10.0);
+        }
+        ys.push(top);
+        ys.push(m.bottom());
+        ys.retain(|y| *y >= top - 0.01 && *y <= m.bottom() + 0.01);
+        ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        ys.dedup_by(|a, b| (*a - *b).abs() < 0.05);
+        let mut pts: Vec<(f32, f32)> = ys.iter().map(|y| (m.x + inset(*y), *y)).collect();
+        pts.extend(ys.iter().rev().map(|y| (m.right() - inset(*y), *y)));
+        self.cv.fill_poly(&pts, color);
+    }
+
     fn pill_fg(&self, t: f32) -> Color {
         lerp(self.pal.on_surface_variant, self.pal.on_primary_container, t)
     }
@@ -940,11 +970,7 @@ impl Frame<'_> {
         let open = level >= limit;
         let fh = (along(level, -80.0, 0.0) * m.h).max(0.0);
         if fh > 1.0 {
-            // The fill is the track itself, cut off at the level: a low level is the rounded
-            // bottom of the track, not a pill floating in it.
-            self.cv.set_clip(Some(Rect::new(m.x, m.bottom() - fh, m.w, fh)));
-            self.cv.fill_rrect(m, 14.0, if open || !fx.gate_on { p.primary } else { p.outline });
-            self.cv.set_clip(None);
+            self.meter_fill(m, fh, if open || !fx.gate_on { p.primary } else { p.outline });
         }
         if fx.gate_on {
             let ty = m.bottom() - along(limit, -80.0, 0.0) * m.h;
