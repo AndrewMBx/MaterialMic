@@ -142,17 +142,12 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
 
     val nearby by viewModel.nearby.collectAsStateWithLifecycle()
     // Look for PCs on the network only while the PC screen is open.
-    DisposableEffect(showPc) {
-        if (showPc) {
+    DisposableEffect(showPc || showOnboarding) {
+        if (showPc || showOnboarding) {
             viewModel.refreshPcs()
             viewModel.startDiscovery()
-            // While this screen is open the phone also tells the network it can be added from a PC.
-            viewModel.setAddingPc(true)
         }
-        onDispose {
-            viewModel.stopDiscovery()
-            viewModel.setAddingPc(false)
-        }
+        onDispose { viewModel.stopDiscovery() }
     }
     BackHandler(enabled = showPc) { showPc = false }
 
@@ -173,8 +168,14 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
 
     // With the screen open, a paired PC can connect even if "Ready for the PC" is off.
     LifecycleResumeEffect(settings.ready) {
-        if (!settings.ready && hasPermission(context, Manifest.permission.RECORD_AUDIO)) AppWake.start(context)
-        onPauseOrDispose { AppWake.stop() }
+        if (!settings.ready) AppWake.start(context)
+        // While the app is open the phone also tells the network it can be added from a PC (the
+        // listener above, or the one of the "ready" mode, is what answers).
+        viewModel.setAddingPc(true)
+        onPauseOrDispose {
+            viewModel.setAddingPc(false)
+            AppWake.stop()
+        }
     }
 
     // "Ready" mode: wait quietly for the PC to ask for a connection. Runs when the app opens
@@ -314,6 +315,10 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                         val missing = requiredPermissions().filter { !hasPermission(context, it) }
                         if (missing.isNotEmpty()) onboardingLauncher.launch(missing.toTypedArray())
                     },
+                    found = nearby.values.toList(),
+                    pairedNames = viewModel.pcs.map { it.name },
+                    onScanQr = { scanQr(context) { viewModel.pairWithLink(it) } },
+                    onPair = { viewModel.pairWith(it) },
                     onFindPc = {
                         SettingsHub.finishOnboarding()
                         showOnboarding = false

@@ -95,9 +95,12 @@
     <string name="onboard_allowed">Permitido</string>
     <string name="onboard_next">Próximo</string>
     <string name="onboard_skip">Pular</string>
+    <string name="onboard_pc_title">Parear com o PC</string>
+    <string name="onboard_pc_desc">No PC, abra Adicionar dispositivo e leia o código. Ou escolha o PC aqui quando ele aparecer.</string>
+    <string name="onboard_paired">Pareado</string>
+    <string name="onboard_pair_tap">Toque para parear</string>
+    <string name="onboard_finish">Concluir</string>
     <string name="onboard_find">Procurar meu PC</string>
-    <string name="onboard_pc_title">Conectar ao PC</string>
-    <string name="onboard_pc_desc">Abra o Material Mic no PC e toque no botão para procurá-lo, no mesmo Wi-Fi.</string>
     <string name="tab_audio">Áudio</string>
     <string name="link_info">Atraso %1$d ms · Perdidos %2$d · Jitter %3$.1f ms</string>
     <string name="audio_title">Tratamento de áudio</string>

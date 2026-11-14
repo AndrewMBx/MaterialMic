@@ -95,9 +95,12 @@
     <string name="onboard_allowed">Allowed</string>
     <string name="onboard_next">Next</string>
     <string name="onboard_skip">Skip</string>
+    <string name="onboard_pc_title">Pair with your PC</string>
+    <string name="onboard_pc_desc">On the PC, open Add device and scan the code. Or pick the PC below when it shows up.</string>
+    <string name="onboard_paired">Paired</string>
+    <string name="onboard_pair_tap">Tap to pair</string>
+    <string name="onboard_finish">Done</string>
     <string name="onboard_find">Find my PC</string>
-    <string name="onboard_pc_title">Connect to the PC</string>
-    <string name="onboard_pc_desc">Open Material Mic on the PC, then tap the button to look for it on the same Wi-Fi.</string>
     <string name="tab_audio">Audio</string>
     <string name="link_info">Delay %1$d ms · Lost %2$d · Jitter %3$.1f ms</string>
     <string name="audio_title">Sound treatment</string>

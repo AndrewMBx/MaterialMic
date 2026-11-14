@@ -1,6 +1,6 @@
 [package]
 name = "materialmic-receiver"
-version = "0.0.73"
+version = "0.0.74"
 edition = "2021"
 license = "Apache-2.0"
 description = "Material Mic receiver: plays the phone's microphone on a Windows output (for example VB-CABLE)."
@@ -31,6 +31,10 @@ sha2 = "0.10"
 hmac = "0.12"
 qrcode = { version = "0.14", default-features = false }
 if-addrs = "0.13"
+
+[target.'cfg(windows)'.build-dependencies]
+# Puts the icon (assets/icon.ico) and the version into the exe, for the Start menu, the taskbar and the installed apps.
+winresource = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 cpal = "0.15"

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.andrewmbx.materialmic.R
+import io.github.andrewmbx.materialmic.net.FoundPc
 
 /**
  * The first time the app opens: what it is, the permissions it needs and how to find the PC. Three
@@ -57,6 +59,11 @@ internal fun Onboarding(
     micGranted: Boolean,
     notificationsGranted: Boolean,
     onAllow: () -> Unit,
+    /** PCs found on the network, and the ones already paired. */
+    found: List<FoundPc>,
+    pairedNames: List<String>,
+    onScanQr: () -> Unit,
+    onPair: (FoundPc) -> Unit,
     onFindPc: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -139,9 +146,42 @@ internal fun Onboarding(
                                     modifier = Modifier.size(44.dp),
                                 )
                             }
-                            Spacer(Modifier.height(32.dp))
+                            Spacer(Modifier.height(24.dp))
                             Title(R.string.onboard_pc_title)
                             Body(R.string.onboard_pc_desc)
+                            Spacer(Modifier.height(20.dp))
+                            // Pairing is done right here: by the code on the PC, or by picking the PC.
+                            FilledTonalButton(onClick = onScanQr, modifier = Modifier.height(48.dp)) {
+                                Text(stringResource(R.string.add_pc_scan))
+                            }
+                            if (pairedNames.isNotEmpty() || found.isNotEmpty()) {
+                                Spacer(Modifier.height(16.dp))
+                                OptionGroup {
+                                    pairedNames.forEach { name ->
+                                        item { shape ->
+                                            ActionOption(
+                                                shape = shape,
+                                                icon = R.drawable.ic_check,
+                                                title = name,
+                                                subtitle = stringResource(R.string.onboard_paired),
+                                                highlight = true,
+                                                onClick = {},
+                                            )
+                                        }
+                                    }
+                                    found.filter { pc -> pc.name !in pairedNames }.forEach { pc ->
+                                        item { shape ->
+                                            ActionOption(
+                                                shape = shape,
+                                                icon = R.drawable.ic_computer,
+                                                title = pc.name,
+                                                subtitle = stringResource(R.string.onboard_pair_tap),
+                                                onClick = { onPair(pc) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -157,12 +197,20 @@ internal fun Onboarding(
                 }
             }
             Button(
-                onClick = { if (step < last) step++ else onFindPc() },
+                onClick = { if (step < last) step++ else if (pairedNames.isNotEmpty()) onDone() else onFindPc() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
             ) {
-                Text(stringResource(if (step < last) R.string.onboard_next else R.string.onboard_find))
+                Text(
+                    stringResource(
+                        when {
+                            step < last -> R.string.onboard_next
+                            pairedNames.isNotEmpty() -> R.string.onboard_finish
+                            else -> R.string.onboard_find
+                        },
+                    ),
+                )
             }
         }
     }

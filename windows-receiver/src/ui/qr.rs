@@ -199,13 +199,21 @@ impl Frame<'_> {
             x >= 0 && y >= 0 && (x as usize) < n && (y as usize) < n && qr.modules[y as usize * n + x as usize]
         };
         let in_finder = |x: usize, y: usize| (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
+        // A small round patch in the middle is left for the brand's own piece (a few percent of the
+        // code, well inside what the error correction can lose).
+        let mid = n as f32 / 2.0;
+        let in_centre = |x: usize, y: usize| {
+            let (dx, dy) = (x as f32 + 0.5 - mid, y as f32 + 0.5 - mid);
+            dx * dx + dy * dy <= 3.3 * 3.3
+        };
         let lone = |x: usize, y: usize| {
             let (xi, yi) = (x as isize, y as isize);
-            dark(xi, yi) && !in_finder(x, y) && !(dark(xi - 1, yi) || dark(xi + 1, yi) || dark(xi, yi - 1) || dark(xi, yi + 1))
+            dark(xi, yi) && !in_finder(x, y) && !in_centre(x, y) && !(dark(xi - 1, yi) || dark(xi + 1, yi) || dark(xi, yi - 1) || dark(xi, yi + 1))
         };
 
         // The shapes that can turn: the three corner marks, then the lone squares with lobes.
-        let mut spinners: Vec<u32> = vec![0, 1, 2];
+        let centre_key = 3 + (n * n) as u32;
+        let mut spinners: Vec<u32> = vec![0, 1, 2, centre_key];
         for y in 0..n {
             for x in 0..n {
                 if lone(x, y) && SHAPES[shape_at(x, y, &lone)].0 >= 3 {
@@ -219,7 +227,7 @@ impl Frame<'_> {
         let round = cell * 0.5;
         for y in 0..n {
             for x in 0..n {
-                if !qr.modules[y * n + x] || in_finder(x, y) {
+                if !qr.modules[y * n + x] || in_finder(x, y) || in_centre(x, y) {
                     continue;
                 }
                 let color = ink_at(x as f32 + 0.5, y as f32 + 0.5);
@@ -270,5 +278,14 @@ impl Frame<'_> {
                 _ => self.cv.fill_flower(mx, my, 2.1 * cell, 7, 0.14, angle, color),
             }
         }
+
+        // The middle: a round paper patch, an eight-lobed flower in the brand ink and a small paper
+        // flower inside it. The flower turns like the others do.
+        let (cx, cy) = (x0 + mid * cell, y0 + mid * cell);
+        let color = ink_at(mid, mid);
+        let angle = self.qr_angle(centre_key);
+        self.cv.fill_circle(cx, cy, 3.5 * cell, PAPER);
+        self.cv.fill_flower(cx, cy, 2.9 * cell, 8, 0.16, angle, color);
+        self.cv.fill_flower(cx, cy, 1.25 * cell, 4, 0.3, -angle + FRAC_PI_2 / 2.0, PAPER);
     }
 }

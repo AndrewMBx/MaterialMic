@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 data class AppearanceState(
     val theme: Int = 0,
-    val accent: Int = DEFAULT_ACCENT,
+    val accent: Int = SYSTEM,
     val plain: Boolean = false,
     val haptics: Boolean = true,
 ) {
@@ -40,7 +40,7 @@ object Appearance {
         prefs = p
         _state.value = AppearanceState(
             theme = p.getInt("theme", 0).coerceIn(0, 2),
-            accent = p.getInt("accent", AppearanceState.DEFAULT_ACCENT),
+            accent = p.getInt("accent", AppearanceState.SYSTEM),
             plain = p.getBoolean("plain", false),
             haptics = p.getBoolean("haptics", true),
         )

@@ -179,8 +179,7 @@ class WakeListener(
     }
 
     /**
-     * A PC the person picked on the PC asks this phone to pair. Only answered while the "add a PC"
-     * screen is open; the person says yes or no (see [inviteHandler]), then the phone calls the PC.
+     * A PC the person picked on the PC asks this phone to pair. Only answered while the app is open; the person says yes or no (see [inviteHandler]), then the phone calls the PC.
      */
     private fun handleInvite(client: Socket, output: java.io.OutputStream, request: JSONObject) {
         val handler = inviteHandler

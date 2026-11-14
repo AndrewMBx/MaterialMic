@@ -83,9 +83,19 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun update(transform: (MicSettings) -> MicSettings) = SettingsHub.update(transform)
 
-    fun startDiscovery() = discovery.start()
+    /** The PCs screen is searching the network by itself. */
+    @Volatile
+    private var screenSearching = false
 
-    fun stopDiscovery() = discovery.stop()
+    fun startDiscovery() {
+        screenSearching = true
+        discovery.start()
+    }
+
+    fun stopDiscovery() {
+        screenSearching = false
+        discovery.stop()
+    }
 
     /** Pairs with a PC found on the network. The person says yes on the PC. */
     fun pairWith(pc: FoundPc) {
@@ -116,8 +126,8 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * The screen for adding a PC is open (or not): this phone says so on the network, so a PC can list
-     * it by name and invite it, and the invitation is asked about here.
+     * The app is open (or not): this phone says so on the network, so a PC can list it by name and
+     * invite it to pair, wherever the person is in the app, and the invitation is asked about here.
      */
     fun setAddingPc(open: Boolean) {
         WakeListener.inviteHandler = if (open) ::onInvite else null
@@ -126,8 +136,18 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Runs on the listener's thread: asks the person and, on yes, pairs with the PC that asked. */
     private fun onInvite(invite: WakeListener.PcInvite): Boolean {
-        // Only a PC this phone also sees on the network, at the address the invitation came from.
-        val seen = nearby.value[invite.id]
+        // Only a PC this phone also sees on the network, at the address the invitation came from. When
+        // the PCs screen is not the one open, the search for it starts now and gets a few seconds.
+        val searchNow = !screenSearching
+        if (searchNow) discovery.start()
+        var seen = nearby.value[invite.id]
+        var waited = 0
+        while (seen == null && waited < 15) {
+            Thread.sleep(200)
+            waited++
+            seen = nearby.value[invite.id]
+        }
+        if (searchNow && !screenSearching) discovery.stop()
         if (seen == null || seen.host != invite.host || pairing != PairingUi.Idle) return false
         val answer = CompletableDeferred<Boolean>()
         inviteAnswer = answer

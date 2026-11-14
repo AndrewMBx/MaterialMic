@@ -1,6 +1,9 @@
 package io.github.andrewmbx.materialmic.net
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import io.github.andrewmbx.materialmic.audio.MicCaptureService
 
 /**
@@ -15,7 +18,11 @@ object AppWake {
         if (listener != null) return
         val app = context.applicationContext
         val created = WakeListener(app, PairingStore(app)) { pc, address ->
-            MicCaptureService.wake(app, pc.id, address.hostString, address.port)
+            // Without the microphone permission (the first run) there is nothing to wake: the listener
+            // is only there so a PC can find this phone and pair.
+            if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                MicCaptureService.wake(app, pc.id, address.hostString, address.port)
+            }
         }
         try {
             created.start()

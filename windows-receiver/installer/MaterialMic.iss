@@ -21,6 +21,7 @@ OutputDir=..\target\installer
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\MaterialMic-Receiver.exe
 ; A running copy is closed for the update and started again afterwards.
 CloseApplications=yes

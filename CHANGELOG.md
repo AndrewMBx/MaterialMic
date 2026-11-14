@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.90] - 2026-11-14
+
+### Windows (0.0.74)
+- **The installed app has its icon** on the taskbar, the Start menu and in installed apps: the icon is now
+  inside the .exe (and the installer uses it too).
+- **The code has a piece in the middle again:** a flower of the brand with a small paper flower inside,
+  turning like the other shapes. Tests still read the code at rest, in light and dark, and after turns.
+
+### Android (0.0.54)
+- **Pairing works anywhere in the app while it is open**, not only on the "add a PC" screen.
+- **New card to accept a pairing**, with the PC's name and two clear buttons.
+- **The first-run guide has a pairing step:** read the code, or tap the PC when it shows up.
+- **The default colour follows the phone's accent** (Android 12+). Whoever chose a colour keeps it.
+
 ## [0.0.89] - 2026-11-14
 
 ### Windows (0.0.73)
