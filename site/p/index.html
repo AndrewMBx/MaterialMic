@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Material Mic</title>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<main>
+  <div class="mark" aria-hidden="true"></div>
+  <h1>Material Mic</h1>
+  <p data-pt="Abrindo o app para parear com o PC…" data-en="Opening the app to pair with your PC…">Abrindo o app para parear com o PC…</p>
+  <div class="row">
+    <a id="open" class="button" href="#" data-pt="Abrir no Material Mic" data-en="Open in Material Mic">Abrir no Material Mic</a>
+    <a id="get" class="button tonal" href="https://github.com/AndrewMBx/MaterialMic/releases" data-pt="Baixar o app" data-en="Get the app">Baixar o app</a>
+  </div>
+</main>
+<script src="/site.js"></script>
+<script>
+// With the app installed the phone opens it straight from the QR code (the app claims this address).
+// This page is what is seen when it is not installed or when the browser got the link first: the
+// offer is in the part after the "#", which never travels to the server, and is passed on to the app.
+// If the app is missing, the intent falls back to the download page.
+(function () {
+  var offer = location.hash.slice(1);
+  var releases = "https://github.com/AndrewMBx/MaterialMic/releases";
+  var android = /android/i.test(navigator.userAgent);
+  var open = document.getElementById("open");
+  if (!offer || !android) {
+    open.style.display = "none";
+    return;
+  }
+  var intent = "intent://p/" + offer + "#Intent;scheme=materialmic;package=io.github.andrewmbx.materialmic;" +
+    "S.browser_fallback_url=" + encodeURIComponent(releases) + ";end";
+  open.href = intent;
+  // Browsers only follow this on their own sometimes; the button always works.
+  setTimeout(function () { location.href = intent; }, 150);
+})();
+</script>
+</body>
+</html>

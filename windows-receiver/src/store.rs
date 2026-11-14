@@ -209,9 +209,27 @@ pub struct Store {
     fx_history: Mutex<crate::fx::History>,
     /// The QR code on screen for pairing, if any (never saved).
     pub qr: Mutex<Option<crate::qrpair::QrSession>>,
+    /// Phones the person picked in the "add device" window (id -> when): the PC already said yes to
+    /// them, so when one of them asks to pair the PC does not ask again. Never saved.
+    invited: Mutex<std::collections::HashMap<String, std::time::Instant>>,
 }
 
+/// How long a pick made on the PC stays good: time for the person to answer on the phone.
+const INVITE_LIFE: std::time::Duration = std::time::Duration::from_secs(120);
+
 impl Store {
+    /// The person picked this phone on the PC.
+    pub fn invite(&self, phone_id: &str) {
+        self.invited.lock().unwrap().insert(phone_id.to_string(), std::time::Instant::now());
+    }
+
+    /// Whether the phone was picked on the PC a moment ago. A pick is used once.
+    pub fn take_invite(&self, phone_id: &str) -> bool {
+        let mut invited = self.invited.lock().unwrap();
+        invited.retain(|_, t| t.elapsed() < INVITE_LIFE);
+        invited.remove(phone_id).is_some()
+    }
+
     /// Loads (or creates) the store at `path`. `None` keeps everything in memory (tests).
     pub fn open(path: Option<PathBuf>) -> Result<Self> {
         let mut data: Data = match &path {
@@ -233,7 +251,7 @@ impl Store {
         }
         let pc_gain = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(data.settings.pc_gain));
         let fx = std::sync::Arc::new(std::sync::RwLock::new(data.settings.fx.clone().clamped()));
-        let store = Self { path, data: Mutex::new(data), pc_gain, fx, fx_history: Mutex::new(crate::fx::History::default()), qr: Mutex::new(None) };
+        let store = Self { path, data: Mutex::new(data), pc_gain, fx, fx_history: Mutex::new(crate::fx::History::default()), qr: Mutex::new(None), invited: Mutex::new(Default::default()) };
         store.save()?;
         Ok(store)
     }

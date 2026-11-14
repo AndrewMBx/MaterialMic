@@ -29,6 +29,9 @@ fn phone(stereo: bool) -> PhoneState {
 fn snapshot(connected: bool) -> Snapshot {
     Snapshot {
         qr: None,
+        pairable: Vec::new(),
+        inviting: None,
+        invite_result: None,
         pc_name: "DESKTOP-ANDREW".into(),
         phone_name: "Galaxy S20 FE".into(),
         phone: connected.then(|| phone(false)),

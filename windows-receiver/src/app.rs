@@ -3,7 +3,7 @@
 use crate::output::{list_outputs, AudioOut};
 use crate::server::{Server, Ui};
 use crate::store::Shortcut;
-use crate::wake::{Wake, WakeState};
+use crate::wake::{InviteState, Wake, WakeState};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -123,6 +123,12 @@ pub struct QrView {
 pub struct Snapshot {
     /// The code for pairing a phone, while the person has asked for it.
     pub qr: Option<QrView>,
+    /// Phones on their "add a PC" screen that the person can pick: (id, name).
+    pub pairable: Vec<(String, String)>,
+    /// The phone that was invited and has not answered yet, and one that said no or did not
+    /// answer: (id, said no).
+    pub inviting: Option<String>,
+    pub invite_result: Option<(String, bool)>,
     pub pc_name: String,
     pub phone_name: String,
     /// Set while a phone is connected.
@@ -243,6 +249,8 @@ pub struct StatsView {
 /// What a button in the window asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    /// Invite this phone (id), found on the network, to pair.
+    Invite(String),
     Mute(bool),
     Disconnect,
     ShortcutAdd,
@@ -462,6 +470,16 @@ impl App {
         self.qr_keep_fresh();
         Snapshot {
             qr: self.qr.lock().unwrap().clone(),
+            pairable: if self.demo.is_some() { Vec::new() } else { self.wake.pairable().into_iter().filter(|(id, _)| !self.server.store.phones().iter().any(|p| &p.id == id)).collect() },
+            inviting: match self.wake.invite_state() {
+                InviteState::Asking(id) => Some(id),
+                _ => None,
+            },
+            invite_result: match self.wake.invite_state() {
+                InviteState::Declined(id) => Some((id, true)),
+                InviteState::Failed(id) => Some((id, false)),
+                _ => None,
+            },
             pc_name: self.server.display_name(),
             phone_name,
             phone: phone_state,
@@ -531,6 +549,9 @@ impl App {
             }
             Action::Pair(same) => {
                 self.ui.answer(same);
+            }
+            Action::Invite(id) => {
+                self.wake.invite(id, self.server.store.pc_id(), self.server.display_name(), self.server.store.clone());
             }
             Action::QrOpen => self.qr_open(),
             Action::QrClose => self.qr_close(),

@@ -50,8 +50,12 @@ The PC (Add device) makes a *QR session*: a throwaway P-256 key, a 16-byte one-t
 120 seconds and 5 wrong tries. It shows a link as a QR code, so the phone's camera app (or the app's own
 scanner) opens the Material Mic app on it:
 
-`materialmic://p/` + base64url (no padding) of
-`ver(1) || pc_id(16) || port(u16 BE) || n(1) || n × IPv4(4) || fp(16) || token(16) || name(UTF-8, rest)`.
+`https://materialmic.pages.dev/p#` + base64url (no padding) of
+`ver(1) || pc_id(16) || port(u16 BE) || n(1) || n × IPv4(4) || fp(16) || token(16) || name(UTF-8, rest)`
+(at most 2 addresses and 16 bytes of name, so the code stays small). It is a web address on purpose: the
+app claims it (Android App Links), so the camera opens the app directly; without the app the browser
+opens a page that leads to the download. The offer is after the `#`, so it never reaches the website.
+`materialmic://p/` + the same bytes is the app-only form, still read.
 `fp` is the first 16 bytes of SHA-256 of the PC's throwaway public key. The phone tries the addresses in
 turn and checks the key it receives against `fp`.
 
@@ -66,6 +70,27 @@ turn and checks the key it receives against `fp`.
 
 The token proves the phone saw the screen and the fingerprint proves the PC is the one that showed it, so
 no digits are compared. The pairing key is the same kind as in the code flow: sessions work as below.
+
+### Pairing from the PC (the PC finds the phone)
+
+A phone on its "add a PC" screen announces itself like a ready phone (see *Waking the phone*), with the
+extra TXT record `pair=1` and `name` = the device's own name (its user-visible name, not the model code).
+The PC's "add device" window lists those phones; picking one is the PC's yes:
+
+1. PC connects to the phone's port. The phone sends `{"t":"challenge",…}` (as for waking; unused here).
+2. PC → phone `{"t":"invite","pc":<pc id>,"name":<pc name>,"port":<control port>}`. The PC remembers the
+   phone's id for 120 seconds.
+3. The phone asks its person "pair with <pc name>?" (and should check that the invitation comes from the
+   address of a PC it saw with that id). It answers `{"t":"ok"}` on yes, `{"t":"error","code":"declined"}`
+   on no, then on yes connects to `port` and runs the ordinary pairing (`pair1`…`pair3`).
+4. Because the phone was picked, the PC does not ask again and answers `pair_ok` at once.
+
+### Pairing without the code on screen
+
+The ordinary pairing no longer shows the 6 digits to either person: the PC shows the phone's name and
+the person allows or refuses there; the phone only waits. (The digits are still derived, `pairing_secrets`,
+and a client may still show them.) What it gives up: someone on the same network who sits between the two
+during that one moment is not caught by a comparison, so the PC's yes is what protects it.
 
 ### Session (every connection after pairing)
 

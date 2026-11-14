@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.87] - 2026-11-14
+
+### Windows (0.0.72)
+- **Add device** window is now horizontal: the code on the left, on a tonal sheet with the brand's
+  cookie behind it, and the two ways on the right. The code is purple (the logo's tones) from one corner
+  to the other, with the brand's mark in the middle and a different shape in each corner mark (cookie,
+  clover, soft triangle). It reads at the app's usual size in the light and dark themes (tests).
+- **The code is a web address** (`https://materialmic.pages.dev/p#…`): phones without the app land on a
+  page that leads to the download. The `site` folder holds that page, ready to host.
+- **The PC finds phones** on their "add a PC" screen and lists them by name with a "Parear" button;
+  pairing started there asks nothing more on the PC. The window closes when the device is in.
+- Pairing no longer shows the six digits: the PC shows the phone's name and asks to allow or refuse.
+
 ## [0.0.86] - 2026-11-13
 
 ### Windows (0.0.71)

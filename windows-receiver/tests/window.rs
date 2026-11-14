@@ -945,3 +945,27 @@ fn the_add_device_dialog_closes_with_escape_and_takes_the_code_away() {
     let actions = screen.frame(Input { escape: true, ..Input::default() });
     assert!(actions.contains(&Action::QrClose), "got {actions:?}");
 }
+
+#[test]
+fn phones_found_on_the_network_are_listed_and_can_be_invited() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.pairable = vec![("p1".into(), "Galaxy S20 FE".into()), ("p2".into(), "Pixel".into())];
+    let mut screen = Screen::new(snap);
+    screen.ui.open_qr_for_tests();
+    settle(&mut screen);
+    save(&screen, "qr_phones");
+    let actions = screen.click((642.0, 339.0));
+    assert!(actions.contains(&Action::Invite("p1".into())), "got {actions:?}");
+
+    // While one is being asked its button gives way to a note, and a refusal shows under it.
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.pairable = vec![("p1".into(), "Galaxy S20 FE".into()), ("p2".into(), "Pixel".into())];
+    snap.inviting = Some("p1".into());
+    snap.invite_result = Some(("p2".into(), true));
+    let mut screen = Screen::new(snap);
+    screen.ui.open_qr_for_tests();
+    settle(&mut screen);
+    save(&screen, "qr_phones_asking");
+}

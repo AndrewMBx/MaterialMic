@@ -23,7 +23,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub trait Ui: Send + Sync {
-    /// Shows the 6-digit code and returns true if the person says it matches the phone's.
+    /// Asks the person whether this phone may pair (`code` is empty: there are no digits to compare).
     fn confirm_pairing(&self, phone_name: &str, code: &str) -> bool;
     fn log(&self, message: &str);
 }
@@ -287,11 +287,12 @@ impl Server {
         }
         let phone_pk = PublicKey::from_sec1_bytes(&pk_a).map_err(|_| anyhow!("bad public key"))?;
         let z = secret.diffie_hellman(&phone_pk);
-        let (key, code) = crypto::pairing_secrets(z.raw_secret_bytes(), &pk_a, &pk_b, &n_a, &n_b);
+        let (key, _code) = crypto::pairing_secrets(z.raw_secret_bytes(), &pk_a, &pk_b, &n_a, &n_b);
 
-        // The person has up to a minute to compare the codes.
+        // The person has up to a minute to answer. Only the phone's name is shown, not the code; and
+        // a phone the person picked on this PC was already said yes to.
         conn.set_read_timeout(Some(Duration::from_secs(90)))?;
-        let accepted = self.ui.confirm_pairing(&phone_name, &code);
+        let accepted = self.store.take_invite(&phone_id) || self.ui.confirm_pairing(&phone_name, "");
         write_json(&mut conn, None, &json!({"t": if accepted { "pair_ok" } else { "pair_no" }}))?;
         let answer = read_json(&mut conn, None)?;
         if accepted && answer["t"] == "pair_ok" {

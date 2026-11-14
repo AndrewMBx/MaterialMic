@@ -26,11 +26,34 @@ pub enum WakeState {
     Failed(String),
 }
 
+/// How the PC stands with a phone it invited to pair (from the "add device" window).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum InviteState {
+    #[default]
+    Idle,
+    /// Waiting for the person to answer on this phone (id).
+    Asking(String),
+    /// The person said no on this phone (id).
+    Declined(String),
+    /// This phone (id) did not answer.
+    Failed(String),
+}
+
+/// A phone that announced itself.
+#[derive(Clone, Debug)]
+struct Seen {
+    addr: SocketAddr,
+    name: String,
+    /// It is on its "add a PC" screen and can be invited.
+    pairing: bool,
+}
+
 #[derive(Default)]
 pub struct Wake {
-    /// Phones that announced themselves: id -> address.
-    nearby: Mutex<HashMap<String, SocketAddr>>,
+    /// Phones that announced themselves: id -> where and what.
+    nearby: Mutex<HashMap<String, Seen>>,
     state: Mutex<WakeState>,
+    invite_state: Mutex<InviteState>,
     /// The port the receiver listens on, which the phone is told to call.
     control_port: AtomicU16,
 }
@@ -50,6 +73,18 @@ pub fn wake_mac(pairing_key: &[u8], challenge: &[u8], pc_id: &str, phone_id: &st
 impl Wake {
     pub fn set_control_port(&self, port: u16) {
         self.control_port.store(port, Ordering::Relaxed);
+    }
+
+    /// Phones on their "add a PC" screen: (id, name), by name.
+    pub fn pairable(&self) -> Vec<(String, String)> {
+        let mut found: Vec<(String, String)> =
+            self.nearby.lock().unwrap().iter().filter(|(_, s)| s.pairing).map(|(id, s)| (id.clone(), s.name.clone())).collect();
+        found.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()).then(a.0.cmp(&b.0)));
+        found
+    }
+
+    pub fn invite_state(&self) -> InviteState {
+        self.invite_state.lock().unwrap().clone()
     }
 
     pub fn nearby(&self) -> Vec<String> {
@@ -82,7 +117,12 @@ impl Wake {
                             .map(|a| IpAddr::V4(*a))
                             .or_else(|| info.get_addresses().iter().next().copied());
                         if let (false, Some(ip)) = (id.is_empty(), ip) {
-                            me.nearby.lock().unwrap().insert(id, SocketAddr::new(ip, info.get_port()));
+                            let seen = Seen {
+                                addr: SocketAddr::new(ip, info.get_port()),
+                                name: info.get_property_val_str("name").unwrap_or_default().to_string(),
+                                pairing: info.get_property_val_str("pair") == Some("1"),
+                            };
+                            me.nearby.lock().unwrap().insert(id, seen);
                         }
                     }
                     ServiceEvent::ServiceRemoved(_, fullname) => {
@@ -118,7 +158,7 @@ impl Wake {
         // A phone that was just switched on may need a moment to be seen.
         let mut address = None;
         for _ in 0..8 {
-            address = self.nearby.lock().unwrap().get(phone_id).copied();
+            address = self.nearby.lock().unwrap().get(phone_id).map(|s| s.addr);
             if address.is_some() {
                 break;
             }
@@ -142,11 +182,100 @@ impl Wake {
         }
         Ok(())
     }
+
+    /// Invites a phone that is open to pairing, in the background: the person picked it on the PC,
+    /// so the PC says yes now (`store.invite`) and the phone only has to say yes too. When it does,
+    /// it calls the PC and pairs.
+    pub fn invite(self: &Arc<Self>, phone_id: String, pc_id: String, pc_name: String, store: Arc<crate::store::Store>) {
+        {
+            let mut state = self.invite_state.lock().unwrap();
+            if matches!(*state, InviteState::Asking(_)) {
+                return;
+            }
+            *state = InviteState::Asking(phone_id.clone());
+        }
+        let me = self.clone();
+        thread::spawn(move || {
+            store.invite(&phone_id);
+            let result = me.send_invite(&phone_id, &pc_id, &pc_name);
+            *me.invite_state.lock().unwrap() = match result {
+                Ok(true) => InviteState::Idle,
+                Ok(false) => InviteState::Declined(phone_id),
+                Err(_) => InviteState::Failed(phone_id),
+            };
+        });
+    }
+
+    /// True if the person said yes on the phone.
+    fn send_invite(&self, phone_id: &str, pc_id: &str, pc_name: &str) -> Result<bool> {
+        let Some(address) = self.nearby.lock().unwrap().get(phone_id).map(|s| s.addr) else { bail!("phone not found") };
+        let mut conn = TcpStream::connect_timeout(&address, Duration::from_secs(3))?;
+        conn.set_write_timeout(Some(Duration::from_secs(4)))?;
+        // The phone sends its challenge first (the same listener also wakes phones); it is not used.
+        conn.set_read_timeout(Some(Duration::from_secs(4)))?;
+        let hello = read_json(&mut conn, None)?;
+        if hello["t"] != "challenge" {
+            bail!("unexpected answer");
+        }
+        let port = self.control_port.load(Ordering::Relaxed);
+        write_json(&mut conn, None, &json!({"t":"invite","pc":pc_id,"name":pc_name,"port":port}))?;
+        // The person has a minute to answer on the phone.
+        conn.set_read_timeout(Some(Duration::from_secs(70)))?;
+        let answer: Value = read_json(&mut conn, None)?;
+        Ok(answer["t"] == "ok")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone that answers an invitation: it sends a challenge, reads the invitation and says
+    /// yes or no. Returns its address and what it was sent.
+    fn fake_phone(answer: &'static str) -> (SocketAddr, thread::JoinHandle<Value>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            write_json(&mut conn, None, &json!({"t":"challenge","n":b64(&[1u8; 16])})).unwrap();
+            let invite: Value = read_json(&mut conn, None).unwrap();
+            write_json(&mut conn, None, &json!({"t": answer})).unwrap();
+            invite
+        });
+        (address, handle)
+    }
+
+    fn wake_seeing(id: &str, addr: SocketAddr, pairing: bool) -> Wake {
+        let wake = Wake::default();
+        wake.set_control_port(4455);
+        wake.nearby.lock().unwrap().insert(id.into(), Seen { addr, name: "Galaxy S20 FE".into(), pairing });
+        wake
+    }
+
+    #[test]
+    fn an_invitation_names_the_pc_and_its_port_and_the_phone_decides() {
+        let (addr, phone) = fake_phone("ok");
+        let wake = wake_seeing("phone-1", addr, true);
+        assert!(wake.send_invite("phone-1", "pc-id", "Meu PC").unwrap());
+        let invite = phone.join().unwrap();
+        assert_eq!((invite["t"].as_str(), invite["pc"].as_str(), invite["name"].as_str(), invite["port"].as_u64()), (Some("invite"), Some("pc-id"), Some("Meu PC"), Some(4455)));
+
+        let (addr, phone) = fake_phone("error");
+        let wake = wake_seeing("phone-2", addr, true);
+        assert!(!wake.send_invite("phone-2", "pc-id", "Meu PC").unwrap(), "a no is not an error");
+        phone.join().unwrap();
+        assert!(wake.send_invite("nobody", "pc-id", "Meu PC").is_err());
+    }
+
+    #[test]
+    fn only_phones_on_their_add_screen_can_be_picked() {
+        let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+        let wake = wake_seeing("b", addr, true);
+        wake.nearby.lock().unwrap().insert("a".into(), Seen { addr, name: "Pixel".into(), pairing: true });
+        wake.nearby.lock().unwrap().insert("c".into(), Seen { addr, name: "Ready only".into(), pairing: false });
+        assert_eq!(wake.pairable(), vec![("b".to_string(), "Galaxy S20 FE".to_string()), ("a".to_string(), "Pixel".to_string())]);
+        assert_eq!(wake.nearby().len(), 3, "all of them can still be woken");
+    }
 
     #[test]
     fn the_signature_depends_on_everything_it_covers() {

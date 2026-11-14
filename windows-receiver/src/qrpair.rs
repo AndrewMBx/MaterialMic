@@ -18,7 +18,13 @@ use std::time::{Duration, Instant};
 pub const LIFETIME: Duration = Duration::from_secs(120);
 /// Wrong answers allowed before the code is thrown away.
 pub const MAX_TRIES: u8 = 5;
-/// What a code's text starts with: it also opens the phone's app from its camera.
+/// What a code's text starts with. It is a web address, so a phone's camera opens it in any case: the
+/// app when it is installed (it claims this address), the download page when it is not. The offer
+/// follows the `#`, so it never travels to the website. The site is in the `site` folder of the
+/// repository; change the address here if it is hosted somewhere else.
+pub const LINK_BASE: &str = "https://materialmic.pages.dev/p#";
+
+/// The older, app-only form of the same link; still read, no longer drawn.
 pub const SCHEME: &str = "materialmic://p/";
 
 /// The code on screen: its key, its secret and how long it still lives.
@@ -124,8 +130,8 @@ pub struct Offer {
 }
 
 const VERSION: u8 = 1;
-const MAX_NAME: usize = 24;
-const MAX_ADDRS: usize = 4;
+const MAX_NAME: usize = 16;
+const MAX_ADDRS: usize = 2;
 
 impl Offer {
     pub fn new(session: &QrSession, pc_id_hex: &str, name: &str, port: u16, mut addrs: Vec<Ipv4Addr>) -> Self {
@@ -153,11 +159,12 @@ impl Offer {
         b.extend_from_slice(&self.fp);
         b.extend_from_slice(&self.token);
         b.extend_from_slice(self.name.as_bytes());
-        format!("{SCHEME}{}", URL_SAFE_NO_PAD.encode(b))
+        format!("{LINK_BASE}{}", URL_SAFE_NO_PAD.encode(b))
     }
 
     pub fn parse(link: &str) -> Result<Self> {
-        let Some(data) = link.trim().strip_prefix(SCHEME) else { bail!("not a Material Mic code") };
+        let link = link.trim();
+        let Some(data) = link.strip_prefix(LINK_BASE).or_else(|| link.strip_prefix(SCHEME)) else { bail!("not a Material Mic code") };
         let b = URL_SAFE_NO_PAD.decode(data)?;
         if b.first() != Some(&VERSION) {
             bail!("code from another version");
@@ -202,10 +209,10 @@ pub fn local_ipv4s() -> Vec<Ipv4Addr> {
 }
 
 /// The squares of the code for `text` (width and rows, true = dark), with room kept for a picture
-/// in the middle (error correction Q).
+/// in the middle (error correction Q; the picture has to stay small, see `qr.rs`).
 pub fn modules(text: &str) -> Option<(usize, Vec<bool>)> {
     use qrcode::{Color, EcLevel, QrCode};
-    let code = QrCode::with_error_correction_level(text.as_bytes(), EcLevel::Q).ok()?;
+    let code = QrCode::with_error_correction_level(text.as_bytes(), EcLevel::M).ok()?;
     let width = code.width();
     Some((width, code.to_colors().into_iter().map(|c| c == Color::Dark).collect()))
 }
@@ -224,23 +231,24 @@ mod tests {
     fn a_link_carries_everything_and_reads_back() {
         let (s, o) = offer();
         let link = o.to_link();
-        assert!(link.starts_with(SCHEME));
+        assert!(link.starts_with(LINK_BASE));
+        assert_eq!(Offer::parse(&link.replace(LINK_BASE, SCHEME)).unwrap(), o, "the app-only form is still read");
         assert!(link.len() < 140, "short enough for a small code: {}", link.len());
         let back = Offer::parse(&link).unwrap();
         assert_eq!(back, o);
         assert_eq!(back.fp, s.fingerprint());
         assert_eq!(back.token, s.token);
-        assert!(back.name.len() <= 24 && "Meu PC com um nome bem longo demais".starts_with(&back.name));
+        assert!(back.name.len() <= 16 && "Meu PC com um nome bem longo demais".starts_with(&back.name));
         assert!(Offer::parse("https://example.com").is_err());
         assert!(Offer::parse("materialmic://p/AAAA").is_err());
-        assert!(Offer::parse(&format!("{SCHEME}{}", "!")).is_err());
+        assert!(Offer::parse(&format!("{LINK_BASE}{}", "!")).is_err());
     }
 
     #[test]
     fn names_are_cut_on_a_character() {
         let s = QrSession::new();
         let o = Offer::new(&s, "00", &"ã".repeat(20), 1, vec![]);
-        assert!(o.name.chars().all(|c| c == 'ã') && o.name.len() <= 24);
+        assert!(o.name.chars().all(|c| c == 'ã') && o.name.len() <= 16);
         assert_eq!(Offer::parse(&o.to_link()).unwrap().name, o.name);
     }
 

@@ -203,6 +203,9 @@ pub struct Ui {
     qr_open: bool,
     /// A pairing was waiting while that dialog was open: when it ends, the dialog goes away.
     qr_pairing: bool,
+    /// How many phones were paired when that dialog opened: one more means the new device is in,
+    /// and the dialog goes away (a phone the person picked here never asks anything on the PC).
+    qr_known: Option<usize>,
     /// 0 is the main window, 1 the audio treatment.
     page: u8,
     /// In the advanced audio page: which tab (0 equalizer, 1 gate, 2 compressor, 3 suppressor), and the equalizer band being edited.
@@ -387,6 +390,7 @@ impl Ui {
             phones_open: false,
             qr_open: false,
             qr_pairing: false,
+            qr_known: None,
             prefs_open: false,
             capturing: None,
             prefs_page: 0,
@@ -1440,6 +1444,21 @@ impl Frame<'_> {
             self.ui.qr_pairing = false;
             self.ui.qr_open = false;
             self.out.actions.push(Action::QrClose);
+        }
+
+        if self.ui.qr_open {
+            let count = self.snap.phones.len();
+            match self.ui.qr_known {
+                None => self.ui.qr_known = Some(count),
+                Some(known) if count > known => {
+                    self.ui.qr_known = None;
+                    self.ui.qr_open = false;
+                    self.out.actions.push(Action::QrClose);
+                }
+                _ => {}
+            }
+        } else {
+            self.ui.qr_known = None;
         }
 
         // Dialogs are not clickable while a menu is open over them; the menu is drawn on top.

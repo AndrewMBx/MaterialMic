@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.andrewmbx.materialmic",
+      "sha256_cert_fingerprints": [
+        "CB:27:A7:B1:D1:2C:60:C8:DE:EA:4C:C9:84:36:FE:0E:71:9E:EB:95:01:F2:E3:9F:D9:07:5A:C3:EC:A3:0B:07"
+      ]
+    }
+  }
+]

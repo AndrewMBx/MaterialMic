@@ -56,11 +56,15 @@ struct Phone {
 
 /// The phone side of pairing; returns the key and the code the phone would show.
 fn pair(port: u16, phone_confirms: bool) -> Option<(Phone, String)> {
+    pair_as(port, None, phone_confirms)
+}
+
+fn pair_as(port: u16, phone_id: Option<&str>, phone_confirms: bool) -> Option<(Phone, String)> {
     let mut conn = TcpStream::connect(("127.0.0.1", port)).unwrap();
     conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let mut id_bytes = [0u8; 16];
     OsRng.fill_bytes(&mut id_bytes);
-    let id = hex(&id_bytes);
+    let id = phone_id.map(str::to_string).unwrap_or_else(|| hex(&id_bytes));
     let secret = EphemeralSecret::random(&mut OsRng);
     let pk_a = EncodedPoint::from(secret.public_key()).as_bytes().to_vec();
     let mut n_a = [0u8; 16];
@@ -130,6 +134,21 @@ fn new_offer(rig: &Rig) -> materialmic::qrpair::Offer {
     let offer = materialmic::qrpair::Offer::new(&session, &rig.server.store.pc_id(), "TEST-PC", rig.port, vec![]);
     *rig.server.store.qr.lock().unwrap() = Some(session);
     offer
+}
+
+#[test]
+fn a_phone_picked_on_the_pc_pairs_without_the_pc_asking_again_and_only_once() {
+    // The PC's dialog would say no to everyone.
+    let rig = start(false);
+    assert!(pair(rig.port, true).is_none(), "not picked: the PC asks, and here says no");
+    let id = "00112233445566778899aabbccddeeff";
+    rig.server.store.invite(id);
+    let (phone, _) = pair_as(rig.port, Some(id), true).expect("picked on the PC: no question");
+    assert_eq!(rig.server.store.key_for(&phone.id), Some(phone.key));
+    assert!(!rig.server.store.take_invite(id), "a pick is used once");
+    // Someone else cannot ride on the pick.
+    rig.server.store.invite(id);
+    assert!(pair(rig.port, true).is_none());
 }
 
 #[test]
