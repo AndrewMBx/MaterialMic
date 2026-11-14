@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.92] - 2026-11-14
+
+### Windows (0.0.76)
+- **Prettier installer:** a side picture and a corner mark in the brand's purple and shapes, and it follows
+  the Windows light or dark theme.
+- **The installer can install VB-CABLE:** a box (on when it is not installed yet) downloads the official
+  package from vb-audio.com and opens VB-Audio's own installer, which asks Windows for permission. If the
+  download fails, the install goes on and the app keeps its own button for it.
+- **The shapes of the code turn more often**, and the three corner marks and the middle one are the ones
+  that turn most.
+
 ## [0.0.91] - 2026-11-14
 
 ### Windows (0.0.75)

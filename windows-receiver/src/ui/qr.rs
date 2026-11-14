@@ -157,7 +157,7 @@ impl Frame<'_> {
     }
 
     /// Now and then, at no fixed rhythm, lets one of the shapes that look different when turned
-    /// (the three corner marks and the lone squares with lobes) take its next quarter turn.
+    /// (the three corner marks, the middle one and the lone squares with lobes) take its next quarter turn.
     fn qr_turn_one(&mut self, spinners: &[u32]) {
         if self.input.reduce_motion || spinners.is_empty() {
             return;
@@ -174,10 +174,16 @@ impl Frame<'_> {
             self.ui.qr_rng = x;
             (x >> 11) as f32 / (1u64 << 53) as f32
         };
-        // The corner marks are a third of the turns, so they are seen more than their number says.
-        let pick = if next() < 0.33 { (next() * 3.0) as usize } else { 3 + (next() * (spinners.len() - 3).max(1) as f32) as usize };
+        // The first four (the three corner marks and the middle one) are over half of the turns, so
+        // they are seen more than their number says.
+        let special = spinners.len().min(4);
+        let pick = if spinners.len() <= 4 || next() < 0.55 {
+            (next() * special as f32) as usize
+        } else {
+            special + (next() * (spinners.len() - special) as f32) as usize
+        };
         let key = spinners[pick.min(spinners.len() - 1)];
-        let wait = 0.9 + next() * 2.6;
+        let wait = 0.35 + next() * 1.0;
         *self.ui.qr_turns.entry(key).or_insert(0) += 1;
         self.ui.qr_next = self.ui.qr_clock + wait;
     }
