@@ -23,8 +23,9 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\MaterialMic-Receiver.exe
-; A running copy is closed for the update and started again afterwards.
-CloseApplications=yes
+; A running copy is closed by the code below (the receiver lives in the tray, where Windows' own
+; "close the applications" step cannot reach it and only stops to ask).
+CloseApplications=no
 RestartApplications=no
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -44,3 +45,30 @@ Name: "{autodesktop}\Material Mic"; Filename: "{app}\MaterialMic-Receiver.exe"; 
 
 [Run]
 Filename: "{app}\MaterialMic-Receiver.exe"; Description: "{cm:LaunchProgram,Material Mic}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  ExeName = 'MaterialMic-Receiver.exe';
+
+{ Asks the running receiver to close, waits a little, then ends it if it is still there. }
+procedure CloseReceiver;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM ' + ExeName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(800);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + ExeName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(300);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseReceiver;
+  Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    CloseReceiver;
+end;

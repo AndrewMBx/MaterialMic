@@ -46,6 +46,8 @@ const WM_SIZE: u32 = 0x0005;
 const WM_ACTIVATE: u32 = 0x0006;
 const WM_PAINT: u32 = 0x000F;
 const WM_CLOSE: u32 = 0x0010;
+const WM_QUERYENDSESSION: u32 = 0x0011;
+const WM_ENDSESSION: u32 = 0x0016;
 const WM_COMMAND: u32 = 0x0111;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_GETMINMAXINFO: u32 = 0x0024;
@@ -432,6 +434,9 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
     }
     unsafe {
         SetProcessDpiAwarenessContext(-4isize as _);
+        // An id of its own: the taskbar then shows the picture the window sets (it follows the
+        // microphone) and not the one of the exe or of a Start menu shortcut that matches it.
+        windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(wide("AndrewMBx.MaterialMic").as_ptr());
         let hinst = GetModuleHandleW(null());
         let icon = make_icon(32);
         let small = make_icon(16);
@@ -841,6 +846,15 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
     static TASKBAR_CREATED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let taskbar = *TASKBAR_CREATED.get_or_init(|| RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
     match msg {
+        // The installer (or Windows shutting down) asks the receiver to close: it quits, so an
+        // update does not stop to say it could not close the running copy.
+        WM_CLOSE | WM_QUERYENDSESSION | WM_ENDSESSION => {
+            if msg == WM_QUERYENDSESSION {
+                return 1;
+            }
+            PostQuitMessage(0);
+            0
+        }
         WM_TRAY => {
             match lparam as u32 & 0xffff {
                 x if x == WM_LBUTTONUP => show_window(),

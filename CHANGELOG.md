@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.91] - 2026-11-14
+
+### Windows (0.0.75)
+- **The installer no longer stops to say it could not close the app:** it closes the receiver by itself
+  (the old step could not reach a program that lives in the tray). The receiver also quits when asked
+  to close by Windows.
+- **The taskbar icon is alive again** (it follows the microphone): the receiver has an app id of its own,
+  so the taskbar no longer prefers the icon of the .exe or of the Start menu shortcut.
+
 ## [0.0.90] - 2026-11-14
 
 ### Windows (0.0.74)
