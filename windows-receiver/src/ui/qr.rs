@@ -1,21 +1,24 @@
-//! Adding a device: the QR code for pairing a phone, drawn in the app's own style, next to the other
-//! way of doing it. The squares are soft and join where they touch and take the logo's purples from
-//! one corner to the other, the three corner marks are rounded, and the brand's mark sits in the
-//! middle (the code keeps enough redundancy for that). It sits on the brand's cookie over a tonal
-//! sheet. Whatever the accent, the squares stay dark on light so cameras read the code.
+//! Adding a device: the QR code for pairing a phone, drawn in the brand's own style, next to the
+//! other way of doing it. The code is purple whatever the accent (it is the brand's, not the
+//! theme's). Squares join where they touch; the ones that stand alone are shapes of the brand's
+//! family, no two next to each other alike; the three corner marks have each their own shape. Every
+//! now and then one of the shapes turns a quarter turn clockwise, with a spring, at no fixed rhythm.
+//! The code always stays dark on light so that cameras read it.
 
 use super::*;
+use std::f32::consts::FRAC_PI_2;
 
-/// The middle, as a fraction of the code's width, that is cleared for the brand's mark.
-const LOGO: f32 = 0.14;
+/// The brand's two purples the squares go between, corner to corner, and the paper.
+const INK_A: Color = [0x35, 0x22, 0x78, 255];
+const INK_B: Color = [0x6A, 0x3F, 0xC4, 255];
+const PAPER: Color = [0xFE, 0xF9, 0xFF, 255];
 
-/// The two dark colors the squares go between (corner to corner) and the paper they are on.
-fn colors(p: &Palette) -> (Color, Color, Color) {
-    let black = [0, 0, 0, 255];
-    (lerp(p.logo[0], black, 0.4), lerp(p.logo[1], black, 0.15), lerp([255, 255, 255, 255], p.primary, 0.05))
+/// The sheet behind the code and the cookie that peeks out from under it, light and dark.
+fn sheet_colors(dark: bool) -> (Color, Color) {
+    if dark { ([0x2C, 0x22, 0x4F, 255], [0x4A, 0x39, 0x86, 255]) } else { ([0xEA, 0xDD, 0xFF, 255], [0xD3, 0xC0, 0xFA, 255]) }
 }
 
-/// The small QR glyph of the "with the camera" way.
+/// The small QR glyph of the "scan" way.
 fn qr_glyph(cv: &mut Canvas, cx: f32, cy: f32, s: f32, c: Color) {
     let (u, o) = (s / 9.0, s / 2.0);
     for (dx, dy) in [(0.0, 0.0), (5.0, 0.0), (0.0, 5.0)] {
@@ -23,6 +26,24 @@ fn qr_glyph(cv: &mut Canvas, cx: f32, cy: f32, s: f32, c: Color) {
     }
     cv.fill_rrect(Rect::new(cx - o + 5.0 * u, cy - o + 5.0 * u, 1.8 * u, 1.8 * u), 0.5 * u, c);
     cv.fill_rrect(Rect::new(cx - o + 7.2 * u, cy - o + 7.2 * u, 1.8 * u, 1.8 * u), 0.5 * u, c);
+}
+
+/// The shapes a lone square can be: (lobes, depth); 0 lobes is a circle and 1 a soft square. The
+/// ones with lobes look different after a quarter turn, so those are the ones that turn.
+const SHAPES: [(u32, f32); 7] = [(0, 0.0), (1, 0.0), (3, 0.2), (5, 0.17), (6, 0.15), (7, 0.14), (9, 0.12)];
+
+/// Which shape a lone square at (x, y) has: scattered, and not the same as the lone squares at
+/// its upper neighbors.
+fn shape_at(x: usize, y: usize, lone: &dyn Fn(usize, usize) -> bool) -> usize {
+    let hash = |x: usize, y: usize| ((x * 73_856_093) ^ (y * 19_349_663) ^ 0x5bd1) % SHAPES.len();
+    let mut k = hash(x, y);
+    for (dx, dy) in [(-1isize, -1isize), (1, -1), (-2, 0), (0, -2)] {
+        let (nx, ny) = (x as isize + dx, y as isize + dy);
+        if nx >= 0 && ny >= 0 && lone(nx as usize, ny as usize) && hash(nx as usize, ny as usize) == k {
+            k = (k + 1) % SHAPES.len();
+        }
+    }
+    k
 }
 
 impl Frame<'_> {
@@ -38,54 +59,57 @@ impl Frame<'_> {
         // The list of phones found is kept up to date (about once a second).
         self.out.slow_tick = true;
 
-        // The code's side: a tonal sheet, the brand's cookie peeking out from behind the paper.
+        // The code's side: a sheet, the brand's cookie peeking out from behind the paper.
+        let (sheet_color, cookie_color) = sheet_colors(p.dark);
         let sheet = Rect::new(r.x + 12.0, r.y + 12.0, 340.0, r.h - 24.0);
-        self.cv.fill_rrect(sheet, 18.0, p.primary_container);
-        self.cv.fill_cookie(sheet.cx(), sheet.cy(), sheet.w * 0.47, 0.0, 0.0, lerp(p.primary_container, p.logo[1], 0.4));
+        self.cv.fill_rrect(sheet, 18.0, sheet_color);
+        self.cv.fill_cookie(sheet.cx(), sheet.cy(), sheet.w * 0.47, 0.0, 0.0, cookie_color);
         let card = Rect::new(sheet.cx() - 150.0, sheet.cy() - 150.0, 300.0, 300.0);
         match self.snap.qr.clone() {
             Some(qr) => self.qr_code(card, &qr),
-            None => {
-                let (_, _, paper) = colors(&p);
-                self.cv.fill_rrect(card, 28.0, paper);
-            }
+            None => self.cv.fill_rrect(card, 28.0, PAPER),
         }
 
-        // The ways.
-        let x = sheet.right() + 24.0;
-        let w = r.right() - 24.0 - x;
-        self.text(self.s.add_device, x, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
-        let mut y = r.y + 78.0;
-        y = self.way(x, y, w, 0, self.s.qr_way_camera, self.s.qr_hint) + 22.0;
-        let end = self.way(x, y, w, 1, self.s.qr_way_network, self.s.qr_other_way);
-        self.phones_found(x + 54.0, end + 6.0, w - 54.0, r.bottom() - 24.0 - 44.0 - 8.0);
+        // The two ways, each with a name and one short line.
+        let x = sheet.right() + 28.0;
+        let w = r.right() - 28.0 - x;
+        self.text(self.s.add_device, x, r.y + 44.0, 20.0, Weight::Semi, p.on_surface, Align::Left);
+        let first = r.y + 92.0;
+        let end = self.way(x, first, 0, self.s.qr_way_camera, Some(self.s.qr_hint));
+        self.cv.fill_rrect(Rect::new(x, end + 18.0, w, 1.0), 0.5, with_alpha(p.outline, 90));
+        let second = end + 36.0;
+        let end = self.way(x, second, 1, self.s.qr_way_network, None);
+        self.phones_found(x + 54.0, end + 4.0, w - 54.0, r.bottom() - 24.0 - 44.0 - 8.0);
 
         let close = Rect::new(r.right() - 24.0 - 116.0, r.bottom() - 24.0 - 44.0, 116.0, 44.0);
-        self.text(self.s.qr_renews, x, close.cy(), 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
         if self.button("close-qr", close, self.s.close, false) {
             self.out.actions.push(Action::QrClose);
             self.ui.qr_open = false;
         }
     }
 
-    /// One way of adding a device: a round glyph, what it is called and how it goes. Returns where
-    /// it ends.
-    fn way(&mut self, x: f32, y: f32, w: f32, glyph: u8, title: &str, text: &str) -> f32 {
+    /// One way of adding a device: a round glyph, its name and, if given, a short line under it.
+    /// Returns where it ends.
+    fn way(&mut self, x: f32, y: f32, glyph: u8, title: &str, line: Option<&str>) -> f32 {
         let p = self.pal;
         let (cx, cy) = (x + 20.0, y + 20.0);
         self.cv.fill_circle(cx, cy, 20.0, p.primary_container);
         match glyph {
             0 => qr_glyph(&mut self.cv, cx, cy, 20.0, p.on_primary_container),
-            _ => self.cv.icon_computer(cx, cy, 22.0, p.on_primary_container),
+            _ => self.cv.icon_phone_small(cx, cy, 22.0, p.on_primary_container),
         }
         let tx = x + 54.0;
-        self.text(title, tx, y + 8.0, 14.5, Weight::Semi, p.on_surface, Align::Left);
-        let mut ty = y + 31.0;
-        for line in self.cv.wrap(text, w - 54.0, 13.0, Weight::Regular) {
-            self.text(&line, tx, ty, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);
-            ty += 18.0;
+        match line {
+            Some(line) => {
+                self.text(title, tx, y + 11.0, 16.0, Weight::Semi, p.on_surface, Align::Left);
+                self.text(line, tx, y + 32.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);
+                y + 44.0
+            }
+            None => {
+                self.text(title, tx, y + 20.0, 16.0, Weight::Semi, p.on_surface, Align::Left);
+                y + 40.0
+            }
         }
-        ty
     }
 
     /// The phones on their "add a PC" screen, each with a button to pair, as many as fit above `limit`.
@@ -93,7 +117,7 @@ impl Frame<'_> {
         let p = self.pal;
         let phones = self.snap.pairable.clone();
         if phones.is_empty() {
-            self.text(self.s.looking_phones, x, y + 12.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);
+            self.text(self.s.qr_other_way, x, y + 14.0, 13.0, Weight::Regular, p.on_surface_variant, Align::Left);
             return;
         }
         let mut y = y;
@@ -103,9 +127,10 @@ impl Frame<'_> {
             }
             let asking = self.snap.inviting.as_deref() == Some(id.as_str());
             let btn = Rect::new(x + w - 84.0, y, 84.0, 34.0);
-            self.cv.icon_phone(x + 12.0, y + 17.0, 24.0, p.primary);
-            let label = self.cv.fit(&name, w - 84.0 - 36.0 - 8.0, 14.0, Weight::Semi);
-            self.text(&label, x + 30.0, y + 17.0, 14.0, Weight::Semi, p.on_surface, Align::Left);
+            self.cv.fill_circle(x + 17.0, y + 17.0, 17.0, p.secondary_container);
+            self.cv.icon_phone_small(x + 17.0, y + 17.0, 20.0, p.on_secondary_container);
+            let label = self.cv.fit(&name, w - 84.0 - 44.0 - 8.0, 14.0, Weight::Semi);
+            self.text(&label, x + 44.0, y + 17.0, 14.0, Weight::Semi, p.on_surface, Align::Left);
             if asking {
                 self.text(self.s.waiting_phone, btn.right(), y + 17.0, 12.0, Weight::Regular, p.on_surface_variant, Align::Right);
             } else if self.button(&format!("invite-{id}"), btn, self.s.pair_phone, true) {
@@ -115,19 +140,52 @@ impl Frame<'_> {
             if let Some((who, declined)) = &self.snap.invite_result {
                 if *who == id && y + 16.0 <= limit {
                     let note = if *declined { self.s.invite_declined } else { self.s.invite_failed };
-                    self.text(note, x + 30.0, y - 4.0, 12.0, Weight::Regular, p.error, Align::Left);
+                    self.text(note, x + 44.0, y - 4.0, 12.0, Weight::Regular, p.error, Align::Left);
                     y += 16.0;
                 }
             }
         }
     }
 
-    /// Draws the code in `card` (a rounded sheet of paper with the squares inside).
+    /// The angle a shape of the code is turned to: a quarter turn each time it was told to turn, with
+    /// a spring (it overshoots a little and settles). Shapes that never turned stay at 0.
+    fn qr_angle(&mut self, key: u32) -> f32 {
+        match self.ui.qr_turns.get(&key).copied() {
+            Some(turns) => self.spring_with(0x7100_0000 + key, turns as f32 * FRAC_PI_2, 170.0, 0.42),
+            None => 0.0,
+        }
+    }
+
+    /// Now and then, at no fixed rhythm, lets one of the shapes that look different when turned
+    /// (the three corner marks and the lone squares with lobes) take its next quarter turn.
+    fn qr_turn_one(&mut self, spinners: &[u32]) {
+        if self.input.reduce_motion || spinners.is_empty() {
+            return;
+        }
+        self.ui.qr_clock += self.input.dt.min(0.5);
+        if self.ui.qr_clock < self.ui.qr_next {
+            return;
+        }
+        let mut next = || {
+            let mut x = self.ui.qr_rng;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.ui.qr_rng = x;
+            (x >> 11) as f32 / (1u64 << 53) as f32
+        };
+        // The corner marks are a third of the turns, so they are seen more than their number says.
+        let pick = if next() < 0.33 { (next() * 3.0) as usize } else { 3 + (next() * (spinners.len() - 3).max(1) as f32) as usize };
+        let key = spinners[pick.min(spinners.len() - 1)];
+        let wait = 0.9 + next() * 2.6;
+        *self.ui.qr_turns.entry(key).or_insert(0) += 1;
+        self.ui.qr_next = self.ui.qr_clock + wait;
+    }
+
+    /// Draws the code in `card` (a rounded sheet of paper with the shapes inside).
     fn qr_code(&mut self, card: Rect, qr: &crate::app::QrView) {
-        let p = self.pal;
-        let (ink_a, ink_b, paper) = colors(&p);
         self.shadow(card, 14.0);
-        self.cv.fill_rrect(card, 28.0, paper);
+        self.cv.fill_rrect(card, 28.0, PAPER);
         let n = qr.width;
         if n == 0 || qr.modules.len() != n * n {
             return;
@@ -135,31 +193,51 @@ impl Frame<'_> {
         let inset = 23.0;
         let cell = (card.w - 2.0 * inset) / n as f32;
         let (x0, y0) = (card.x + inset, card.y + inset);
-        // Ink goes from one dark color to the other along the diagonal.
-        let ink_at = |x: f32, y: f32| lerp(ink_a, ink_b, ((x + y) / (2.0 * n as f32)).clamp(0.0, 1.0));
+        // Ink goes from one purple to the other along the diagonal.
+        let ink_at = |x: f32, y: f32| lerp(INK_A, INK_B, ((x + y) / (2.0 * n as f32)).clamp(0.0, 1.0));
         let dark = |x: isize, y: isize| -> bool {
             x >= 0 && y >= 0 && (x as usize) < n && (y as usize) < n && qr.modules[y as usize * n + x as usize]
         };
         let in_finder = |x: usize, y: usize| (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
-        let mid = n as f32 / 2.0;
-        let clear = LOGO * n as f32 / 2.0;
-        let cleared = |x: usize, y: usize| {
-            let (dx, dy) = (x as f32 + 0.5 - mid, y as f32 + 0.5 - mid);
-            (dx * dx + dy * dy).sqrt() < clear + 0.5
+        let lone = |x: usize, y: usize| {
+            let (xi, yi) = (x as isize, y as isize);
+            dark(xi, yi) && !in_finder(x, y) && !(dark(xi - 1, yi) || dark(xi + 1, yi) || dark(xi, yi - 1) || dark(xi, yi + 1))
         };
+
+        // The shapes that can turn: the three corner marks, then the lone squares with lobes.
+        let mut spinners: Vec<u32> = vec![0, 1, 2];
+        for y in 0..n {
+            for x in 0..n {
+                if lone(x, y) && SHAPES[shape_at(x, y, &lone)].0 >= 3 {
+                    spinners.push(3 + (y * n + x) as u32);
+                }
+            }
+        }
+        self.qr_turn_one(&spinners);
 
         // The squares: soft where nothing touches, joined where a neighbor is dark.
         let round = cell * 0.5;
         for y in 0..n {
             for x in 0..n {
-                if !qr.modules[y * n + x] || in_finder(x, y) || cleared(x, y) {
+                if !qr.modules[y * n + x] || in_finder(x, y) {
+                    continue;
+                }
+                let color = ink_at(x as f32 + 0.5, y as f32 + 0.5);
+                if lone(x, y) {
+                    let (lobes, depth) = SHAPES[shape_at(x, y, &lone)];
+                    let (mx, my) = (x0 + (x as f32 + 0.5) * cell, y0 + (y as f32 + 0.5) * cell);
+                    match lobes {
+                        0 => self.cv.fill_circle(mx, my, cell * 0.5, color),
+                        1 => self.cv.fill_rrect(Rect::new(mx - cell * 0.5, my - cell * 0.5, cell, cell), cell * 0.32, color),
+                        l => {
+                            let angle = self.qr_angle(3 + (y * n + x) as u32);
+                            self.cv.fill_flower(mx, my, cell * 0.56, l, depth, angle, color);
+                        }
+                    }
                     continue;
                 }
                 let (xi, yi) = (x as isize, y as isize);
                 let (l, rt, u, d) = (dark(xi - 1, yi), dark(xi + 1, yi), dark(xi, yi - 1), dark(xi, yi + 1));
-                // A neighbor that was cleared for the logo does not join.
-                let join = |ok: bool, nx: isize, ny: isize| ok && !(nx >= 0 && ny >= 0 && cleared(nx as usize, ny as usize));
-                let (l, rt, u, d) = (join(l, xi - 1, yi), join(rt, xi + 1, yi), join(u, xi, yi - 1), join(d, xi, yi + 1));
                 let corner = |a: bool, b: bool| if a || b { 0.0 } else { round };
                 // Where two squares meet they overlap a little, so no thin line shows between them.
                 let grow = 0.4;
@@ -169,33 +247,28 @@ impl Frame<'_> {
                     cell + if l { grow } else { 0.0 } + if rt { grow } else { 0.0 },
                     cell + if u { grow } else { 0.0 } + if d { grow } else { 0.0 },
                 );
-                self.cv.fill_rrect4(rect, [corner(l, u), corner(rt, u), corner(rt, d), corner(l, d)], ink_at(x as f32 + 0.5, y as f32 + 0.5));
+                self.cv.fill_rrect4(rect, [corner(l, u), corner(rt, u), corner(rt, d), corner(l, d)], color);
             }
         }
 
-        // The three corner marks: a ring and a round core (the proportions stay 1:1:3:1:1). The ring's
-        // corners are only softened a little: readers look for its straight edges, and a rounder ring
-        // stops them from finding the code (checked in tests/window.rs with an independent decoder).
-        for (fx, fy) in [(0usize, 0usize), (n - 7, 0), (0, n - 7)] {
+        // The three corner marks: a ring and a core that is a shape of its own (the proportions stay
+        // 1:1:3:1:1). The ring's corners are only softened a little: readers look for its straight
+        // edges, and a rounder ring stops them from finding the code (tests/window.rs checks it).
+        for (k, (fx, fy)) in [(0usize, 0usize), (n - 7, 0), (0, n - 7)].into_iter().enumerate() {
             let at = |c: f32| (x0 + (fx as f32 + c) * cell, y0 + (fy as f32 + c) * cell);
+            let color = ink_at(fx as f32 + 3.5, fy as f32 + 3.5);
             let (ax, ay) = at(0.0);
-            self.cv.fill_rrect(Rect::new(ax, ay, 7.0 * cell, 7.0 * cell), 0.6 * cell, ink_at(fx as f32 + 3.5, fy as f32 + 3.5));
+            self.cv.fill_rrect(Rect::new(ax, ay, 7.0 * cell, 7.0 * cell), 0.6 * cell, color);
             let (bx, by) = at(1.0);
-            self.cv.fill_rrect(Rect::new(bx, by, 5.0 * cell, 5.0 * cell), 0.25 * cell, paper);
-            let (cx, cy) = at(2.0);
-            let (mx, my, color) = (cx + 1.5 * cell, cy + 1.5 * cell, ink_at(fx as f32 + 3.5, fy as f32 + 3.5));
-            // Each corner has its own shape from the brand's family: the cookie, a clover, a soft triangle.
-            match (fx > 0) as u8 + 2 * (fy > 0) as u8 {
-                0 => self.cv.fill_cookie(mx, my, 1.8 * cell, 0.0, 0.0, color),
-                1 => self.cv.fill_flower(mx, my, 2.1 * cell, 4, 0.28, std::f32::consts::FRAC_PI_4, color),
-                _ => self.cv.fill_flower(mx, my, 2.2 * cell, 3, 0.2, -std::f32::consts::FRAC_PI_2, color),
+            self.cv.fill_rrect(Rect::new(bx, by, 5.0 * cell, 5.0 * cell), 0.25 * cell, PAPER);
+            let (mx, my) = at(3.5);
+            let angle = self.qr_angle(k as u32);
+            // A soft triangle, a five-lobed flower and a seven-lobed one.
+            match k {
+                0 => self.cv.fill_flower(mx, my, 2.2 * cell, 3, 0.2, angle - FRAC_PI_2, color),
+                1 => self.cv.fill_flower(mx, my, 2.15 * cell, 5, 0.2, angle, color),
+                _ => self.cv.fill_flower(mx, my, 2.1 * cell, 7, 0.14, angle, color),
             }
         }
-
-        // The brand's shape in the middle, on a round patch of paper.
-        let (mx, my) = (x0 + mid * cell, y0 + mid * cell);
-        self.cv.fill_circle(mx, my, (clear + 0.3) * cell, paper);
-        self.cv.fill_cookie(mx, my, clear * cell * 0.98, 0.0, 0.0, ink_b);
-        crate::logo::draw_mic(&mut self.cv, mx, my, clear * cell * 1.0, paper, 0.0);
     }
 }

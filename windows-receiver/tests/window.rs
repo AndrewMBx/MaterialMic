@@ -906,33 +906,62 @@ fn preview_the_gate_meter_at_low_and_high_levels_and_the_audio_tile_hover() {
     save(&screen, "tile_hover_arrow");
 }
 
-#[test]
-fn the_add_device_dialog_draws_a_code_a_camera_can_read_in_light_and_dark() {
+/// Decodes the code drawn in the window, or panics.
+fn read_code(screen: &Screen) -> String {
+    let (w, h) = (screen.cv.width() as usize, screen.cv.height() as usize);
+    let data = screen.cv.pixmap().data().to_vec();
+    let mut img = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| {
+        let i = (y * w + x) * 4;
+        ((data[i] as u32 * 30 + data[i + 1] as u32 * 59 + data[i + 2] as u32 * 11) / 100) as u8
+    });
+    let grids = img.detect_grids();
+    assert_eq!(grids.len(), 1, "one code found");
+    grids[0].decode().expect("the code decodes").1
+}
+
+fn qr_snapshot() -> (materialmic::app::Snapshot, String) {
     use materialmic::app::QrView;
     use materialmic::qrpair::{modules, Offer, QrSession};
     let session = QrSession::new();
     let offer = Offer::new(&session, "00112233445566778899aabbccddeeff", "Meu PC", 51234, vec!["192.168.0.12".parse().unwrap(), "10.0.0.7".parse().unwrap()]);
     let link = offer.to_link();
     let (width, squares) = modules(&link).unwrap();
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.qr = Some(QrView { width, modules: std::sync::Arc::new(squares) });
+    (snap, link)
+}
+
+#[test]
+fn the_add_device_dialog_draws_a_code_a_camera_can_read_in_light_and_dark() {
     for dark in [false, true] {
-        let mut snap = demo_snapshot();
-        snap.phone = None;
-        snap.qr = Some(QrView { width, modules: std::sync::Arc::new(squares.clone()) });
+        let (snap, link) = qr_snapshot();
         let mut screen = Screen::sized(snap, DEFAULT_SIZE, dark);
         screen.ui.open_qr_for_tests();
         settle(&mut screen);
         save(&screen, if dark { "qr_dark" } else { "qr_light" });
-        let (w, h) = (screen.cv.width() as usize, screen.cv.height() as usize);
-        let data = screen.cv.pixmap().data().to_vec();
-        let mut img = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| {
-            let i = (y * w + x) * 4;
-            ((data[i] as u32 * 30 + data[i + 1] as u32 * 59 + data[i + 2] as u32 * 11) / 100) as u8
-        });
-        let grids = img.detect_grids();
-        assert_eq!(grids.len(), 1, "one code found (dark = {dark})");
-        let (_, text) = grids[0].decode().expect("the code decodes");
-        assert_eq!(text, link, "it carries the link (dark = {dark})");
+        assert_eq!(read_code(&screen), link, "it carries the link (dark = {dark})");
     }
+}
+
+#[test]
+fn the_code_still_reads_after_its_shapes_have_turned() {
+    let (snap, link) = qr_snapshot();
+    let mut screen = Screen::new(snap);
+    screen.ui.open_qr_for_tests();
+    let frame = |screen: &mut Screen, reduce_motion: bool| {
+        screen.frame(Input { dt: 0.25, mouse: (5.0, 300.0), reduce_motion, ..Input::default() });
+    };
+    // Twenty seconds in which shapes turn now and then (every turn is a quarter turn clockwise)...
+    for _ in 0..80 {
+        frame(&mut screen, false);
+    }
+    assert!(screen.ui.qr_turns_for_tests() >= 4, "turns: {}", screen.ui.qr_turns_for_tests());
+    // ...and then they are all where they were headed.
+    frame(&mut screen, true);
+    frame(&mut screen, true);
+    save(&screen, "qr_turned");
+    assert_eq!(read_code(&screen), link);
 }
 
 #[test]
@@ -955,7 +984,7 @@ fn phones_found_on_the_network_are_listed_and_can_be_invited() {
     screen.ui.open_qr_for_tests();
     settle(&mut screen);
     save(&screen, "qr_phones");
-    let actions = screen.click((642.0, 339.0));
+    let actions = screen.click((638.0, 297.0));
     assert!(actions.contains(&Action::Invite("p1".into())), "got {actions:?}");
 
     // While one is being asked its button gives way to a note, and a refusal shows under it.

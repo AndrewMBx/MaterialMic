@@ -64,6 +64,31 @@ import io.github.andrewmbx.materialmic.audio.MicSettings
 import io.github.andrewmbx.materialmic.net.LinkStatus
 import io.github.andrewmbx.materialmic.settings.SettingsHub
 
+/**
+ * Reads the PC's QR code. Google's scanner opens over the app (it needs no camera permission) and
+ * hands back the link; without it (a phone with no Google services) the camera app is opened, which
+ * reads the code and opens this app with the same link.
+ */
+private fun scanQr(context: android.content.Context, onLink: (String?) -> Unit) {
+    val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+        .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
+        .build()
+    com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options)
+        .startScan()
+        .addOnSuccessListener { onLink(it.rawValue) }
+        .addOnFailureListener { error ->
+            // Closing the scanner is not a failure to react to; anything else falls back to the camera app.
+            if (error is com.google.mlkit.common.MlKitException && error.errorCode == com.google.mlkit.common.MlKitException.CODE_SCANNER_CANCELLED) return@addOnFailureListener
+            try {
+                context.startActivity(
+                    Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (e: android.content.ActivityNotFoundException) {
+                // No camera app either.
+            }
+        }
+}
+
 @Composable
 fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val context = LocalContext.current
@@ -333,17 +358,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                                 if (capture.running) MicCaptureService.start(context)
                             },
                             onPair = { viewModel.pairWith(it) },
-                            onScanQr = {
-                                // The camera app reads the code and opens this app with it.
-                                try {
-                                    context.startActivity(
-                                        Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                    )
-                                } catch (e: android.content.ActivityNotFoundException) {
-                                    // No camera app.
-                                }
-                            },
+                            onScanQr = { scanQr(context) { viewModel.pairWithLink(it) } },
                         )
                     }
                 }

@@ -185,12 +185,12 @@ fn pairing_by_qr_code_refuses_a_phone_that_did_not_see_the_code() {
 }
 
 #[test]
-fn pairing_by_qr_code_can_be_refused_on_the_pc() {
+fn pairing_by_qr_code_asks_nothing_on_the_pc_because_the_code_was_the_yes() {
+    // The PC's dialog would say no to everyone, and is never asked.
     let rig = start(false);
     let offer = new_offer(&rig);
-    let (answer, phone) = pair_qr(rig.port, &offer, offer.token);
-    assert_eq!(answer["t"], "pair_no");
-    assert!(phone.is_none());
+    let (_, phone) = pair_qr(rig.port, &offer, offer.token);
+    assert!(phone.is_some(), "the code was the yes");
 }
 
 struct Session {

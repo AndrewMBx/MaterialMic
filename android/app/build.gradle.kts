@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.andrewmbx.materialmic"
         minSdk = 30
         targetSdk = 36
-        versionCode = 49
-        versionName = "0.0.52"
+        versionCode = 50
+        versionName = "0.0.53"
         manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
@@ -89,6 +89,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // A second way to find the PC on the network, for when Android's own search misses it.
     implementation("org.jmdns:jmdns:3.5.9")
+    // Reads the PC's QR code inside the app: Google's scanner module (no camera permission, no code of ours).
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     testImplementation(libs.junit)
 }

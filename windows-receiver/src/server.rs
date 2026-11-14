@@ -344,13 +344,10 @@ impl Server {
         OsRng.fill_bytes(&mut n_b);
         let (key, transcript) = qrpair::pairing_key(z.raw_secret_bytes(), &pk_a, &session.pk, &n_a, &n_b, &session.token);
 
-        // The phone that scanned is waiting; the person has up to a minute to say yes.
+        // The code on the PC's screen is the PC's yes: whoever read it is let in, so nothing is asked
+        // here. (`pairq_wait` is still sent first, so a phone can show that it is waiting.)
         write_json(&mut conn, None, &json!({"t":"pairq_wait"}))?;
-        conn.set_read_timeout(Some(Duration::from_secs(90)))?;
-        if !self.ui.confirm_pairing(&phone_name, "") {
-            write_json(&mut conn, None, &json!({"t":"pair_no"}))?;
-            bail!("pairing was refused on the PC");
-        }
+        conn.set_read_timeout(Some(Duration::from_secs(30)))?;
         write_json(
             &mut conn,
             None,

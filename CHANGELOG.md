@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.89] - 2026-11-14
+
+### Windows (0.0.73)
+- **Reading the QR code asks nothing on the PC:** the code on the screen is the yes.
+- **The code is purple whatever the accent** (it is the brand's), with no mark in the middle. Squares that
+  stand alone are shapes of the brand's family (circle, soft square, flowers of 3 to 9 lobes), no two
+  next to each other alike; each corner mark has its own shape. Now and then, at no fixed rhythm, one
+  shape takes a clockwise quarter turn with a spring. Tests decode it at rest and after many turns.
+- The "add device" window has less text and a clearer order: a title, two ways with one short line each
+  ("Escanear o código", "Celulares na rede"), the phones listed with the simple phone icon.
+
+### Android (0.0.53)
+- **"Ler QR code" reads the code inside the app** (Google's scanner, no camera permission); without it the
+  camera app opens, as before.
+
 ## [0.0.88] - 2026-11-14
 
 ### Android (0.0.52)

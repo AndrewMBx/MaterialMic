@@ -206,6 +206,12 @@ pub struct Ui {
     /// How many phones were paired when that dialog opened: one more means the new device is in,
     /// and the dialog goes away (a phone the person picked here never asks anything on the PC).
     qr_known: Option<usize>,
+    /// The shapes of the code that have turned, and how many quarter turns each has made (every
+    /// turn is clockwise, with a spring). The clock and the next turn's time are in seconds.
+    qr_turns: HashMap<u32, u32>,
+    qr_clock: f32,
+    qr_next: f32,
+    qr_rng: u64,
     /// 0 is the main window, 1 the audio treatment.
     page: u8,
     /// In the advanced audio page: which tab (0 equalizer, 1 gate, 2 compressor, 3 suppressor), and the equalizer band being edited.
@@ -391,6 +397,10 @@ impl Ui {
             qr_open: false,
             qr_pairing: false,
             qr_known: None,
+            qr_turns: HashMap::new(),
+            qr_clock: 0.0,
+            qr_next: 0.0,
+            qr_rng: 0x9E37_79B9_7F4A_7C15,
             prefs_open: false,
             capturing: None,
             prefs_page: 0,
@@ -558,6 +568,11 @@ impl Ui {
     }
 
     /// Shows a page without a click (for the picture tests).
+    /// How many quarter turns the code's shapes have made so far.
+    pub fn qr_turns_for_tests(&self) -> u32 {
+        self.qr_turns.values().sum()
+    }
+
     pub fn open_qr_for_tests(&mut self) {
         self.qr_open = true;
     }

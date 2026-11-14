@@ -62,14 +62,14 @@ turn and checks the key it receives against `fp`.
 1. phone → PC `{"t":"pairq","id":…,"name":…,"pk":b64(pkA),"n":b64(nA),"mac":b64(HMAC-SHA256(token, "mm1 qr1" || pkA || nA))}`.
    The PC answers `{"t":"error","code":"qr_none"|"qr_expired"|"qr_wrong"}` if it has no code open, the code
    timed out or ran out of tries, or the mac is wrong. A code works once.
-2. PC → phone `{"t":"pairq_wait"}`. The PC asks its person "pair with this phone?"; on no, `{"t":"pair_no"}`.
+2. PC → phone `{"t":"pairq_wait"}`. Nothing is asked on the PC: the code on its screen was the yes.
 3. PC → phone `{"t":"pairq2","id":…,"name":…,"pk":b64(pkB),"n":b64(nB),"mac":b64(HMAC-SHA256(key, "mm1 qr2" || transcript))}`
    with `transcript = pkA || pkB || nA || nB`,
    `key = HKDF-SHA256(ikm = Z, salt = pkA || pkB || nA || nB || token, info = "mm1 pairing key qr", 32 bytes)`.
 4. The phone checks `SHA-256(pkB)[..16] == fp` and the mac, then sends `{"t":"pair_ok"}`; both store `key`.
 
-The token proves the phone saw the screen and the fingerprint proves the PC is the one that showed it, so
-no digits are compared. The pairing key is the same kind as in the code flow: sessions work as below.
+The token proves the phone saw the screen (that is the PC's yes) and the fingerprint proves the PC is the
+one that showed it, so no digits are compared and nobody confirms anything. The pairing key is the same kind as in the code flow: sessions work as below.
 
 ### Pairing from the PC (the PC finds the phone)
 
