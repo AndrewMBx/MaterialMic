@@ -12,7 +12,8 @@ The project uses `0.0.x` versions until the first usable release (`0.1.0`).
   package from vb-audio.com and opens VB-Audio's own installer, which asks Windows for permission. If the
   download fails, the install goes on and the app keeps its own button for it.
 - **The shapes of the code turn more often**, and the three corner marks and the middle one are the ones
-  that turn most.
+  that turn most. The corner rings have square corners again: with rounded ones the code failed to read
+  in about one test in ten.
 
 ## [0.0.91] - 2026-11-14
 

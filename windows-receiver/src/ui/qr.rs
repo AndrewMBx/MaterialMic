@@ -210,7 +210,7 @@ impl Frame<'_> {
         let mid = n as f32 / 2.0;
         let in_centre = |x: usize, y: usize| {
             let (dx, dy) = (x as f32 + 0.5 - mid, y as f32 + 0.5 - mid);
-            dx * dx + dy * dy <= 3.3 * 3.3
+            dx * dx + dy * dy <= 2.6 * 2.6
         };
         let lone = |x: usize, y: usize| {
             let (xi, yi) = (x as isize, y as isize);
@@ -265,16 +265,16 @@ impl Frame<'_> {
             }
         }
 
-        // The three corner marks: a ring and a core that is a shape of its own (the proportions stay
-        // 1:1:3:1:1). The ring's corners are only softened a little: readers look for its straight
-        // edges, and a rounder ring stops them from finding the code (tests/window.rs checks it).
+        // The three corner marks: a square ring and a core that is a shape of its own (the proportions stay
+        // 1:1:3:1:1). The ring keeps sharp corners: readers look for its straight
+        // edges, and even a little rounding made the test reader fail on about one code in ten.
         for (k, (fx, fy)) in [(0usize, 0usize), (n - 7, 0), (0, n - 7)].into_iter().enumerate() {
             let at = |c: f32| (x0 + (fx as f32 + c) * cell, y0 + (fy as f32 + c) * cell);
             let color = ink_at(fx as f32 + 3.5, fy as f32 + 3.5);
             let (ax, ay) = at(0.0);
-            self.cv.fill_rrect(Rect::new(ax, ay, 7.0 * cell, 7.0 * cell), 0.6 * cell, color);
+            self.cv.fill_rrect(Rect::new(ax, ay, 7.0 * cell, 7.0 * cell), 0.0, color);
             let (bx, by) = at(1.0);
-            self.cv.fill_rrect(Rect::new(bx, by, 5.0 * cell, 5.0 * cell), 0.25 * cell, PAPER);
+            self.cv.fill_rrect(Rect::new(bx, by, 5.0 * cell, 5.0 * cell), 0.0, PAPER);
             let (mx, my) = at(3.5);
             let angle = self.qr_angle(k as u32);
             // A soft triangle, a five-lobed flower and a seven-lobed one.
@@ -290,8 +290,8 @@ impl Frame<'_> {
         let (cx, cy) = (x0 + mid * cell, y0 + mid * cell);
         let color = ink_at(mid, mid);
         let angle = self.qr_angle(centre_key);
-        self.cv.fill_circle(cx, cy, 3.5 * cell, PAPER);
-        self.cv.fill_flower(cx, cy, 2.9 * cell, 8, 0.16, angle, color);
-        self.cv.fill_flower(cx, cy, 1.25 * cell, 4, 0.3, -angle + FRAC_PI_2 / 2.0, PAPER);
+        self.cv.fill_circle(cx, cy, 2.8 * cell, PAPER);
+        self.cv.fill_flower(cx, cy, 2.35 * cell, 8, 0.16, angle, color);
+        self.cv.fill_flower(cx, cy, 1.0 * cell, 4, 0.3, -angle + FRAC_PI_2 / 2.0, PAPER);
     }
 }
