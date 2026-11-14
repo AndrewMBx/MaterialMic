@@ -15,22 +15,32 @@ import io.github.andrewmbx.materialmic.audio.InputDevice
 import io.github.andrewmbx.materialmic.audio.MicSettings
 import io.github.andrewmbx.materialmic.net.Discovery
 import io.github.andrewmbx.materialmic.net.FoundPc
+import io.github.andrewmbx.materialmic.net.PairFail
 import io.github.andrewmbx.materialmic.net.PairedPc
 import io.github.andrewmbx.materialmic.net.PairingClient
+import io.github.andrewmbx.materialmic.net.PairingException
 import io.github.andrewmbx.materialmic.net.PairingStore
+import io.github.andrewmbx.materialmic.net.QrOffer
+import io.github.andrewmbx.materialmic.net.WakeListener
 import io.github.andrewmbx.materialmic.settings.SettingsHub
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the pairing dialog shows. */
 sealed interface PairingUi {
     data object Idle : PairingUi
+
+    /** Waiting for the PC (its person has to say yes there). */
     data class Connecting(val pcName: String) : PairingUi
-    data class Confirm(val pcName: String, val code: String) : PairingUi
-    data class Failed(val pcName: String) : PairingUi
+
+    /** A PC that was picked on the PC itself asks to pair: this phone's person says yes or no. */
+    data class Invite(val pcName: String) : PairingUi
+
+    data class Failed(val pcName: String, val reason: PairFail = PairFail.OTHER) : PairingUi
 }
 
 class MicViewModel(application: Application) : AndroidViewModel(application) {
@@ -38,7 +48,7 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
     private val audioManager = application.getSystemService(AudioManager::class.java)
     private val pairingStore = PairingStore(application)
     private val discovery = Discovery(application)
-    private var pendingAnswer: CompletableDeferred<Boolean>? = null
+    private var inviteAnswer: CompletableDeferred<Boolean>? = null
 
     val settings: StateFlow<MicSettings> = SettingsHub.settings
     val nearby: StateFlow<Map<String, FoundPc>> = discovery.found
@@ -77,31 +87,67 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopDiscovery() = discovery.stop()
 
+    /** Pairs with a PC found on the network. The person says yes on the PC. */
     fun pairWith(pc: FoundPc) {
         if (pairing != PairingUi.Idle) return
-        pairing = PairingUi.Connecting(pc.name)
+        launchPairing(pc.name) { PairingClient.pair(pc.host, pc.port, pairingStore) }
+    }
+
+    /** Pairs with the PC whose code was scanned (the link the camera opened). */
+    fun pairWithLink(link: String?) {
+        val offer = QrOffer.parse(link) ?: return
+        if (pairing != PairingUi.Idle) return
+        launchPairing(offer.name.ifBlank { "PC" }) { PairingClient.pairQr(offer, pairingStore) }
+    }
+
+    private fun launchPairing(pcName: String, work: () -> Unit) {
+        pairing = PairingUi.Connecting(pcName)
         viewModelScope.launch(Dispatchers.IO) {
-            try {
-                PairingClient.pair(pc.host, pc.port, pairingStore) { name, code ->
-                    val answer = CompletableDeferred<Boolean>()
-                    pendingAnswer = answer
-                    pairing = PairingUi.Confirm(name, code)
-                    runBlocking { answer.await() }
-                }
+            pairing = try {
+                work()
                 refreshPcs()
-                pairing = PairingUi.Idle
+                PairingUi.Idle
+            } catch (e: PairingException) {
+                PairingUi.Failed(pcName, e.reason)
             } catch (e: Exception) {
-                pairing = PairingUi.Failed(pc.name)
-            } finally {
-                pendingAnswer = null
+                PairingUi.Failed(pcName)
             }
         }
     }
 
-    /** The person says whether the code on the phone matches the one on the PC. */
-    fun answerPairing(matches: Boolean) {
-        pendingAnswer?.complete(matches)
-        if (!matches) pairing = PairingUi.Idle
+    /**
+     * The screen for adding a PC is open (or not): this phone says so on the network, so a PC can list
+     * it by name and invite it, and the invitation is asked about here.
+     */
+    fun setAddingPc(open: Boolean) {
+        WakeListener.inviteHandler = if (open) ::onInvite else null
+        WakeListener.setPairing(open)
+    }
+
+    /** Runs on the listener's thread: asks the person and, on yes, pairs with the PC that asked. */
+    private fun onInvite(invite: WakeListener.PcInvite): Boolean {
+        // Only a PC this phone also sees on the network, at the address the invitation came from.
+        val seen = nearby.value[invite.id]
+        if (seen == null || seen.host != invite.host || pairing != PairingUi.Idle) return false
+        val answer = CompletableDeferred<Boolean>()
+        inviteAnswer = answer
+        pairing = PairingUi.Invite(invite.name)
+        val allowed = try {
+            runBlocking { withTimeoutOrNull(75_000) { answer.await() } } == true
+        } finally {
+            inviteAnswer = null
+        }
+        if (allowed) {
+            launchPairing(invite.name) { PairingClient.pair(invite.host, invite.port, pairingStore) }
+        } else if (pairing is PairingUi.Invite) {
+            pairing = PairingUi.Idle
+        }
+        return allowed
+    }
+
+    /** The person says whether this phone may pair with the PC that invited it. */
+    fun answerInvite(allow: Boolean) {
+        inviteAnswer?.complete(allow)
     }
 
     fun dismissPairing() {
@@ -142,6 +188,7 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        setAddingPc(false)
         audioManager.unregisterAudioDeviceCallback(deviceCallback)
         discovery.stop()
     }

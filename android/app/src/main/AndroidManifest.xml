@@ -24,10 +24,28 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- The QR code on the PC is this web address: the camera opens the app with it (checked
+                 against /.well-known/assetlinks.json on the site, see the site folder). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="materialmic.pages.dev" android:pathPrefix="/p" />
+            </intent-filter>
+
+            <!-- The same code as an app-only link (the website's page hands it over this way). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="materialmic" android:host="p" />
             </intent-filter>
         </activity>
 

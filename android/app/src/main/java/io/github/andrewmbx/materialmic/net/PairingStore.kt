@@ -19,9 +19,23 @@ class PairingStore(context: Context) {
             return id
         }
 
-    /** The name this phone shows to PCs: what the person typed, or else the phone model. */
+    private val resolver = context.applicationContext.contentResolver
+
+    /**
+     * The name this phone shows to PCs: what the person typed, or else the name the phone has in its
+     * settings ("Galaxy S20 FE"), or else the model code.
+     */
     val phoneName: String
-        @Synchronized get() = prefs.getString(KEY_PHONE_NAME, null)?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android"
+        @Synchronized get() = prefs.getString(KEY_PHONE_NAME, null)?.takeIf { it.isNotBlank() }
+            ?: deviceName()
+            ?: Build.MODEL ?: "Android"
+
+    /** The name in the phone's settings (readable without any permission), if it has one. */
+    private fun deviceName(): String? = try {
+        android.provider.Settings.Global.getString(resolver, "device_name")?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+    } catch (e: Exception) {
+        null
+    }
 
     /** An empty name goes back to the phone model. */
     @Synchronized

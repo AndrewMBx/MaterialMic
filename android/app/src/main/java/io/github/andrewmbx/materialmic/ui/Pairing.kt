@@ -1,25 +1,22 @@
 package io.github.andrewmbx.materialmic.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
 import io.github.andrewmbx.materialmic.R
+import io.github.andrewmbx.materialmic.net.PairFail
 
-/** The pairing steps: connecting, "does this code match?", or a failure. */
+/**
+ * The pairing steps: waiting for the PC (its person says yes there), a PC that asks to pair with this
+ * phone, or a failure. There is no code to compare: the PC shows this phone's name and the phone only waits.
+ */
 @Composable
 internal fun PairingDialog(
     state: PairingUi,
-    onMatch: () -> Unit,
-    onNoMatch: () -> Unit,
+    onAllow: () -> Unit,
+    onDeny: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     when (state) {
@@ -32,34 +29,34 @@ internal fun PairingDialog(
             confirmButton = {},
         )
 
-        is PairingUi.Confirm -> AlertDialog(
-            onDismissRequest = onNoMatch,
+        is PairingUi.Invite -> AlertDialog(
+            onDismissRequest = onDeny,
             title = { Text(state.pcName) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.pair_compare))
-                    Text(
-                        text = state.code,
-                        fontSize = 44.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
+            text = { Text(stringResource(R.string.pair_invite)) },
             confirmButton = {
-                TextButton(onClick = onMatch) { Text(stringResource(R.string.pair_match)) }
+                TextButton(onClick = onAllow) { Text(stringResource(R.string.pair_allow)) }
             },
             dismissButton = {
-                TextButton(onClick = onNoMatch) { Text(stringResource(R.string.pair_no_match)) }
+                TextButton(onClick = onDeny) { Text(stringResource(R.string.pair_deny)) }
             },
         )
 
         is PairingUi.Failed -> AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(state.pcName) },
-            text = { Text(stringResource(R.string.pair_failed)) },
+            text = {
+                Text(
+                    stringResource(
+                        when (state.reason) {
+                            PairFail.UNREACHABLE -> R.string.pair_fail_unreachable
+                            PairFail.EXPIRED -> R.string.pair_fail_expired
+                            PairFail.REFUSED -> R.string.pair_fail_refused
+                            PairFail.NOT_THE_PC -> R.string.pair_fail_not_pc
+                            PairFail.OTHER -> R.string.pair_failed
+                        },
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.pair_ok)) }
             },

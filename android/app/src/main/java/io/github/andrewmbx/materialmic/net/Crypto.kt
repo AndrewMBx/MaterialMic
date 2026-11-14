@@ -85,6 +85,25 @@ object Crypto {
 
     fun commitment(pk: ByteArray, nonce: ByteArray): ByteArray = sha256(pk + nonce)
 
+    // ---- Pairing by QR code (docs/PROTOCOL.md) ----
+
+    /** The first 16 bytes of the key's SHA-256: what the code carries to say which key is the PC's. */
+    fun fingerprint(pk: ByteArray): ByteArray = sha256(pk).copyOf(16)
+
+    /** The phone's proof that it saw the code: a MAC under the secret that was in it. */
+    fun qrRequestMac(token: ByteArray, pkA: ByteArray, nA: ByteArray): ByteArray =
+        hmac(token, "mm1 qr1".toByteArray() + pkA + nA)
+
+    class QrKey(val key: ByteArray, val transcript: ByteArray)
+
+    fun qrPairingKey(z: ByteArray, pkA: ByteArray, pkB: ByteArray, nA: ByteArray, nB: ByteArray, token: ByteArray): QrKey {
+        val transcript = pkA + pkB + nA + nB + token
+        return QrKey(hkdf(z, transcript, "mm1 pairing key qr".toByteArray(), 32), transcript)
+    }
+
+    /** The PC's proof that it has the key the code was made for. */
+    fun qrReplyMac(key: ByteArray, transcript: ByteArray): ByteArray = hmac(key, "mm1 qr2".toByteArray() + transcript)
+
     // ---- P-256 ----
 
     private val curve: ECParameterSpec by lazy {

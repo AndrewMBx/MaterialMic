@@ -15,6 +15,9 @@ import java.security.MessageDigest
  * Lets a paired PC ask this phone to connect. The phone announces itself on the network
  * (`_materialmic-phone._tcp`) and answers a small, signed request (see docs/PROTOCOL.md).
  * It does nothing else, so staying "ready" costs almost no battery.
+ *
+ * While the person is on the "add a PC" screen it also says so (`pair=1`), so a PC can list this
+ * phone and invite it to pair (see [setPairing] and docs/PROTOCOL.md).
  */
 @Suppress("DEPRECATION")
 class WakeListener(
@@ -29,6 +32,9 @@ class WakeListener(
     private var registration: NsdManager.RegistrationListener? = null
     private var multicast: WifiManager.MulticastLock? = null
 
+    /** The announcement is being replaced (its text changed): register again once the old one is gone. */
+    private var replacing = false
+
     @Synchronized
     fun start() {
         if (server != null) return
@@ -40,18 +46,33 @@ class WakeListener(
                 it.setReferenceCounted(false)
                 it.acquire()
             }
+        register(socket.localPort)
+        synchronized(instances) { instances += this }
+        thread = Thread({ acceptLoop(socket) }, "MaterialMic-ready").also { it.start() }
+    }
+
+    private fun register(port: Int) {
         val info = NsdServiceInfo().apply {
             serviceName = store.phoneId
             serviceType = SERVICE_TYPE
-            port = socket.localPort
+            this.port = port
             setAttribute("v", "1")
             setAttribute("id", store.phoneId)
             setAttribute("name", store.phoneName)
+            if (pairing) setAttribute("pair", "1")
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) = Unit
             override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) = Unit
-            override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
+            override fun onServiceUnregistered(info: NsdServiceInfo) {
+                synchronized(this@WakeListener) {
+                    val again = server?.localPort
+                    if (replacing && again != null) {
+                        replacing = false
+                        register(again)
+                    }
+                }
+            }
             override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) = Unit
         }
         registration = listener
@@ -60,11 +81,27 @@ class WakeListener(
         } catch (e: IllegalArgumentException) {
             registration = null
         }
-        thread = Thread({ acceptLoop(socket) }, "MaterialMic-ready").also { it.start() }
+    }
+
+    /** The announcement says something different now (the pairing flag changed): say it again. */
+    @Synchronized
+    private fun announceAgain() {
+        val old = registration ?: return
+        val port = server?.localPort ?: return
+        replacing = true
+        registration = null
+        try {
+            nsd.unregisterService(old)
+        } catch (e: IllegalArgumentException) {
+            replacing = false
+            register(port)
+        }
     }
 
     @Synchronized
     fun stop() {
+        synchronized(instances) { instances -= this }
+        replacing = false
         registration?.let {
             try {
                 nsd.unregisterService(it)
@@ -115,7 +152,14 @@ class WakeListener(
         } catch (e: SocketTimeoutException) {
             return
         }
-        if (request.optString("t") != "wake") return
+        when (request.optString("t")) {
+            "invite" -> {
+                handleInvite(client, output, request)
+                return
+            }
+            "wake" -> Unit
+            else -> return
+        }
         val pcId = request.optString("pc")
         val port = request.optInt("port", -1)
         val pc = store.pcs().firstOrNull { it.id == pcId }
@@ -134,7 +178,57 @@ class WakeListener(
         onWake(pc, InetSocketAddress(host, port))
     }
 
+    /**
+     * A PC the person picked on the PC asks this phone to pair. Only answered while the "add a PC"
+     * screen is open; the person says yes or no (see [inviteHandler]), then the phone calls the PC.
+     */
+    private fun handleInvite(client: Socket, output: java.io.OutputStream, request: JSONObject) {
+        val handler = inviteHandler
+        val pcId = request.optString("pc")
+        val port = request.optInt("port", -1)
+        val host = (client.remoteSocketAddress as? InetSocketAddress)?.address?.hostAddress
+        if (!pairing || handler == null || pcId.isBlank() || port !in 1..65535 || host == null) {
+            Wire.write(output, JSONObject().put("t", "error").put("code", "denied"))
+            return
+        }
+        // The person has a minute to answer.
+        client.soTimeout = 80_000
+        val invite = PcInvite(pcId, request.optString("name").ifBlank { "PC" }.take(40), host, port)
+        val allowed = try {
+            handler(invite)
+        } catch (e: Exception) {
+            false
+        }
+        val answer = JSONObject().put("t", if (allowed) "ok" else "error")
+        if (!allowed) answer.put("code", "declined")
+        Wire.write(output, answer)
+    }
+
+    /** A PC that invited this phone to pair: its id and name, and where to call it. */
+    data class PcInvite(val id: String, val name: String, val host: String, val port: Int)
+
     companion object {
         const val SERVICE_TYPE = "_materialmic-phone._tcp."
+
+        private val instances = mutableSetOf<WakeListener>()
+
+        /** The "add a PC" screen is open: announce it, and answer invitations. */
+        @Volatile
+        private var pairing = false
+
+        /**
+         * Called on the listener's own thread with an invitation; returns true if the person said
+         * yes (it may block until they do). Set by the screen that asks.
+         */
+        @Volatile
+        var inviteHandler: ((PcInvite) -> Boolean)? = null
+
+        /** Turns the "open to pairing" announcement on or off, for every listener that runs. */
+        fun setPairing(on: Boolean) {
+            if (pairing == on) return
+            pairing = on
+            val running = synchronized(instances) { instances.toList() }
+            running.forEach { it.announceAgain() }
+        }
     }
 }

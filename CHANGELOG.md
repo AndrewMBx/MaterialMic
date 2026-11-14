@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.88] - 2026-11-14
+
+### Android (0.0.52)
+- **Pairing by QR code:** pointing the camera at the code on the PC opens Material Mic and pairs (the
+  app claims `materialmic.pages.dev/p`, and the app-only `materialmic://p/` form too). The phone checks
+  that the PC is the one that showed the code. Errors say what happened: PC not found, code expired,
+  declined, not the PC of the code.
+- **Add PC** card on the PCs screen, with "Ler QR code" (opens the camera). While that screen is open the
+  phone also announces itself, so the PC lists it by name and can invite it; the phone asks "Este PC quer
+  parear com este celular?" and, on yes, pairs.
+- Pairing no longer asks to compare six digits on the phone: it waits for the person to accept on the PC.
+- The phone's name for PCs is now the name in its settings ("Galaxy S20 FE") instead of the model code.
+- Tests check the QR crypto and link against values produced by the PC's code.
+
 ## [0.0.87] - 2026-11-14
 
 ### Windows (0.0.72)

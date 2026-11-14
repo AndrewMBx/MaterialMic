@@ -228,6 +228,7 @@ internal fun PcScreen(
     onRenamePc: (String, String) -> Unit,
     onRenamePhone: (String) -> Unit,
     onPair: (FoundPc) -> Unit,
+    onScanQr: () -> Unit,
 ) {
     var renamingPhone by remember { mutableStateOf(false) }
     var renamingPc by remember { mutableStateOf<PairedPc?>(null) }
@@ -283,6 +284,15 @@ internal fun PcScreen(
                 Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.pc_forget))
             }
         }
+    }
+
+    SectionCard(title = stringResource(R.string.add_pc_title)) {
+        Text(
+            text = stringResource(R.string.add_pc_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FilledTonalButton(onClick = onScanQr) { Text(stringResource(R.string.add_pc_scan)) }
     }
 
     SectionCard(title = stringResource(R.string.pc_nearby)) {

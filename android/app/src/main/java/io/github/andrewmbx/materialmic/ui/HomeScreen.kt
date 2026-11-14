@@ -121,15 +121,20 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
         if (showPc) {
             viewModel.refreshPcs()
             viewModel.startDiscovery()
+            // While this screen is open the phone also tells the network it can be added from a PC.
+            viewModel.setAddingPc(true)
         }
-        onDispose { viewModel.stopDiscovery() }
+        onDispose {
+            viewModel.stopDiscovery()
+            viewModel.setAddingPc(false)
+        }
     }
     BackHandler(enabled = showPc) { showPc = false }
 
     PairingDialog(
         state = viewModel.pairing,
-        onMatch = { viewModel.answerPairing(true) },
-        onNoMatch = { viewModel.answerPairing(false) },
+        onAllow = { viewModel.answerInvite(true) },
+        onDeny = { viewModel.answerInvite(false) },
         onDismiss = { viewModel.dismissPairing() },
     )
 
@@ -328,6 +333,17 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                                 if (capture.running) MicCaptureService.start(context)
                             },
                             onPair = { viewModel.pairWith(it) },
+                            onScanQr = {
+                                // The camera app reads the code and opens this app with it.
+                                try {
+                                    context.startActivity(
+                                        Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                } catch (e: android.content.ActivityNotFoundException) {
+                                    // No camera app.
+                                }
+                            },
                         )
                     }
                 }
