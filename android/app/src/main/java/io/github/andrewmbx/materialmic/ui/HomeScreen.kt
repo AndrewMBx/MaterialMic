@@ -55,6 +55,7 @@ import kotlin.math.max
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.audio.AudioInputs
 import io.github.andrewmbx.materialmic.audio.CaptureStatus
 import io.github.andrewmbx.materialmic.audio.LiveControls
@@ -123,8 +124,17 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
         if (!showOnboarding) SettingsHub.finishOnboarding()
     }
     var permissionsTick by remember { mutableStateOf(0) }
+    // How many times a permission was asked for and still is missing. After two refusals Android
+    // stops showing its dialog, so then the app's own settings screen is the only way.
+    var permDenials by rememberSaveable { mutableStateOf(0) }
     val onboardingLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionsTick++
+        if (requiredPermissions().any { !hasPermission(context, it) }) permDenials++
+    }
+    // Coming back from the settings screen: the permission rows read the new answer.
+    LifecycleResumeEffect(Unit) {
+        permissionsTick++
+        onPauseOrDispose { }
     }
 
     val effects = remember {
@@ -196,15 +206,25 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     ) {
         if (hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
             MicCaptureService.start(context)
+        } else {
+            // Said out loud: a button that does nothing after a refusal looks broken.
+            permDenials++
+            Notices.show(R.string.perm_mic_needed)
         }
     }
 
     fun startOrRequest() {
         val missing = requiredPermissions().filter { !hasPermission(context, it) }
-        if (missing.isEmpty()) {
-            MicCaptureService.start(context)
-        } else {
-            permissionLauncher.launch(missing.toTypedArray())
+        val micMissing = !hasPermission(context, Manifest.permission.RECORD_AUDIO)
+        when {
+            missing.isEmpty() -> MicCaptureService.start(context)
+            // Only the notifications are missing: the microphone works without them.
+            !micMissing && permDenials >= 2 -> MicCaptureService.start(context)
+            permDenials >= 2 -> {
+                Notices.show(R.string.perm_mic_needed)
+                openAppInfo(context)
+            }
+            else -> permissionLauncher.launch(missing.toTypedArray())
         }
     }
 
@@ -313,7 +333,9 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
                         ),
                     onAllow = {
                         val missing = requiredPermissions().filter { !hasPermission(context, it) }
-                        if (missing.isNotEmpty()) onboardingLauncher.launch(missing.toTypedArray())
+                        if (missing.isNotEmpty()) {
+                            if (permDenials >= 2) openAppInfo(context) else onboardingLauncher.launch(missing.toTypedArray())
+                        }
                     },
                     found = nearby.values.toList(),
                     pairedNames = viewModel.pcs.map { it.name },

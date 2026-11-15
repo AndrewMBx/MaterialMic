@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.101] - 2026-11-15
+
+### Android (0.0.55)
+- **Permissions that never go silent:** after the microphone permission is refused, tapping Connect says
+  what is needed (a floating notice) instead of doing nothing, and after two refusals (when Android no
+  longer shows its dialog) it opens the app's settings. The first-run permission rows do the same, and
+  read the new answer when the person comes back from the settings screen.
+- **Texts:** the "no PC nearby" hint names Material Mic (not "the receiver"); the unmute action in the
+  notification reads "Ativar som"; "Waiting for the PC" reads the same in both notifications (pt).
+
 ## [0.0.100] - 2026-11-15
 
 ### Windows (0.0.84)

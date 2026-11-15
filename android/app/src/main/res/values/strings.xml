@@ -68,7 +68,8 @@
     <string name="pc_online">On the network</string>
     <string name="pc_forget">Forget</string>
     <string name="pc_nearby">On the network</string>
-    <string name="pc_none_nearby">Open the receiver on your PC, on the same Wi-Fi.</string>
+    <string name="pc_none_nearby">Open Material Mic on your PC, on the same Wi-Fi.</string>
+    <string name="perm_mic_needed">The microphone permission is needed to send audio. Allow it in the app's settings.</string>
     <string name="pc_pair">Pair</string>
     <string name="pair_connecting">Accept it on the PC to pair…</string>
     <string name="pair_invite">This PC wants to pair with this phone.</string>
