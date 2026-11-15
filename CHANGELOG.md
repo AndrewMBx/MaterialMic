@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.98] - 2026-11-15
+
+### Windows (0.0.82)
+- **Installer, red error page:** when something fails the whole window (panel, logo, buttons) fades to
+  red, and back to the accent color if the person tries again.
+- **Installer, closer switches:** less space between the VB-CABLE and "open when done" rows.
+- **Installer, clearer next steps:** the first step says what "Finish" does (opens the app, which lives in
+  the tray) or, with that switch off, to open it from the Start menu.
+
 ## [0.0.97] - 2026-11-15
 
 ### Windows (0.0.81)

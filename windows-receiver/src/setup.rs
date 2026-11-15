@@ -645,6 +645,30 @@ impl Setup {
         let ch_now = self.spring(4001, want_h, 170.0, 0.6, dt, &mut moving).clamp(300.0, SIZE.1);
         self.card = (cw_now, ch_now);
         self.origin = (((SIZE.0 - cw_now) / 2.0).round(), ((SIZE.1 - ch_now) / 2.0).round());
+        // An error turns the whole window red (and back, if the person tries again).
+        let bad = self.spring(4100, matches!(self.page, Page::Failed(_)) as u8 as f32, 140.0, 0.8, dt, &mut moving).clamp(0.0, 1.0);
+        let mood;
+        let pal = if bad > 0.002 {
+            let on = if pal.dark { [0x60, 0x14, 0x10, 255] } else { [255, 255, 255, 255] };
+            let mid = |a: Color, b: Color, t: f32| -> Color {
+                let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+                [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2]), 255]
+            };
+            let red = Palette {
+                primary: pal.error,
+                on_primary: on,
+                primary_container: pal.error_container,
+                on_primary_container: pal.on_error_container,
+                secondary_container: pal.error_container,
+                on_secondary_container: pal.on_error_container,
+                logo: [pal.on_error_container, pal.error, mid(pal.error_container, pal.error, 0.4), pal.error_container],
+                ..*pal
+            };
+            mood = pal.blend(&red, bad);
+            &mood
+        } else {
+            pal
+        };
         let target = self.progress;
         ease(&mut self.shown, target, 7.0, &mut moving);
         let ids = [Id::Logo, Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::S0, Id::S1, Id::S2];
@@ -795,7 +819,7 @@ impl Setup {
                     let label = if self.removing() { self.t("Pasta que será removida", "Folder that will be removed") } else { self.t("Pasta de instalação", "Install folder") };
                     let dir = self.dir_text();
                     self.info_card(cv, pal, Rect::new(x, oy, cw, 48.0), label, &dir);
-                    oy += 60.0;
+                    oy += 58.0;
                 }
                 if self.removing() {
                     self.with_rise(cv, base, 0.22);
@@ -806,8 +830,8 @@ impl Setup {
                     if self.cable_offer {
                         self.with_rise(cv, base, 0.22);
                         let (a, b) = (self.t("Instalar o VB-CABLE", "Install VB-CABLE"), self.t("Faz o celular aparecer como microfone", "Makes the phone show up as a microphone"));
-                        self.switch(cv, pal, Id::Cable, Rect::new(x, oy, cw, 48.0), a, Some(b));
-                        oy += 58.0;
+                        self.switch(cv, pal, Id::Cable, Rect::new(x, oy, cw, 44.0), a, Some(b));
+                        oy += 50.0;
                     }
                     self.with_rise(cv, base, 0.28);
                     let a = self.t("Abrir o Material Mic ao terminar", "Open Material Mic when done");
@@ -839,7 +863,11 @@ impl Setup {
                 let head = self.t("Próximos passos", "Next steps");
                 cv.text(head, x, top + 8.0, 12.0, Weight::Semi, pal.primary, Align::Left);
                 let steps = [
-                    self.t("Abra o Material Mic (fica na bandeja)", "Open Material Mic (it lives in the tray)"),
+                    if self.launch {
+                        self.t("Concluir abre o app (fica na bandeja)", "Finish opens it (it lives in the tray)")
+                    } else {
+                        self.t("Abra o Material Mic pelo Menu Iniciar", "Open Material Mic from the Start menu")
+                    },
                     self.t("No celular: Procurar meu PC ou ler o QR", "On the phone: Find my PC or scan the QR"),
                     self.t("Escolha o Material Mic como microfone", "Pick Material Mic as the microphone"),
                 ];
