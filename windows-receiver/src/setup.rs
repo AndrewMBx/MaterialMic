@@ -131,6 +131,7 @@ pub enum Cmd {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Id {
+    Logo,
     Close,
     Primary,
     Secondary,
@@ -172,7 +173,29 @@ pub struct Setup {
     was_down: bool,
     /// Eased 0..1 values: hover of each control, and the switches.
     glow: std::collections::HashMap<Id, f32>,
-    knob: std::collections::HashMap<Id, f32>,
+    /// Springs (position, speed) by name: the switches, the buttons, the logo.
+    springs: std::collections::HashMap<u32, (f32, f32)>,
+    /// Seconds since the page changed (the things on it come in one after the other).
+    page_t: f32,
+    last_page: u8,
+    confetti: Vec<Piece>,
+    /// How many quarter turns the logo was asked to make (a click on it).
+    logo_turns: f32,
+}
+
+/// A bit of confetti: a small flower that is thrown up and falls.
+#[derive(Clone, Copy)]
+struct Piece {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    angle: f32,
+    spin: f32,
+    lobes: u32,
+    size: f32,
+    tone: usize,
+    life: f32,
 }
 
 impl Setup {
@@ -196,7 +219,11 @@ impl Setup {
             pressed: None,
             was_down: false,
             glow: Default::default(),
-            knob: Default::default(),
+            springs: Default::default(),
+            page_t: 0.0,
+            last_page: 255,
+            confetti: Vec::new(),
+            logo_turns: 0.0,
         }
     }
 
@@ -219,7 +246,8 @@ impl Setup {
             (Page::Working, Kind::Uninstall) => self.t("Desinstalando…", "Uninstalling…").into(),
             (Page::Working, Kind::Update(_)) => self.t("Atualizando…", "Updating…").into(),
             (Page::Working, _) => self.t("Instalando…", "Installing…").into(),
-            (Page::Done, _) => self.t("Tudo pronto", "All done").into(),
+            (Page::Done, Kind::Uninstall) => self.t("Até logo!", "See you around!").into(),
+            (Page::Done, _) => self.t("Pronto!", "All set!").into(),
             (_, Kind::Install) => self.t("Instalar o Material Mic", "Install Material Mic").into(),
             (_, Kind::Update(_)) => self.t("Atualizar o Material Mic", "Update Material Mic").into(),
             (_, Kind::Reinstall) => self.t("O Material Mic já está instalado", "Material Mic is already installed").into(),
@@ -240,7 +268,7 @@ impl Setup {
                 Lang::Pt => format!("Versão {v} · reinstalar"),
                 Lang::En => format!("Version {v} · reinstall"),
             },
-            (Page::Done, Kind::Install) => self.t("O Material Mic está instalado.", "Material Mic is installed.").into(),
+            (Page::Done, Kind::Install) => self.t("O Material Mic está instalado. Seu celular já pode virar microfone.", "Material Mic is installed. Your phone can be a microphone now.").into(),
             (Page::Done, Kind::Uninstall) => self.t("O Material Mic foi removido.", "Material Mic was removed.").into(),
             (Page::Done, _) => match self.lang {
                 Lang::Pt => format!("O Material Mic está na versão {v}."),
@@ -248,13 +276,13 @@ impl Setup {
             },
             (Page::Failed(why), _) => why.clone(),
             (Page::Working, _) => match self.step {
-                Some(Step::Closing) => self.t("Fechando o app", "Closing the app").into(),
-                Some(Step::Copying) => self.t("Copiando os arquivos", "Copying files").into(),
-                Some(Step::Shortcuts) => self.t("Criando os atalhos", "Creating shortcuts").into(),
-                Some(Step::Registering) => self.t("Registrando no Windows", "Registering with Windows").into(),
-                Some(Step::Cable) => self.t("Preparando o VB-CABLE", "Preparing VB-CABLE").into(),
-                Some(Step::Removing) => self.t("Removendo os arquivos", "Removing files").into(),
-                None => String::new(),
+                Some(Step::Closing) => self.t("Pedindo licença ao app aberto", "Asking the open app to step aside").into(),
+                Some(Step::Copying) => self.t("Arrumando os arquivos no lugar", "Putting the files in place").into(),
+                Some(Step::Shortcuts) => self.t("Colocando no Menu Iniciar", "Adding it to the Start menu").into(),
+                Some(Step::Registering) => self.t("Avisando o Windows", "Letting Windows know").into(),
+                Some(Step::Cable) => self.t("Preparando o cabo virtual", "Getting the virtual cable ready").into(),
+                Some(Step::Removing) => self.t("Recolhendo tudo", "Tidying everything up").into(),
+                None => self.t("Começando…", "Getting started…").into(),
             },
             _ => match self.lang {
                 Lang::Pt => format!("Versão {v}"),
@@ -392,6 +420,12 @@ impl Setup {
                 Page::Failed(_) => Cmd::Retry,
                 Page::Working => Cmd::None,
             },
+            Id::Logo => {
+                // The logo does a quarter turn with a bounce, and a little confetti.
+                self.logo_turns += 1.0;
+                self.burst(14, (116.0, 128.0));
+                Cmd::None
+            }
             Id::Cable => {
                 self.cable = !self.cable;
                 Cmd::None
@@ -414,13 +448,105 @@ impl Setup {
         self.shown = 0.0;
     }
 
+
+    // ----- motion ------------------------------------------------------------------------------
+
+    /// A spring (a bouncy ease): moves the number named `key` toward `target`.
+    fn spring(&mut self, key: u32, target: f32, stiffness: f32, ratio: f32, dt: f32, moving: &mut bool) -> f32 {
+        let damping = 2.0 * ratio * stiffness.sqrt();
+        let (mut x, mut v) = self.springs.get(&key).copied().unwrap_or((target, 0.0));
+        if (target - x).abs() < 0.002 && v.abs() < 0.02 {
+            x = target;
+            v = 0.0;
+        } else {
+            let steps = (dt * 240.0).ceil().clamp(1.0, 24.0) as u32;
+            let h = dt / steps as f32;
+            for _ in 0..steps {
+                v += (stiffness * (target - x) - damping * v) * h;
+                x += v * h;
+            }
+            *moving = true;
+        }
+        self.springs.insert(key, (x, v));
+        x
+    }
+
+    /// Where the springs are now, for the things that are drawn after they moved.
+    fn at(&self, key: u32, rest: f32) -> f32 {
+        self.springs.get(&key).map(|s| s.0).unwrap_or(rest)
+    }
+
+    /// How a thing that comes in `delay` seconds after the page changed looks now: opaque from 0
+    /// to 1, and how far below its place it still is.
+    fn rise(&self, delay: f32) -> (f32, f32) {
+        let t = ((self.page_t - delay) / 0.4).clamp(0.0, 1.0);
+        // Ease out with a small overshoot.
+        let c1 = 1.4;
+        let e = 1.0 + (c1 + 1.0) * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2);
+        ((t * 1.6).clamp(0.0, 1.0), (1.0 - e) * 16.0)
+    }
+
+    fn with_rise(&self, cv: &mut Canvas, delay: f32) {
+        let (a, dy) = self.rise(delay);
+        cv.set_alpha(a);
+        cv.set_offset(0.0, dy);
+    }
+
+    fn burst(&mut self, count: usize, from: (f32, f32)) {
+        // A small, fixed set of random-looking numbers keeps the drawing the same on every run.
+        let mut seed = 0x2545_F491u32.wrapping_add(self.confetti.len() as u32 * 977).wrapping_add((self.clock * 1000.0) as u32);
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % 10_000) as f32 / 10_000.0
+        };
+        for _ in 0..count {
+            let a = -std::f32::consts::FRAC_PI_2 + (next() - 0.5) * 2.4;
+            let speed = 160.0 + next() * 260.0;
+            self.confetti.push(Piece {
+                x: from.0,
+                y: from.1,
+                vx: a.cos() * speed,
+                vy: a.sin() * speed,
+                angle: next() * 6.28,
+                spin: (next() - 0.5) * 8.0,
+                lobes: 3 + (next() * 5.0) as u32,
+                size: 5.0 + next() * 7.0,
+                tone: (next() * 5.0) as usize,
+                life: 0.0,
+            });
+        }
+    }
+
     // ----- drawing -----------------------------------------------------------------------------
 
-    /// Draws the window for `dt` seconds after the last picture.
+    /// Draws the window for `dt` seconds after the last picture. The card fills the canvas from
+    /// (0, 0) to [`SIZE`]; what is outside it (the shadow) is the caller's.
     pub fn frame(&mut self, cv: &mut Canvas, pal: &Palette, dt: f32) -> Frame {
         let dt = dt.clamp(0.0, 0.1);
         self.clock += dt;
-        let mut moving = false;
+        self.page_t += dt;
+        let kind_of = |p: &Page| match p {
+            Page::Welcome => 0u8,
+            Page::Working => 1,
+            Page::Done => 2,
+            Page::Failed(_) => 3,
+        };
+        let now_page = kind_of(&self.page);
+        let mut moving = self.page_t < 0.9;
+        if now_page != self.last_page {
+            if self.last_page != 255 {
+                self.page_t = 0.0;
+                moving = true;
+                // The logo pops in again, and the finish throws confetti.
+                self.springs.insert(1000, (0.6, 0.0));
+                if now_page == 2 {
+                    self.burst(if self.removing() { 18 } else { 44 }, (116.0, 128.0));
+                }
+            }
+            self.last_page = now_page;
+        }
         let ease = |value: &mut f32, target: f32, rate: f32, moving: &mut bool| {
             let k = 1.0 - (-dt * rate).exp();
             *value += (target - *value) * k;
@@ -430,54 +556,76 @@ impl Setup {
                 *moving = true;
             }
         };
-        // The bar catches up with the worker's number, softly.
         let target = self.progress;
         ease(&mut self.shown, target, 7.0, &mut moving);
-        let ids = [Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe];
+        let ids = [Id::Logo, Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe];
         for id in ids {
             let want = if self.hover == Some(id) { 1.0 } else { 0.0 };
             let g = self.glow.entry(id).or_insert(0.0);
             ease(g, want, 16.0, &mut moving);
         }
-        let want_cable = self.cable as u8 as f32;
-        let want_launch = self.launch as u8 as f32;
-        let want_wipe = self.wipe as u8 as f32;
-        for (id, want) in [(Id::Cable, want_cable), (Id::Launch, want_launch), (Id::Wipe, want_wipe)] {
-            let k = self.knob.entry(id).or_insert(want);
-            ease(k, want, 18.0, &mut moving);
+        // Springs: the logo's size and turn, the switches' knobs, the buttons' squish and shape.
+        let logo_scale = self.spring(1000, 1.0, 420.0, 0.42, dt, &mut moving);
+        let turns = self.logo_turns;
+        let logo_turn = self.spring(1001, turns, 150.0, 0.38, dt, &mut moving);
+        for (id, on) in [(Id::Cable, self.cable), (Id::Launch, self.launch), (Id::Wipe, self.wipe)] {
+            let key = id as u32 + 10;
+            self.spring(key, on as u8 as f32, 520.0, 0.42, dt, &mut moving);
+        }
+        for id in [Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe] {
+            let down = (self.pressed == Some(id) && self.hover == Some(id)) as u8 as f32;
+            self.spring(id as u32 + 30, down, 700.0, 0.4, dt, &mut moving);
+            let grow = if self.hover == Some(id) { 1.0 } else { 0.0 };
+            self.spring(id as u32 + 50, grow, 420.0, 0.6, dt, &mut moving);
+        }
+        // The confetti falls and fades.
+        for p in &mut self.confetti {
+            p.life += dt;
+            p.vy += 620.0 * dt;
+            p.vx *= 1.0 - 0.9 * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.angle += p.spin * dt;
+        }
+        self.confetti.retain(|p| p.life < 1.9 && p.y < SIZE.1 + 20.0);
+        if !self.confetti.is_empty() {
+            moving = true;
         }
 
-        cv.clear(pal.surface);
-        let h = SIZE.1;
+        let (w, h) = SIZE;
+        cv.fill_rrect(Rect::new(0.0, 0.0, w, h), 28.0, pal.surface);
+        cv.stroke_rrect(Rect::new(0.5, 0.5, w - 1.0, h - 1.0), 27.5, 1.0, with_alpha(pal.outline, 90));
         self.hits.clear();
-        self.hero(cv, pal, h);
+        self.hero(cv, pal, h, logo_scale, logo_turn);
 
         let x = 244.0;
-        let w = SIZE.0 - x - 28.0;
+        let cw = w - x - 28.0;
         let working = self.page == Page::Working;
 
-        // Title, then the line under it.
+        // Title, then the line under it; each comes in a moment after the one before.
+        self.with_rise(cv, 0.0);
         let title = self.title();
         cv.text(&title, x, 66.0, 22.0, Weight::Semi, pal.on_surface, Align::Left);
+        self.with_rise(cv, 0.06);
         let sub = self.subtitle();
         let sub_color = if matches!(self.page, Page::Failed(_)) { pal.error } else { pal.on_surface_variant };
         let mut y = 96.0;
         if let (Page::Welcome, Kind::Update(_)) = (&self.page, &self.kind) {
-            // A small label says this is an update.
             let tag = self.t("Atualização", "Update");
             let tw = cv.text_width(tag, 11.5, Weight::Semi) + 20.0;
             cv.fill_rrect(Rect::new(x, y - 11.0, tw, 22.0), 11.0, pal.secondary_container);
             cv.text(tag, x + tw / 2.0, y, 11.5, Weight::Semi, pal.on_secondary_container, Align::Center);
             cv.text(&sub, x + tw + 12.0, y, 13.0, Weight::Regular, sub_color, Align::Left);
         } else {
-            for line in cv.wrap(&sub, w, 13.0, Weight::Regular).into_iter().take(3) {
+            for line in cv.wrap(&sub, cw, 13.0, Weight::Regular).into_iter().take(3) {
                 cv.text(&line, x, y, 13.0, Weight::Regular, sub_color, Align::Left);
                 y += 19.0;
             }
         }
         let mut y = if matches!(self.page, Page::Welcome | Page::Done) { 126.0 } else { y + 8.0 };
+        self.with_rise(cv, 0.12);
         let desc = self.description();
-        for line in cv.wrap(&desc, w, 13.0, Weight::Regular) {
+        for line in cv.wrap(&desc, cw, 13.0, Weight::Regular) {
             cv.text(&line, x, y, 13.0, Weight::Regular, pal.on_surface_variant, Align::Left);
             y += 19.0;
         }
@@ -486,52 +634,56 @@ impl Setup {
             Page::Welcome => {
                 let mut oy = (y + 10.0).max(176.0);
                 if self.removing() {
+                    self.with_rise(cv, 0.18);
                     let (a, b) = (self.t("Apagar também as configurações", "Also delete the settings"), self.t("Remove os celulares pareados", "Removes the paired phones"));
-                    self.switch(cv, pal, Id::Wipe, Rect::new(x, oy, w, 60.0), a, Some(b));
+                    self.switch(cv, pal, Id::Wipe, Rect::new(x, oy, cw, 60.0), a, Some(b));
                 } else {
                     if self.cable_offer {
+                        self.with_rise(cv, 0.18);
                         let (a, b) = (self.t("Instalar o VB-CABLE", "Install VB-CABLE"), self.t("Faz o celular aparecer como microfone", "Makes the phone show up as a microphone"));
-                        self.switch(cv, pal, Id::Cable, Rect::new(x, oy, w, 60.0), a, Some(b));
+                        self.switch(cv, pal, Id::Cable, Rect::new(x, oy, cw, 60.0), a, Some(b));
                         oy += 68.0;
                     }
+                    self.with_rise(cv, 0.24);
                     let a = self.t("Abrir o Material Mic ao terminar", "Open Material Mic when done");
-                    self.switch(cv, pal, Id::Launch, Rect::new(x, oy, w, 52.0), a, None);
+                    self.switch(cv, pal, Id::Launch, Rect::new(x, oy, cw, 52.0), a, None);
                 }
             }
             Page::Working => {
-                let track = Rect::new(x, 150.0, w, 10.0);
-                cv.fill_rrect(track, 5.0, pal.secondary_container);
-                let fill = (track.w * self.shown.clamp(0.0, 1.0)).max(if self.shown > 0.0 { 10.0 } else { 0.0 });
-                if fill > 0.0 {
-                    cv.fill_rrect(Rect::new(track.x, track.y, fill, track.h), 5.0, pal.primary);
-                }
+                self.with_rise(cv, 0.18);
+                self.wavy_bar(cv, pal, Rect::new(x, 150.0, cw, 14.0));
                 let pct = format!("{}%", (self.shown * 100.0).round() as i32);
-                cv.text(&pct, x + w, 178.0, 12.0, Weight::Semi, pal.on_surface_variant, Align::Right);
+                cv.text(&pct, x + cw, 186.0, 12.0, Weight::Semi, pal.on_surface_variant, Align::Right);
             }
             Page::Done | Page::Failed(_) => {}
         }
+        cv.set_alpha(1.0);
+        cv.set_offset(0.0, 0.0);
 
         // Buttons at the bottom.
         let by = h - 16.0 - 44.0 - 12.0;
         let primary_w = (cv.text_width(self.primary_label(), 14.0, Weight::Semi) + 44.0).max(104.0);
-        let can_primary = self.page != Page::Working;
-        if can_primary {
-            let r = Rect::new(x + w - primary_w, by, primary_w, 44.0);
+        self.with_rise(cv, 0.3);
+        if self.page != Page::Working {
+            let r = Rect::new(x + cw - primary_w, by, primary_w, 44.0);
             self.button(cv, pal, Id::Primary, r, self.primary_label(), true);
         }
         let second = match self.page {
-            Page::Welcome | Page::Failed(_) => Some(if matches!(self.page, Page::Failed(_)) { self.t("Fechar", "Close") } else { self.t("Cancelar", "Cancel") }),
+            Page::Welcome => Some(self.t("Cancelar", "Cancel")),
+            Page::Failed(_) => Some(self.t("Fechar", "Close")),
             _ => None,
         };
         if let Some(label) = second {
             let sw = (cv.text_width(label, 14.0, Weight::Semi) + 36.0).max(92.0);
-            let r = Rect::new(x + w - primary_w - 8.0 - sw, by, sw, 44.0);
+            let r = Rect::new(x + cw - primary_w - 8.0 - sw, by, sw, 44.0);
             self.button(cv, pal, Id::Secondary, r, label, false);
         }
+        cv.set_alpha(1.0);
+        cv.set_offset(0.0, 0.0);
 
         // The close button of the window.
         if self.can_close() {
-            let r = Rect::new(SIZE.0 - 48.0, 12.0, 36.0, 36.0);
+            let r = Rect::new(w - 48.0, 12.0, 36.0, 36.0);
             let g = self.glow.get(&Id::Close).copied().unwrap_or(0.0);
             if g > 0.0 {
                 cv.fill_circle(r.cx(), r.cy(), 18.0, with_alpha(pal.on_surface, (g * 26.0) as u8));
@@ -540,43 +692,81 @@ impl Setup {
             self.hits.push((Id::Close, r));
         }
 
+        // Confetti on top of everything.
+        let tones = [pal.primary, pal.logo[0], pal.logo[1], pal.logo[2], pal.secondary_container];
+        for p in &self.confetti {
+            let fade = (1.0 - (p.life - 1.2).max(0.0) / 0.7).clamp(0.0, 1.0);
+            cv.fill_flower(p.x, p.y, p.size, p.lobes, 0.22, p.angle, with_alpha(tones[p.tone % tones.len()], (fade * 255.0) as u8));
+        }
+
         let hand = self.hover.is_some() && !(self.hover == Some(Id::Close) && !self.can_close());
-        // The emblem turns while the work goes on, and nothing else asks for pictures at rest.
+        // Only what moves asks for more pictures: nothing at rest, and the bar while it works.
         Frame { animating: moving || working, hand }
     }
 
-    /// The panel on the left: the app's logo, its name, and a few solid shapes that do not touch.
-    fn hero(&mut self, cv: &mut Canvas, pal: &Palette, h: f32) {
+    /// M3 Expressive's wavy progress bar: the done part waves and moves, the rest is a flat track.
+    fn wavy_bar(&mut self, cv: &mut Canvas, pal: &Palette, r: Rect) {
+        let cy = r.cy();
+        let end = (r.w * self.shown.clamp(0.0, 1.0)).max(0.0);
+        let amp = 3.0;
+        // The rest of the track, with a dot at its end.
+        let gap = 8.0;
+        if end + gap < r.w {
+            cv.polyline(&[(r.x + end + gap, cy), (r.right(), cy)], 4.0, pal.secondary_container);
+        }
+        cv.fill_circle(r.right() - 1.0, cy, 2.5, pal.primary);
+        if end > 1.0 {
+            let mut pts = Vec::new();
+            let steps = (end / 3.0).ceil().max(2.0) as usize;
+            for i in 0..=steps {
+                let px = end * i as f32 / steps as f32;
+                // The wave grows from the left, so the start is calm.
+                let grow = (px / 30.0).clamp(0.0, 1.0);
+                let py = cy + amp * grow * (px * 0.21 - self.clock * 4.0).sin();
+                pts.push((r.x + px, py));
+            }
+            cv.polyline(&pts, 4.5, pal.primary);
+        }
+    }
+
+    /// The panel on the left: the app's logo (it pops, turns when clicked), its name, and a few solid shapes.
+    fn hero(&mut self, cv: &mut Canvas, pal: &Palette, h: f32, scale: f32, turn: f32) {
         let panel = Rect::new(16.0, 16.0, 200.0, h - 32.0);
         cv.fill_rrect(panel, 28.0, pal.primary_container);
-        // Solid colors (no see-through), a little darker than the panel; all inside it.
         let tone = |t: f32| -> Color {
             let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
             [m(pal.primary_container[0], pal.primary[0]), m(pal.primary_container[1], pal.primary[1]), m(pal.primary_container[2], pal.primary[2]), 255]
         };
         let bottom = panel.bottom();
-        cv.fill_flower(panel.x + 62.0, bottom - 62.0, 52.0, 8, 0.12, 0.2, tone(0.16));
-        cv.fill_flower(panel.right() - 46.0, bottom - 120.0, 34.0, 5, 0.2, 0.6, tone(0.24));
-        cv.fill_flower(panel.right() - 40.0, bottom - 44.0, 22.0, 3, 0.2, -1.1, tone(0.12));
+        // The shapes breathe a little while the work goes on.
+        let working = self.page == Page::Working;
+        let sway = |k: f32| if working { (self.clock * 1.2 + k).sin() } else { 0.0 };
+        cv.fill_flower(panel.x + 62.0, bottom - 62.0, 52.0 + 2.5 * sway(0.0), 8, 0.12, 0.2 + 0.5 * sway(1.0) * 0.3 + if working { self.clock * 0.25 } else { 0.0 }, tone(0.16));
+        cv.fill_flower(panel.right() - 46.0, bottom - 120.0, 34.0 + 2.0 * sway(2.0), 5, 0.2, 0.6 - if working { self.clock * 0.35 } else { 0.0 }, tone(0.24));
+        cv.fill_flower(panel.right() - 40.0, bottom - 44.0, 22.0 + 1.5 * sway(3.0), 3, 0.2, -1.1 + if working { self.clock * 0.5 } else { 0.0 }, tone(0.12));
         let (cx, cy) = (panel.cx(), panel.y + 112.0);
-        let angle = if self.page == Page::Working { self.clock * 0.9 } else { 0.0 };
+        // The logo is the thing to click: it grows a little when the pointer is on it.
+        let glow = self.glow.get(&Id::Logo).copied().unwrap_or(0.0);
+        let size = 120.0 * scale * (1.0 + 0.06 * glow);
+        let angle = turn * std::f32::consts::FRAC_PI_2 + if working { self.clock * 0.9 } else { 0.0 };
         match (&self.page, &self.kind) {
             (Page::Failed(_), _) => {
-                cv.fill_flower(cx, cy, 62.0, 8, 0.14, angle, pal.primary);
-                cv.icon_x(cx, cy, 52.0, pal.on_primary);
+                cv.fill_flower(cx, cy, 62.0 * scale, 8, 0.14, angle, pal.primary);
+                cv.icon_x(cx, cy, 52.0 * scale, pal.on_primary);
             }
             (Page::Done, _) => {
-                cv.fill_flower(cx, cy, 62.0, 8, 0.14, angle, pal.primary);
-                cv.icon_check(cx, cy, 64.0, pal.on_primary);
+                cv.fill_flower(cx, cy, 62.0 * scale, 8, 0.14, angle, pal.primary);
+                cv.icon_check(cx, cy, 64.0 * scale, pal.on_primary);
             }
             _ => {
-                // The app's own logo (muted when it is being removed).
                 let muted = if self.removing() { 1.0 } else { 0.0 };
                 let look = crate::logo::look(pal, muted);
-                let pose = crate::logo::Pose { morph: 0.0, angle, slash: 0.0 };
-                crate::logo::draw(cv, Rect::new(cx - 60.0, cy - 60.0, 120.0, 120.0), true, &look, pose);
+                // The cookie turns into the sun a little when the pointer is over it.
+                let pose = crate::logo::Pose { morph: 0.5 * glow, angle, slash: 0.0 };
+                crate::logo::draw(cv, Rect::new(cx - size / 2.0, cy - size / 2.0, size, size), true, &look, pose);
             }
         }
+        self.hits.push((Id::Logo, Rect::new(cx - 60.0, cy - 60.0, 120.0, 120.0)));
         cv.text("Material Mic", cx, panel.y + 214.0, 15.0, Weight::Semi, pal.on_primary_container, Align::Center);
         let v = format!("v{}", self.version);
         cv.text(&v, cx, panel.y + 236.0, 12.0, Weight::Regular, pal.on_primary_container, Align::Center);
@@ -584,27 +774,30 @@ impl Setup {
 
     fn button(&mut self, cv: &mut Canvas, pal: &Palette, id: Id, r: Rect, label: &str, filled: bool) {
         let g = self.glow.get(&id).copied().unwrap_or(0.0);
-        // Pressing shrinks the button a little.
-        let press = if self.pressed == Some(id) && self.hover == Some(id) { 2.0 } else { 0.0 };
-        let r = r.inset(press);
-        let (bg, fg) = if filled { (pal.primary, pal.on_primary) } else { (with_alpha(pal.primary, 0), pal.primary) };
+        let down = self.at(id as u32 + 30, 0.0);
+        let grow = self.at(id as u32 + 50, 0.0);
+        // Pressed: smaller, and the pill turns into a softer rectangle. Hover: a little bigger.
+        let s = 1.0 - 0.07 * down + 0.025 * grow;
+        let r = Rect::new(r.cx() - r.w * s / 2.0, r.cy() - r.h * s / 2.0, r.w * s, r.h * s);
+        let radius = (r.h / 2.0) * (1.0 - 0.45 * down.clamp(0.0, 1.2));
+        let fg = if filled { pal.on_primary } else { pal.primary };
         if filled {
-            cv.fill_rrect(r, r.h / 2.0, bg);
-            cv.fill_rrect(r, r.h / 2.0, with_alpha(pal.on_primary, (g * 30.0) as u8));
+            cv.fill_rrect(r, radius, pal.primary);
+            cv.fill_rrect(r, radius, with_alpha(pal.on_primary, (g * 30.0) as u8));
         } else {
-            cv.fill_rrect(r, r.h / 2.0, with_alpha(pal.primary, (g * 30.0) as u8));
+            cv.fill_rrect(r, radius, with_alpha(pal.primary, (g * 30.0) as u8));
         }
         cv.text(label, r.cx(), r.cy(), 14.0, Weight::Semi, fg, Align::Center);
-        self.hits.push((id, r.inset(-press)));
+        self.hits.push((id, r));
     }
 
-    /// A row with a switch on the right.
+    /// A row with a switch on the right; the knob overshoots and stretches when pressed.
     fn switch(&mut self, cv: &mut Canvas, pal: &Palette, id: Id, r: Rect, title: &str, sub: Option<&str>) {
         let g = self.glow.get(&id).copied().unwrap_or(0.0);
-        let k = self.knob.get(&id).copied().unwrap_or(0.0);
-        let press = if self.pressed == Some(id) && self.hover == Some(id) { 1.5 } else { 0.0 };
-        let r = r.inset(press);
-        cv.fill_rrect(r, 20.0, pal.card);
+        let k = self.at(id as u32 + 10, 0.0);
+        let down = self.at(id as u32 + 30, 0.0);
+        let r = r.inset(1.5 * down);
+        cv.fill_rrect(r, 20.0 - 6.0 * down.clamp(0.0, 1.0), pal.card);
         cv.fill_rrect(r, 20.0, with_alpha(pal.on_surface, (g * 14.0) as u8));
         let text_w = r.w - 16.0 - 52.0 - 20.0 - 4.0;
         match sub {
@@ -614,18 +807,19 @@ impl Setup {
             }
             None => cv.text(&cv.fit(title, text_w, 14.0, Weight::Semi), r.x + 18.0, r.cy(), 14.0, Weight::Semi, pal.on_surface, Align::Left),
         }
-        // The switch: the track fills with the main color and the knob grows and moves.
         let track = Rect::new(r.right() - 16.0 - 52.0, r.cy() - 16.0, 52.0, 32.0);
-        let off = with_alpha(pal.on_surface_variant, 255);
+        let off = pal.on_surface_variant;
+        let kc = k.clamp(0.0, 1.0);
         let mix = |a: Color, b: Color, t: f32| -> Color {
             let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
             [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2]), m(a[3], b[3])]
         };
-        cv.fill_rrect(track, 16.0, mix(pal.card_high, pal.primary, k));
-        cv.stroke_rrect(track.inset(1.0), 15.0, 2.0, with_alpha(off, ((1.0 - k) * 255.0) as u8));
-        let radius = 8.0 + 4.0 * k;
+        cv.fill_rrect(track, 16.0, mix(pal.card_high, pal.primary, kc));
+        cv.stroke_rrect(track.inset(1.0), 15.0, 2.0, with_alpha(off, ((1.0 - kc) * 255.0) as u8));
+        // The knob uses the spring's own number, so it runs past its place and comes back.
+        let radius = 8.0 + 4.0 * kc + 3.0 * down.clamp(0.0, 1.0);
         let kx = track.x + 16.0 + 20.0 * k;
-        cv.fill_circle(kx, track.cy(), radius, mix(off, pal.on_primary, k));
-        self.hits.push((id, r.inset(-press)));
+        cv.fill_circle(kx, track.cy(), radius, mix(off, pal.on_primary, kc));
+        self.hits.push((id, r.inset(-1.5 * down)));
     }
 }

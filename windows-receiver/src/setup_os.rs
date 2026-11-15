@@ -29,9 +29,27 @@ pub fn install_dir() -> PathBuf {
     base.join("Programs").join("Material Mic")
 }
 
-pub fn start_menu_link() -> PathBuf {
+fn programs_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-    base.join("Microsoft").join("Windows").join("Start Menu").join("Programs").join("Material Mic.lnk")
+    base.join("Microsoft").join("Windows").join("Start Menu").join("Programs")
+}
+
+pub fn start_menu_link() -> PathBuf {
+    programs_dir().join("Material Mic.lnk")
+}
+
+/// The second Start menu entry that opens the uninstaller at once (Windows' own "Uninstall" in the
+/// right-click menu goes to the Settings page instead).
+fn uninstall_link() -> PathBuf {
+    let mut buffer = [0u16; 85];
+    let len = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(buffer.as_mut_ptr(), buffer.len() as i32) };
+    let portuguese = len > 2 && String::from_utf16_lossy(&buffer[..2]).eq_ignore_ascii_case("pt");
+    programs_dir().join(if portuguese { "Desinstalar Material Mic.lnk" } else { "Uninstall Material Mic.lnk" })
+}
+
+/// Both spellings, to remove whichever exists.
+fn uninstall_links() -> [PathBuf; 2] {
+    [programs_dir().join("Desinstalar Material Mic.lnk"), programs_dir().join("Uninstall Material Mic.lnk")]
 }
 
 // ----- registry ----------------------------------------------------------------------------
@@ -173,21 +191,32 @@ fn quote(s: &str) -> String {
     s.replace('\'', "''")
 }
 
-/// Makes (or rewrites) the Start menu shortcut, with `icon` as its picture.
-fn write_link(exe: &Path, icon: &Path) -> bool {
-    let link = start_menu_link();
+/// Makes (or rewrites) a shortcut in the Start menu with `icon` as its picture.
+fn write_link_to(link: &Path, target: &Path, args: &str, icon: &Path) -> bool {
     if let Some(dir) = link.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let dir = exe.parent().map(|d| d.display().to_string()).unwrap_or_default();
+    let dir = target.parent().map(|d| d.display().to_string()).unwrap_or_default();
     let script = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Material Mic';$s.Save()",
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.Arguments='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Material Mic';$s.Save()",
         quote(&link.display().to_string()),
-        quote(&exe.display().to_string()),
+        quote(&target.display().to_string()),
+        quote(args),
         quote(&dir),
         quote(&icon.display().to_string()),
     );
     run_hidden("powershell.exe", &["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+}
+
+/// The two Start menu entries: the app, and the one that removes it.
+fn write_links(dir: &Path) -> bool {
+    let icon = dir.join(ICON_NAME);
+    let ok = write_link_to(&start_menu_link(), &dir.join(EXE_NAME), "", &icon);
+    for old in uninstall_links() {
+        let _ = std::fs::remove_file(old);
+    }
+    write_link_to(&uninstall_link(), &dir.join(UNINSTALL_NAME), "/uninstall", &icon);
+    ok
 }
 
 /// Writes the icon in the accent color next to the receiver; true if it is a new picture.
@@ -220,7 +249,7 @@ pub fn sync_icon(accent: Option<[u8; 3]>) {
             return;
         }
         if write_icon(&dir, accent) {
-            write_link(&exe, &dir.join(ICON_NAME));
+            write_links(&dir);
             // Asks Windows to show the new picture.
             run_hidden("ie4uinit.exe", &["-show"]);
         }
@@ -262,7 +291,7 @@ pub fn install(options: &Options, report: Report) -> Result<bool, String> {
     report(0.6, Step::Shortcuts);
     let accent = crate::accent::system_accent_rgb();
     write_icon(&dir, accent);
-    if !write_link(&exe, &dir.join(ICON_NAME)) {
+    if !write_links(&dir) {
         return Err("Não foi possível criar o atalho do Menu Iniciar.".into());
     }
 
@@ -326,6 +355,9 @@ pub fn uninstall(wipe: bool, report: Report) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(dir.join(ICON_NAME));
     let _ = std::fs::remove_file(start_menu_link());
+    for link in uninstall_links() {
+        let _ = std::fs::remove_file(link);
+    }
 
     report(0.7, Step::Removing);
     reg::delete_tree(KEY);

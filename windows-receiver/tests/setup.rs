@@ -127,3 +127,31 @@ fn the_receiver_appended_to_the_setup_is_found_again() {
     assert!(split_payload(&setup).is_none());
     assert!(split_payload(&[0u8; 40]).is_none());
 }
+
+#[test]
+fn the_finish_throws_confetti_and_rests_afterwards() {
+    let mut cv = canvas();
+    let pal = theme::palette(None, false);
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.77", false);
+    for _ in 0..30 {
+        s.frame(&mut cv, &pal, 0.03);
+    }
+    s.working();
+    s.progress = 0.6;
+    s.step = Some(Step::Registering);
+    for _ in 0..40 {
+        s.frame(&mut cv, &pal, 0.03);
+    }
+    save(&cv, "working_wave");
+    s.done();
+    let mut moving = false;
+    for _ in 0..14 {
+        moving = s.frame(&mut cv, &pal, 0.03).animating;
+    }
+    assert!(moving, "the confetti is in the air");
+    save(&cv, "done_confetti");
+    for _ in 0..200 {
+        moving = s.frame(&mut cv, &pal, 0.03).animating;
+    }
+    assert!(!moving, "everything is still again, so no more pictures are asked for");
+}

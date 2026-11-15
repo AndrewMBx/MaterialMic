@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.94] - 2026-11-15
+
+### Windows (0.0.78)
+- **A livelier installer:** its own window like the app's (rounded, soft shadow, it rises with a bounce
+  and sinks away), a wavy progress bar, springy buttons and switches, things that come in one after the
+  other, a logo that turns (and throws confetti) when clicked, and confetti when it finishes.
+- **"Uninstall Material Mic" in the Start menu:** a second entry opens the uninstaller at once (Windows'
+  own "Uninstall" in the right-click menu always goes to the Settings page).
+- **The tray icon looks again** a few times after the app starts and is added again if it is missing
+  (right after signing in the taskbar may not be ready).
+
 ## [0.0.93] - 2026-11-14
 
 ### Windows (0.0.77)

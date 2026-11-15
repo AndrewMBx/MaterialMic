@@ -677,6 +677,22 @@ unsafe fn add_tray_icon(hwnd: HWND, icon: *mut core::ffi::c_void) {
     Shell_NotifyIconW(NIM_ADD, &nid);
     // So the icon is not hidden in the taskbar's overflow the first time.
     crate::tray_pin::pin_once();
+    // The taskbar may not be ready yet (right after signing in) or may lose the icon: look a few
+    // times, and add it again if it is not there. (A change to an icon that does not exist fails.)
+    let handle = hwnd as usize;
+    std::thread::spawn(move || {
+        for wait in [2u64, 5, 12, 30, 60] {
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            unsafe {
+                let mut probe = tray_data(handle as HWND, null_mut());
+                probe.uFlags = NIF_MESSAGE | NIF_TIP;
+                if Shell_NotifyIconW(NIM_MODIFY, &probe) == 0 {
+                    let nid = tray_data(handle as HWND, make_icon(16));
+                    Shell_NotifyIconW(NIM_ADD, &nid);
+                }
+            }
+        }
+    });
 }
 
 unsafe fn remove_tray_icon(hwnd: HWND) {

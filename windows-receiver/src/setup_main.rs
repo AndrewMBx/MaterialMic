@@ -17,7 +17,7 @@ fn main() {
 
 #[cfg(windows)]
 mod win {
-    use materialmic::gfx::Canvas;
+    use materialmic::gfx::{with_alpha, Canvas, Rect};
     use materialmic::setup::{kind_for, Cmd, Kind, Lang, Setup, Step, SIZE};
     use materialmic::setup_os;
     use materialmic::theme::{self, Palette};
@@ -25,16 +25,19 @@ mod win {
     use std::ptr::{null, null_mut};
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE as WinSize, WPARAM};
     use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
-    use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
-    use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, ScreenToClient, SetDIBitsToDevice, BITMAPINFO, BITMAPINFOHEADER, PAINTSTRUCT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        BeginPaint, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint, GetDC, ReleaseDC, ScreenToClient, SelectObject, BITMAPINFO,
+        BITMAPINFOHEADER, BLENDFUNCTION, PAINTSTRUCT,
+    };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, SetProcessDpiAwarenessContext};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TRACKMOUSEEVENT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetSystemMetrics, KillTimer, LoadCursorW, LoadIconW,
-        PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, MSG, WNDCLASSEXW,
+        PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, UpdateLayeredWindow,
+        MSG, WNDCLASSEXW,
     };
 
     const WM_DESTROY: u32 = 0x0002;
@@ -51,15 +54,17 @@ mod win {
     const WM_MOUSELEAVE: u32 = 0x02A3;
     const WM_APP: u32 = 0x8000;
     const WS_POPUP: u32 = 0x8000_0000;
-    const CS_DROPSHADOW: u32 = 0x0002_0000;
+    const WS_EX_LAYERED: u32 = 0x0008_0000;
     const SW_SHOW: i32 = 5;
     const VK_ESCAPE: usize = 0x1B;
     const VK_RETURN: usize = 0x0D;
     const HTCLIENT: isize = 1;
     const HTCAPTION: isize = 2;
-    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-    const DWMWCP_ROUND: i32 = 2;
     const TIMER: usize = 1;
+    /// The soft shadow around the card (logical pixels).
+    const EDGE: f32 = 28.0;
+    const OPEN_SECS: f32 = 0.42;
+    const CLOSE_SECS: f32 = 0.16;
 
     /// What the worker thread tells the window.
     #[derive(Default)]
@@ -76,6 +81,9 @@ mod win {
         pal: Palette,
         scale: f32,
         last: Instant,
+        born: Instant,
+        closing: Option<Instant>,
+        origin: (i32, i32),
         timer: bool,
         hand: bool,
         tracking: bool,
@@ -139,7 +147,7 @@ mod win {
         let icon = LoadIconW(hinst, 1usize as *const u16);
         let class = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            style: CS_DROPSHADOW,
+            style: 0,
             lpfnWndProc: Some(wndproc),
             cbClsExtra: 0,
             cbWndExtra: 0,
@@ -153,16 +161,16 @@ mod win {
         };
         RegisterClassExW(&class);
 
+        // The window is a little bigger than the card: the margin holds its shadow.
         let scale = (GetDpiForSystem().max(96)) as f32 / 96.0;
-        let (w, h) = ((SIZE.0 * scale).round() as i32, (SIZE.1 * scale).round() as i32);
+        let (w, h) = (((SIZE.0 + 2.0 * EDGE) * scale).round() as i32, ((SIZE.1 + 2.0 * EDGE) * scale).round() as i32);
         let (sw, sh) = (GetSystemMetrics(0), GetSystemMetrics(1));
+        let origin = ((sw - w) / 2, (sh - h) / 2);
         let title = wide("Material Mic");
-        let hwnd = CreateWindowExW(0, name.as_ptr(), title.as_ptr(), WS_POPUP, (sw - w) / 2, (sh - h) / 2, w, h, null_mut(), null_mut(), hinst, null());
+        let hwnd = CreateWindowExW(WS_EX_LAYERED, name.as_ptr(), title.as_ptr(), WS_POPUP, origin.0, origin.1, w, h, null_mut(), null_mut(), hinst, null());
         if hwnd.is_null() {
             return;
         }
-        let round = DWMWCP_ROUND;
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as *const _, 4);
         let Some(canvas) = Canvas::new(w as u32, h as u32, scale) else {
             DestroyWindow(hwnd);
             return;
@@ -176,6 +184,9 @@ mod win {
                 pal,
                 scale,
                 last: Instant::now(),
+                born: Instant::now(),
+                closing: None,
+                origin,
                 timer: false,
                 hand: false,
                 tracking: false,
@@ -184,7 +195,7 @@ mod win {
         });
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
-        InvalidateRect(hwnd, null(), 0);
+        draw(hwnd);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);
@@ -192,23 +203,44 @@ mod win {
         }
     }
 
+    /// Asks for a picture soon (one timer at a time, so a stream of mouse moves does not starve it).
+    unsafe fn request(hwnd: HWND) {
+        let start = with_app(|a| {
+            let start = !a.timer;
+            a.timer = true;
+            start
+        })
+        .unwrap_or(false);
+        if start {
+            SetTimer(hwnd, TIMER, 15, None);
+        }
+    }
+
+    /// The window fades and slides away, then goes.
+    unsafe fn begin_close(hwnd: HWND) {
+        with_app(|a| {
+            if a.closing.is_none() {
+                a.closing = Some(Instant::now());
+            }
+        });
+        request(hwnd);
+    }
+
     /// Does what the window asked for (never called while the app state is borrowed).
     unsafe fn run_cmd(hwnd: HWND, cmd: Cmd) {
         match cmd {
             Cmd::None => {}
-            Cmd::Close => {
-                DestroyWindow(hwnd);
-            }
+            Cmd::Close => begin_close(hwnd),
             Cmd::Retry => {
                 with_app(|a| a.setup.retry());
-                InvalidateRect(hwnd, null(), 0);
+                request(hwnd);
             }
             Cmd::Finish => {
                 let launch = with_app(|a| a.setup.launch && a.setup.kind != Kind::Uninstall).unwrap_or(false);
                 if launch {
                     setup_os::launch();
                 }
-                DestroyWindow(hwnd);
+                begin_close(hwnd);
             }
             Cmd::Start => {
                 let Some((kind, cable, wipe, shared)) = with_app(|a| {
@@ -237,32 +269,75 @@ mod win {
                     shared.lock().unwrap_or_else(|e| e.into_inner()).result = Some(result);
                     unsafe { PostMessageW(target as HWND, WM_APP, 0, 0) };
                 });
-                InvalidateRect(hwnd, null(), 0);
+                request(hwnd);
             }
         }
+    }
+
+    /// A point in the window's pixels as a point on the card (logical pixels).
+    fn card_point(x: f32, y: f32, scale: f32) -> (f32, f32) {
+        (x / scale - EDGE, y / scale - EDGE)
     }
 
     fn point(lparam: LPARAM, scale: f32) -> (f32, f32) {
         let x = (lparam & 0xffff) as u16 as i16 as f32;
         let y = ((lparam >> 16) & 0xffff) as u16 as i16 as f32;
-        (x / scale, y / scale)
+        card_point(x, y, scale)
     }
 
-    unsafe fn paint(hwnd: HWND) {
-        let mut ps: PAINTSTRUCT = std::mem::zeroed();
-        let hdc = BeginPaint(hwnd, &mut ps);
+    /// Draws one picture and hands it to Windows.
+    unsafe fn draw(hwnd: HWND) {
+        let mut done = false;
         let again = with_app(|a| {
             let now = Instant::now();
             let dt = now.duration_since(a.last).as_secs_f32();
             a.last = now;
+            let scale = a.scale;
+
+            // Opening: the window rises with a small bounce; closing: it sinks and fades.
+            let open = (a.born.elapsed().as_secs_f32() / OPEN_SECS).clamp(0.0, 1.0);
+            let back = {
+                let c1 = 1.5;
+                1.0 + (c1 + 1.0) * (open - 1.0).powi(3) + c1 * (open - 1.0).powi(2)
+            };
+            let mut alpha = (open * 1.8).clamp(0.0, 1.0);
+            let mut slide = (1.0 - back) * 36.0;
+            let mut leaving = false;
+            if let Some(since) = a.closing {
+                let gone = (since.elapsed().as_secs_f32() / CLOSE_SECS).clamp(0.0, 1.0);
+                if gone >= 1.0 {
+                    done = true;
+                    return false;
+                }
+                alpha *= (1.0 - gone).powi(2);
+                slide += gone * 14.0;
+                leaving = true;
+            }
+
+            // The shadow, then the card.
+            a.canvas.clear([0, 0, 0, 0]);
+            let card = Rect::new(EDGE, EDGE, SIZE.0, SIZE.1);
+            let dark = a.pal.dark;
+            for k in 1..=(EDGE as i32 - 4) {
+                let k = k as f32;
+                let g = Rect::new(card.x - k, card.y - k + 6.0, card.w + 2.0 * k, card.h + 2.0 * k);
+                a.canvas.fill_rrect(g, 28.0 + k, [0, 0, 0, if dark { 4 } else { 3 }]);
+            }
+            a.canvas.set_offset(EDGE, EDGE);
             let out = a.setup.frame(&mut a.canvas, &a.pal, dt);
+            a.canvas.set_offset(0.0, 0.0);
             a.hand = out.hand;
+            let _ = with_alpha;
+
             let (w, h) = (a.canvas.width(), a.canvas.height());
             // The canvas holds red, green, blue; Windows wants blue, green, red.
             let pixels = a.canvas.pixels_mut();
             for px in pixels.chunks_exact_mut(4) {
                 px.swap(0, 2);
             }
+            let at = if open < 1.0 || leaving { Some(POINT { x: a.origin.0, y: a.origin.1 + (slide * scale) as i32 }) } else { None };
+            let screen = GetDC(null_mut());
+            let memory = CreateCompatibleDC(screen);
             let mut info: BITMAPINFO = std::mem::zeroed();
             info.bmiHeader = BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -277,34 +352,57 @@ mod win {
                 biClrUsed: 0,
                 biClrImportant: 0,
             };
-            SetDIBitsToDevice(hdc, 0, 0, w, h, 0, 0, 0, h, pixels.as_ptr() as *const _, &info, 0);
-            // Back to red, green, blue for the next picture.
-            for px in a.canvas.pixels_mut().chunks_exact_mut(4) {
-                px.swap(0, 2);
+            let mut bits: *mut core::ffi::c_void = null_mut();
+            let bitmap = CreateDIBSection(screen, &info, 0, &mut bits, null_mut(), 0);
+            if !bitmap.is_null() && !bits.is_null() {
+                std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
+                let old = SelectObject(memory, bitmap);
+                let size = WinSize { cx: w as i32, cy: h as i32 };
+                let source = POINT { x: 0, y: 0 };
+                let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (alpha.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: 1 };
+                let dest = at.as_ref().map(|p| p as *const POINT).unwrap_or(null());
+                UpdateLayeredWindow(hwnd, screen, dest, &size, memory, &source, 0, &blend, 2);
+                SelectObject(memory, old);
             }
-            (out.animating, a.timer)
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+            DeleteDC(memory);
+            ReleaseDC(null_mut(), screen);
+            out.animating || open < 1.0 || leaving
         });
-        EndPaint(hwnd, &ps);
-        if let Some((animating, running)) = again {
-            // A picture every 16 ms only while something moves.
-            if animating && !running {
-                SetTimer(hwnd, TIMER, 16, None);
-            } else if !animating && running {
-                KillTimer(hwnd, TIMER);
-            }
-            with_app(|a| a.timer = animating);
+        if done {
+            DestroyWindow(hwnd);
+            return;
+        }
+        // A picture every 15 ms only while something moves.
+        let (start, stop) = with_app(|a| {
+            let moving = again == Some(true);
+            let change = (moving && !a.timer, !moving && a.timer);
+            a.timer = moving;
+            change
+        })
+        .unwrap_or((false, false));
+        if start {
+            SetTimer(hwnd, TIMER, 15, None);
+        }
+        if stop {
+            KillTimer(hwnd, TIMER);
         }
     }
 
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         match msg {
             WM_PAINT => {
-                paint(hwnd);
+                let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                BeginPaint(hwnd, &mut ps);
+                EndPaint(hwnd, &ps);
+                draw(hwnd);
                 0
             }
             WM_ERASEBKGND => 1,
             WM_TIMER => {
-                InvalidateRect(hwnd, null(), 0);
+                draw(hwnd);
                 0
             }
             WM_APP => {
@@ -321,13 +419,17 @@ mod win {
                         None => {}
                     }
                 });
-                InvalidateRect(hwnd, null(), 0);
+                request(hwnd);
                 0
             }
             WM_NCHITTEST => {
                 let mut p = POINT { x: (lparam & 0xffff) as u16 as i16 as i32, y: ((lparam >> 16) & 0xffff) as u16 as i16 as i32 };
                 ScreenToClient(hwnd, &mut p);
-                let caption = with_app(|a| a.setup.is_caption((p.x as f32 / a.scale, p.y as f32 / a.scale))).unwrap_or(false);
+                let caption = with_app(|a| {
+                    let c = card_point(p.x as f32, p.y as f32, a.scale);
+                    c.0 >= 0.0 && c.0 <= SIZE.0 && a.setup.is_caption(c)
+                })
+                .unwrap_or(false);
                 if caption {
                     HTCAPTION
                 } else {
@@ -358,7 +460,7 @@ mod win {
                     a.setup.pointer(point(lparam, a.scale), down)
                 })
                 .unwrap_or(Cmd::None);
-                InvalidateRect(hwnd, null(), 0);
+                request(hwnd);
                 run_cmd(hwnd, cmd);
                 0
             }
@@ -367,7 +469,7 @@ mod win {
                     a.tracking = false;
                     a.setup.leave();
                 });
-                InvalidateRect(hwnd, null(), 0);
+                request(hwnd);
                 0
             }
             WM_KEYDOWN => {
@@ -383,7 +485,7 @@ mod win {
             WM_CLOSE => {
                 // The window's own close (Alt+F4) follows the same rule as the X.
                 if with_app(|a| a.setup.can_close()).unwrap_or(true) {
-                    DestroyWindow(hwnd);
+                    begin_close(hwnd);
                 }
                 0
             }
@@ -394,7 +496,4 @@ mod win {
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
     }
-
-    #[allow(dead_code)]
-    fn unused(_: RECT) {}
 }

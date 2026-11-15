@@ -309,6 +309,21 @@ impl Canvas {
         self.pm.stroke_path(path, &Self::paint(with_alpha(c, self.alpha)), &stroke, t, self.mask.as_ref());
     }
 
+    /// A line through the points, with round ends and joins.
+    pub fn polyline(&mut self, pts: &[(f32, f32)], width: f32, c: Color) {
+        let mut pb = PathBuilder::new();
+        for (i, p) in pts.iter().enumerate() {
+            if i == 0 {
+                pb.move_to(p.0, p.1);
+            } else {
+                pb.line_to(p.0, p.1);
+            }
+        }
+        if let Some(path) = pb.finish() {
+            self.stroke(&path, width, c);
+        }
+    }
+
     fn rrect_path(r: Rect, radii: [f32; 4]) -> Option<Path> {
         let lim = (r.w / 2.0).min(r.h / 2.0).max(0.0);
         let [tl, tr, br, bl] = radii.map(|v| v.clamp(0.0, lim));
