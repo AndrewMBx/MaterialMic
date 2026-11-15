@@ -84,7 +84,8 @@ mod win {
         born: Instant,
         closing: Option<Instant>,
         origin: (i32, i32),
-        timer: bool,
+        /// The timer now running, in milliseconds (0: none).
+        timer: u32,
         hand: bool,
         tracking: bool,
         shared: Arc<Mutex<Shared>>,
