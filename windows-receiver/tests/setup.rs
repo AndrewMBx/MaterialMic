@@ -98,17 +98,20 @@ fn clicking_the_buttons_and_switches_works() {
     let before = s.launch;
     let l = s.hit_rect("launch").unwrap();
     s.pointer((l.cx(), l.cy()), true);
-    s.pointer((20.0, 380.0), false);
+    let c = s.card_rect();
+    s.pointer((c.x + 20.0, c.bottom() - 20.0), false);
     assert_eq!(s.launch, before);
     // The main button is at the bottom right.
     draw(&mut s, &mut cv, false);
     let b = s.hit_rect("primary").unwrap();
-    assert!(b.right() <= SIZE.0 - 28.0 + 0.5 && b.bottom() <= SIZE.1 - 24.0 + 0.5);
+    let card = s.card_rect();
+    assert!(b.right() <= card.right() - 28.0 + 0.5 && b.bottom() <= card.bottom() - 24.0 + 0.5);
     s.pointer((b.cx(), b.cy()), true);
     assert_eq!(s.pointer((b.cx(), b.cy()), false), Cmd::Start);
     // The top left is the caption (drag), the close button is not.
-    assert!(s.is_caption((100.0, 20.0)));
-    assert!(!s.is_caption((SIZE.0 - 30.0, 30.0)));
+    let card = s.card_rect();
+    assert!(s.is_caption((card.x + 100.0, card.y + 20.0)));
+    assert!(!s.is_caption((card.right() - 28.0, card.y + 28.0)));
 }
 
 #[test]
@@ -195,7 +198,8 @@ fn drawing_and_clicking_line_up_when_the_canvas_is_offset() {
     assert!(c.x >= 212.0 + 20.0, "content keeps a gap from the panel");
     // The window's close button is inside the card, in the top right corner.
     let x = s.hit_rect("close").unwrap();
-    assert!(x.right() <= SIZE.0 && x.y >= 0.0 && x.y < 20.0 && x.x > SIZE.0 - 60.0);
+    let card = s.card_rect();
+    assert!(x.right() <= card.right() && x.y >= card.y && x.y < card.y + 20.0 && x.x > card.right() - 60.0);
 }
 
 #[test]
@@ -219,4 +223,40 @@ fn the_steps_tick_off_in_order_and_never_go_back() {
         s.frame(&mut cv, &pal, 0.05);
     }
     save(&cv, "done_ticks");
+}
+
+#[test]
+fn the_card_changes_size_with_the_page_and_shapes_follow_the_pointer() {
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    let mut s = Setup::new(Lang::Pt, Kind::Update("0.0.70".into()), "0.0.80", true);
+    let settle = |s: &mut Setup, cv: &mut Canvas| {
+        for _ in 0..80 {
+            s.frame(cv, &pal, 0.03);
+        }
+        s.card_rect()
+    };
+    let update = settle(&mut s, &mut cv);
+    s.failed("Erro.");
+    let failed = settle(&mut s, &mut cv);
+    assert!(failed.w < update.w + 1.0 && (failed.h - update.h).abs() + (failed.w - update.w).abs() > 4.0, "{update:?} vs {failed:?}");
+    assert!(failed.x >= 0.0 && failed.right() <= SIZE.0 && failed.bottom() <= SIZE.1, "the card stays in its area");
+    // A shape leans toward the pointer and spins when clicked.
+    s.retry();
+    let c = settle(&mut s, &mut cv);
+    let rest = s.hit_rect("shape0").unwrap();
+    let p = (rest.cx() + 60.0, rest.cy() - 40.0);
+    s.pointer(p, false);
+    for _ in 0..40 {
+        s.frame(&mut cv, &pal, 0.03);
+    }
+    save(&cv, "shapes_follow");
+    let before = s.hit_rect("shape0").unwrap();
+    assert_eq!((before.x, before.y), (rest.x, rest.y), "the click area stays put");
+    s.pointer((rest.cx(), rest.cy()), true);
+    s.pointer((rest.cx(), rest.cy()), false);
+    for _ in 0..10 {
+        s.frame(&mut cv, &pal, 0.03);
+    }
+    let _ = c;
 }

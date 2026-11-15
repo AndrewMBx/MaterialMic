@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.97] - 2026-11-15
+
+### Windows (0.0.81)
+- **Installer, a card that adapts:** the card now grows and shrinks (with a small bounce) to fit each
+  page: the first page, the steps, the end, an error. It no longer stays one size.
+- **Installer, shapes react to the pointer:** the three shapes in the side panel lean toward the cursor
+  when it is near, grow under it, and spin (shedding a few pieces) when clicked.
+- **Installer, no cut confetti:** pieces fade out before they reach the card's edge.
+
 ## [0.0.96] - 2026-11-15
 
 ### Windows (0.0.80)

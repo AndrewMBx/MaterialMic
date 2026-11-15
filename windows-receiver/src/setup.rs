@@ -9,8 +9,9 @@
 use crate::gfx::{with_alpha, Align, Canvas, Color, Rect, Weight};
 use crate::theme::Palette;
 
-/// Logical size of the window.
-pub const SIZE: (f32, f32) = (600.0, 420.0);
+/// Logical size of the area the card lives in: the biggest the card can be. The card itself is
+/// smaller or bigger from page to page and sits in the middle of this area.
+pub const SIZE: (f32, f32) = (620.0, 450.0);
 
 /// The middle of the logo on the card.
 const LOGO_AT: (f32, f32) = (112.0, 124.0);
@@ -141,6 +142,10 @@ enum Id {
     Cable,
     Launch,
     Wipe,
+    /// The three shapes in the side panel.
+    S0,
+    S1,
+    S2,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -192,6 +197,14 @@ pub struct Setup {
     logo_turns: f32,
     /// Where the pointer was last (on the card).
     pos: (f32, f32),
+    /// The pointer is over the window (so the shapes may follow it).
+    inside: bool,
+    /// The card's size now (it eases to `want`, which each page sets), and where its top left is.
+    card: (f32, f32),
+    want: (f32, f32),
+    origin: (f32, f32),
+    /// The three shapes' resting places and sizes (x, y, radius) on the card.
+    shape_at: [(f32, f32, f32); 3],
     rng: u32,
     /// The three shapes in the panel: quarter turns so far, and when the next one is.
     shape_turns: [f32; 3],
@@ -242,6 +255,11 @@ impl Setup {
             confetti: Vec::new(),
             logo_turns: 0.0,
             pos: (0.0, 0.0),
+            inside: false,
+            card: (600.0, 400.0),
+            want: (600.0, 400.0),
+            origin: (10.0, 25.0),
+            shape_at: [(0.0, 0.0, 1.0); 3],
             rng: 0x9E37_79B9,
             shape_turns: [0.0; 3],
             shape_next: [0.9, 1.7, 2.6],
@@ -383,18 +401,31 @@ impl Setup {
 
     // ----- pointer -----------------------------------------------------------------------------
 
+    /// A point in the card area as a point on the card.
+    fn on_card(&self, p: (f32, f32)) -> (f32, f32) {
+        (p.0 - self.origin.0, p.1 - self.origin.1)
+    }
+
+    /// Where the card is in the card area.
+    pub fn card_rect(&self) -> Rect {
+        Rect::new(self.origin.0, self.origin.1, self.card.0, self.card.1)
+    }
+
     fn id_at(&self, p: (f32, f32)) -> Option<Id> {
         self.hits.iter().rev().find(|(_, r)| r.contains(p.0, p.1)).map(|(id, _)| *id)
     }
 
     /// Where the title bar is (for dragging the window): the top, but not over a control.
     pub fn is_caption(&self, p: (f32, f32)) -> bool {
-        p.1 < 60.0 && self.id_at(p).is_none()
+        let p = self.on_card(p);
+        p.0 >= 0.0 && p.0 <= self.card.0 && p.1 >= 0.0 && p.1 < 60.0 && self.id_at(p).is_none()
     }
 
     /// The pointer moved or a button changed. Returns what to do when something was pressed.
     pub fn pointer(&mut self, p: (f32, f32), down: bool) -> Cmd {
+        let p = self.on_card(p);
         self.pos = p;
+        self.inside = true;
         self.hover = self.id_at(p);
         let mut cmd = Cmd::None;
         if down && !self.was_down {
@@ -412,6 +443,7 @@ impl Setup {
     /// The pointer left the window.
     pub fn leave(&mut self) {
         self.hover = None;
+        self.inside = false;
     }
 
     /// Enter: the main button.
@@ -466,6 +498,14 @@ impl Setup {
             }
             Id::Wipe => {
                 self.wipe = !self.wipe;
+                Cmd::None
+            }
+            Id::S0 | Id::S1 | Id::S2 => {
+                // A shape spins a half turn and sheds a few pieces.
+                let i = id as usize - Id::S0 as usize;
+                self.shape_turns[i] += 2.0;
+                let (x, y, _) = self.shape_at[i];
+                self.burst(7, (x, y), None);
                 Cmd::None
             }
         }
@@ -599,9 +639,15 @@ impl Setup {
                 *moving = true;
             }
         };
+        // The card eases to the size the page asked for (a little bouncy), and sits in the middle.
+        let (want_w, want_h) = self.want;
+        let cw_now = self.spring(4000, want_w, 170.0, 0.6, dt, &mut moving).clamp(360.0, SIZE.0);
+        let ch_now = self.spring(4001, want_h, 170.0, 0.6, dt, &mut moving).clamp(300.0, SIZE.1);
+        self.card = (cw_now, ch_now);
+        self.origin = (((SIZE.0 - cw_now) / 2.0).round(), ((SIZE.1 - ch_now) / 2.0).round());
         let target = self.progress;
         ease(&mut self.shown, target, 7.0, &mut moving);
-        let ids = [Id::Logo, Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe];
+        let ids = [Id::Logo, Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::S0, Id::S1, Id::S2];
         for id in ids {
             let want = if self.hover == Some(id) { 1.0 } else { 0.0 };
             let g = self.glow.entry(id).or_insert(0.0);
@@ -614,8 +660,11 @@ impl Setup {
         let push = (self.spring(1002, 0.0, 170.0, 0.28, dt, &mut moving), self.spring(1003, 0.0, 170.0, 0.28, dt, &mut moving));
         let squeeze = if self.pressed == Some(Id::Logo) && self.hover == Some(Id::Logo) { 0.9 } else { 1.0 };
         let logo_scale = logo_scale * self.spring(1004, squeeze, 500.0, 0.4, dt, &mut moving);
-        // The three shapes in the panel turn a quarter, each when its time comes, with a spring.
-        let mut shape_angles = [0.0f32; 3];
+        // The three shapes in the panel turn a quarter, each when its time comes, and lean toward
+        // the pointer when it is near; each also grows a little under it.
+        let panel_bottom = self.card.1 - 12.0;
+        let bases = [(70.0, panel_bottom - 50.0, 46.0), (168.0, panel_bottom - 92.0, 30.0), (174.0, panel_bottom - 38.0, 20.0)];
+        let mut shapes = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 3];
         for i in 0..3 {
             if self.clock >= self.shape_next[i] {
                 self.shape_turns[i] += 1.0;
@@ -623,7 +672,17 @@ impl Setup {
                 self.shape_next[i] = self.clock + wait;
             }
             let t = self.shape_turns[i];
-            shape_angles[i] = self.spring(2000 + i as u32, t, 110.0, 0.45, dt, &mut moving) * std::f32::consts::FRAC_PI_2;
+            let angle = self.spring(2000 + i as u32, t, 110.0, 0.45, dt, &mut moving) * std::f32::consts::FRAC_PI_2;
+            let (bx, by, br) = bases[i];
+            let (dx, dy) = (self.pos.0 - bx, self.pos.1 - by);
+            let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+            let near = if self.inside { (1.0 - dist / 130.0).clamp(0.0, 1.0) } else { 0.0 };
+            let on = if self.hover == Some([Id::S0, Id::S1, Id::S2][i]) { 1.0 } else { 0.0 };
+            let ox = self.spring(2100 + 2 * i as u32, dx / dist * near * 14.0, 150.0, 0.5, dt, &mut moving);
+            let oy = self.spring(2101 + 2 * i as u32, dy / dist * near * 14.0, 150.0, 0.5, dt, &mut moving);
+            let grow = self.spring(2200 + i as u32, 1.0 + 0.12 * near + 0.08 * on, 220.0, 0.5, dt, &mut moving);
+            shapes[i] = (bx + ox, by + oy, br * grow, angle);
+            self.shape_at[i] = (bx, by, br);
         }
         for (id, on) in [(Id::Cable, self.cable), (Id::Launch, self.launch), (Id::Wipe, self.wipe)] {
             let key = id as u32 + 10;
@@ -650,7 +709,8 @@ impl Setup {
             p.y += p.vy * dt;
             p.angle += p.spin * dt;
         }
-        self.confetti.retain(|p| p.life < 1.9 && p.y < SIZE.1 + 20.0);
+        let card_h = self.card.1;
+        self.confetti.retain(|p| p.life < 1.9 && p.y < card_h + 20.0);
         if !self.confetti.is_empty() {
             moving = true;
         }
@@ -658,12 +718,19 @@ impl Setup {
 
         // Everything is drawn where the caller's canvas is offset to (the window's shadow margin);
         // the rise of each thing is added to that and put back, never replaced.
-        let base = cv.offset();
-        let (w, h) = SIZE;
+        let base0 = cv.offset();
+        let (w, h) = self.card;
+        let base = (base0.0 + self.origin.0, base0.1 + self.origin.1);
+        cv.set_offset(base.0, base.1);
+        // The shadow, then the card.
+        for k in (2..=24).step_by(2) {
+            let k = k as f32;
+            cv.fill_rrect(Rect::new(-k, -k + 6.0, w + 2.0 * k, h + 2.0 * k), 28.0 + k, [0, 0, 0, if pal.dark { 8 } else { 6 }]);
+        }
         cv.fill_rrect(Rect::new(0.0, 0.0, w, h), 28.0, pal.surface);
         cv.stroke_rrect(Rect::new(0.5, 0.5, w - 1.0, h - 1.0), 27.5, 1.0, with_alpha(pal.outline, 90));
         self.hits.clear();
-        self.hero(cv, pal, h, logo_scale, logo_turn, push, shape_angles);
+        self.hero(cv, pal, h, logo_scale, logo_turn, push, shapes);
 
         let x = 240.0;
         let cw = w - x - 28.0;
@@ -703,6 +770,8 @@ impl Setup {
             dy += 19.0;
         }
         let top = last + 22.0;
+        // Where the last thing on the page ends: the card is made to fit it.
+        let mut bottom = top;
 
         match self.page {
             Page::Welcome => {
@@ -732,6 +801,7 @@ impl Setup {
                     self.with_rise(cv, base, 0.22);
                     let (a, b) = (self.t("Apagar também as configurações", "Also delete the settings"), self.t("Remove os celulares pareados", "Removes the paired phones"));
                     self.switch(cv, pal, Id::Wipe, Rect::new(x, oy, cw, 48.0), a, Some(b));
+                    bottom = oy + 48.0;
                 } else {
                     if self.cable_offer {
                         self.with_rise(cv, base, 0.22);
@@ -742,6 +812,7 @@ impl Setup {
                     self.with_rise(cv, base, 0.28);
                     let a = self.t("Abrir o Material Mic ao terminar", "Open Material Mic when done");
                     self.switch(cv, pal, Id::Launch, Rect::new(x, oy, cw, 36.0), a, None);
+                    bottom = oy + 36.0;
                 }
             }
             Page::Working => {
@@ -750,6 +821,7 @@ impl Setup {
                 let pct = format!("{}%", (self.shown * 100.0).round() as i32);
                 cv.text(&pct, x + cw, 84.0, 13.0, Weight::Semi, pal.primary, Align::Right);
                 self.checklist(cv, pal, base, x, 158.0, 30.0);
+                bottom = 158.0 + 30.0 * (self.steps().len() as f32 - 1.0) + 14.0 + 56.0;
                 // A tip at the bottom, changing every few seconds.
                 let tips = self.tips();
                 let period = 4.2;
@@ -777,15 +849,26 @@ impl Setup {
                     cv.fill_flower(x + 12.0, cy, 12.5, 6, 0.2, 0.2 * i as f32, pal.primary_container);
                     cv.text(&(i + 1).to_string(), x + 12.0, cy, 11.5, Weight::Semi, pal.on_primary_container, Align::Center);
                     cv.text(&cv.fit(line, cw - 34.0, 13.0, Weight::Regular), x + 34.0, cy, 13.0, Weight::Regular, pal.on_surface, Align::Left);
+                    bottom = cy + 14.0;
                 }
             }
             Page::Done => {
                 self.checklist(cv, pal, base, x, top + 12.0, 30.0);
+                bottom = top + 12.0 + 30.0 * (self.steps().len() as f32 - 1.0) + 14.0;
             }
             Page::Failed(_) => {}
         }
         cv.set_alpha(1.0);
         cv.set_offset(base.0, base.1);
+        // The size the page needs: its content, then the buttons (none while working) and the margin.
+        let want_h = if working { bottom + 24.0 } else { bottom + 22.0 + 44.0 + 24.0 };
+        let want_w = match self.page {
+            Page::Welcome => 600.0,
+            Page::Working => 560.0,
+            Page::Done => 580.0,
+            Page::Failed(_) => 560.0,
+        };
+        self.want = (want_w, want_h.clamp(370.0, 440.0));
 
         // Buttons at the bottom.
         let by = h - 24.0 - 44.0;
@@ -824,10 +907,14 @@ impl Setup {
         // Confetti on top of everything.
         let tones = [pal.primary, pal.logo[0], pal.logo[1], pal.logo[2], pal.secondary_container];
         for p in &self.confetti {
-            let fade = (1.0 - (p.life - 1.2).max(0.0) / 0.7).clamp(0.0, 1.0);
+            // Pieces fade out before they reach the card's edge (nothing is cut off by it).
+            let edge = p.x.min(w - p.x).min(p.y).min(h - p.y) - p.size;
+            let fade = (1.0 - (p.life - 1.2).max(0.0) / 0.7).clamp(0.0, 1.0) * (edge / 18.0).clamp(0.0, 1.0);
             cv.fill_flower(p.x, p.y, p.size, p.lobes, 0.22, p.angle, with_alpha(tones[p.tone % tones.len()], (fade * 255.0) as u8));
         }
 
+        // Leave the canvas as it was given.
+        cv.set_offset(base0.0, base0.1);
         let hand = self.hover.is_some() && !(self.hover == Some(Id::Close) && !self.can_close());
         // Only what moves asks for more pictures: nothing at rest, and the bar while it works.
         Frame { animating: moving || working, hand, tick: true }
@@ -943,9 +1030,12 @@ impl Setup {
             "cable" => Id::Cable,
             "launch" => Id::Launch,
             "wipe" => Id::Wipe,
+            "shape0" => Id::S0,
+            "shape1" => Id::S1,
+            "shape2" => Id::S2,
             _ => return None,
         };
-        self.hits.iter().rev().find(|(i, _)| *i == id).map(|(_, r)| *r)
+        self.hits.iter().rev().find(|(i, _)| *i == id).map(|(_, r)| Rect::new(r.x + self.origin.0, r.y + self.origin.1, r.w, r.h))
     }
 
     /// M3 Expressive's wavy progress bar: the done part waves and moves, the rest is a flat track.
@@ -975,7 +1065,7 @@ impl Setup {
 
     /// The panel on the left: the app's logo (it is pushed and turns when clicked), its name, and
     /// three solid shapes that turn a quarter now and then.
-    fn hero(&mut self, cv: &mut Canvas, pal: &Palette, h: f32, scale: f32, turn: f32, push: (f32, f32), shapes: [f32; 3]) {
+    fn hero(&mut self, cv: &mut Canvas, pal: &Palette, h: f32, scale: f32, turn: f32, push: (f32, f32), shapes: [(f32, f32, f32, f32); 3]) {
         // The panel's corners are the card's, less the space around it.
         let panel = Rect::new(12.0, 12.0, 200.0, h - 24.0);
         cv.fill_rrect(panel, 18.0, pal.primary_container);
@@ -988,9 +1078,20 @@ impl Setup {
         // While the work goes on the shapes also drift and breathe.
         let drift = if working { self.clock } else { 0.0 };
         let breathe = |k: f32| if working { (self.clock * 1.2 + k).sin() } else { 0.0 };
-        cv.fill_flower(panel.x + 62.0, bottom - 62.0, 52.0 + 2.5 * breathe(0.0), 8, 0.12, shapes[0] + drift * 0.25, tone(0.16));
-        cv.fill_flower(panel.right() - 46.0, bottom - 120.0, 34.0 + 2.0 * breathe(2.0), 5, 0.2, shapes[1] - drift * 0.35, tone(0.24));
-        cv.fill_flower(panel.right() - 40.0, bottom - 44.0, 22.0 + 1.5 * breathe(3.0), 3, 0.2, shapes[2] + drift * 0.5, tone(0.12));
+        let _ = bottom;
+        let lobes = [8, 5, 3];
+        let depth = [0.12, 0.2, 0.2];
+        let tones = [0.16, 0.24, 0.12];
+        let drifts = [0.25, -0.35, 0.5];
+        let breath = [2.5, 2.0, 1.5];
+        let ids = [Id::S0, Id::S1, Id::S2];
+        for i in 0..3 {
+            let (sx, sy, sr, sa) = shapes[i];
+            let glow = self.glow.get(&ids[i]).copied().unwrap_or(0.0);
+            cv.fill_flower(sx, sy, sr + breath[i] * breathe(i as f32 * 1.5), lobes[i], depth[i], sa + drift * drifts[i], tone(tones[i] + 0.1 * glow));
+            let (bx, by, br) = self.shape_at[i];
+            self.hits.push((ids[i], Rect::new(bx - br, by - br, 2.0 * br, 2.0 * br)));
+        }
         let (cx, cy) = (LOGO_AT.0 + push.0, LOGO_AT.1 + push.1);
         // The logo grows a little when the pointer is on it and shrinks while it is pressed.
         let glow = self.glow.get(&Id::Logo).copied().unwrap_or(0.0);

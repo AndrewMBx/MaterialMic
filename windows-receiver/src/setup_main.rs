@@ -321,13 +321,7 @@ mod win {
 
             // The shadow, then the card.
             a.canvas.clear([0, 0, 0, 0]);
-            let card = Rect::new(EDGE, EDGE, SIZE.0, SIZE.1);
-            let dark = a.pal.dark;
-            for k in 1..=(EDGE as i32 - 4) {
-                let k = k as f32;
-                let g = Rect::new(card.x - k, card.y - k + 6.0, card.w + 2.0 * k, card.h + 2.0 * k);
-                a.canvas.fill_rrect(g, 28.0 + k, [0, 0, 0, if dark { 4 } else { 3 }]);
-            }
+            // (The card draws its own shadow, and sits in the middle of the area.)
             a.canvas.set_offset(EDGE, EDGE);
             let out = a.setup.frame(&mut a.canvas, &a.pal, dt);
             a.canvas.set_offset(0.0, 0.0);
@@ -439,7 +433,7 @@ mod win {
                 ScreenToClient(hwnd, &mut p);
                 let caption = with_app(|a| {
                     let c = card_point(p.x as f32, p.y as f32, a.scale);
-                    c.0 >= 0.0 && c.0 <= SIZE.0 && a.setup.is_caption(c)
+                    a.setup.is_caption(c)
                 })
                 .unwrap_or(false);
                 if caption {
