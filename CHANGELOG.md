@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.95] - 2026-11-15
+
+### Windows (0.0.79)
+- **Installer:** the three shapes in the side panel turn a quarter, each on its own, now and then (with a
+  spring; at rest the window only keeps a slow clock). The logo no longer changes shape on hover.
+- **Clicking the logo reacts to where it was clicked:** it is pushed away from that spot, bounces back,
+  turns the way the click leans, and the confetti comes out of the spot that was clicked.
+- **Better margins:** the side panel has the same gap on three sides with corners that follow the
+  card's, and the texts and buttons sit at even distances from the edges.
+
 ## [0.0.94] - 2026-11-15
 
 ### Windows (0.0.78)

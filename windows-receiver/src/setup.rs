@@ -12,6 +12,9 @@ use crate::theme::Palette;
 /// Logical size of the window.
 pub const SIZE: (f32, f32) = (600.0, 420.0);
 
+/// The middle of the logo on the card.
+const LOGO_AT: (f32, f32) = (112.0, 124.0);
+
 /// The words at the end of a setup file that has the receiver appended to it.
 const MAGIC: &[u8; 8] = b"MMSETUP1";
 
@@ -146,6 +149,8 @@ pub struct Frame {
     pub animating: bool,
     /// The pointer is over something that can be pressed.
     pub hand: bool,
+    /// Something happens now and then (the shapes turn): a slow clock is enough while at rest.
+    pub tick: bool,
 }
 
 pub struct Setup {
@@ -181,6 +186,12 @@ pub struct Setup {
     confetti: Vec<Piece>,
     /// How many quarter turns the logo was asked to make (a click on it).
     logo_turns: f32,
+    /// Where the pointer was last (on the card).
+    pos: (f32, f32),
+    rng: u32,
+    /// The three shapes in the panel: quarter turns so far, and when the next one is.
+    shape_turns: [f32; 3],
+    shape_next: [f32; 3],
 }
 
 /// A bit of confetti: a small flower that is thrown up and falls.
@@ -224,6 +235,10 @@ impl Setup {
             last_page: 255,
             confetti: Vec::new(),
             logo_turns: 0.0,
+            pos: (0.0, 0.0),
+            rng: 0x9E37_79B9,
+            shape_turns: [0.0; 3],
+            shape_next: [0.9, 1.7, 2.6],
         }
     }
 
@@ -372,6 +387,7 @@ impl Setup {
 
     /// The pointer moved or a button changed. Returns what to do when something was pressed.
     pub fn pointer(&mut self, p: (f32, f32), down: bool) -> Cmd {
+        self.pos = p;
         self.hover = self.id_at(p);
         let mut cmd = Cmd::None;
         if down && !self.was_down {
@@ -421,9 +437,16 @@ impl Setup {
                 Page::Working => Cmd::None,
             },
             Id::Logo => {
-                // The logo does a quarter turn with a bounce, and a little confetti.
-                self.logo_turns += 1.0;
-                self.burst(14, (116.0, 128.0));
+                // The logo is pushed away from where it was clicked, bounces back, and turns the
+                // way the click leans; the confetti comes out of the spot that was clicked.
+                let (dx, dy) = (self.pos.0 - LOGO_AT.0, self.pos.1 - LOGO_AT.1);
+                let len = (dx * dx + dy * dy).sqrt().max(1.0);
+                let (x, _) = self.springs.get(&1002).copied().unwrap_or((0.0, 0.0));
+                let (y, _) = self.springs.get(&1003).copied().unwrap_or((0.0, 0.0));
+                self.springs.insert(1002, (x, -dx / len * 300.0));
+                self.springs.insert(1003, (y, -dy / len * 300.0));
+                self.logo_turns += if dx > 0.0 { -1.0 } else { 1.0 };
+                self.burst(12, self.pos, Some(dy.atan2(dx)));
                 Cmd::None
             }
             Id::Cable => {
@@ -492,7 +515,15 @@ impl Setup {
         cv.set_offset(0.0, dy);
     }
 
-    fn burst(&mut self, count: usize, from: (f32, f32)) {
+    fn rand(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        (self.rng % 10_000) as f32 / 10_000.0
+    }
+
+    /// Throws `count` pieces from a point: all around if `toward` is None, else in a fan that way.
+    fn burst(&mut self, count: usize, from: (f32, f32), toward: Option<f32>) {
         // A small, fixed set of random-looking numbers keeps the drawing the same on every run.
         let mut seed = 0x2545_F491u32.wrapping_add(self.confetti.len() as u32 * 977).wrapping_add((self.clock * 1000.0) as u32);
         let mut next = || {
@@ -502,7 +533,10 @@ impl Setup {
             (seed % 10_000) as f32 / 10_000.0
         };
         for _ in 0..count {
-            let a = -std::f32::consts::FRAC_PI_2 + (next() - 0.5) * 2.4;
+            let a = match toward {
+                Some(t) => t + (next() - 0.5) * 1.8,
+                None => -std::f32::consts::FRAC_PI_2 + (next() - 0.5) * 2.4,
+            };
             let speed = 160.0 + next() * 260.0;
             self.confetti.push(Piece {
                 x: from.0,
@@ -542,7 +576,7 @@ impl Setup {
                 // The logo pops in again, and the finish throws confetti.
                 self.springs.insert(1000, (0.6, 0.0));
                 if now_page == 2 {
-                    self.burst(if self.removing() { 18 } else { 44 }, (116.0, 128.0));
+                    self.burst(if self.removing() { 18 } else { 44 }, LOGO_AT, None);
                 }
             }
             self.last_page = now_page;
@@ -568,6 +602,20 @@ impl Setup {
         let logo_scale = self.spring(1000, 1.0, 420.0, 0.42, dt, &mut moving);
         let turns = self.logo_turns;
         let logo_turn = self.spring(1001, turns, 150.0, 0.38, dt, &mut moving);
+        let push = (self.spring(1002, 0.0, 170.0, 0.28, dt, &mut moving), self.spring(1003, 0.0, 170.0, 0.28, dt, &mut moving));
+        let squeeze = if self.pressed == Some(Id::Logo) && self.hover == Some(Id::Logo) { 0.9 } else { 1.0 };
+        let logo_scale = logo_scale * self.spring(1004, squeeze, 500.0, 0.4, dt, &mut moving);
+        // The three shapes in the panel turn a quarter, each when its time comes, with a spring.
+        let mut shape_angles = [0.0f32; 3];
+        for i in 0..3 {
+            if self.clock >= self.shape_next[i] {
+                self.shape_turns[i] += 1.0;
+                let wait = 1.8 + self.rand() * 2.6;
+                self.shape_next[i] = self.clock + wait;
+            }
+            let t = self.shape_turns[i];
+            shape_angles[i] = self.spring(2000 + i as u32, t, 110.0, 0.45, dt, &mut moving) * std::f32::consts::FRAC_PI_2;
+        }
         for (id, on) in [(Id::Cable, self.cable), (Id::Launch, self.launch), (Id::Wipe, self.wipe)] {
             let key = id as u32 + 10;
             self.spring(key, on as u8 as f32, 520.0, 0.42, dt, &mut moving);
@@ -596,20 +644,20 @@ impl Setup {
         cv.fill_rrect(Rect::new(0.0, 0.0, w, h), 28.0, pal.surface);
         cv.stroke_rrect(Rect::new(0.5, 0.5, w - 1.0, h - 1.0), 27.5, 1.0, with_alpha(pal.outline, 90));
         self.hits.clear();
-        self.hero(cv, pal, h, logo_scale, logo_turn);
+        self.hero(cv, pal, h, logo_scale, logo_turn, push, shape_angles);
 
-        let x = 244.0;
+        let x = 240.0;
         let cw = w - x - 28.0;
         let working = self.page == Page::Working;
 
         // Title, then the line under it; each comes in a moment after the one before.
         self.with_rise(cv, 0.0);
         let title = self.title();
-        cv.text(&title, x, 66.0, 22.0, Weight::Semi, pal.on_surface, Align::Left);
+        cv.text(&title, x, 54.0, 22.0, Weight::Semi, pal.on_surface, Align::Left);
         self.with_rise(cv, 0.06);
         let sub = self.subtitle();
         let sub_color = if matches!(self.page, Page::Failed(_)) { pal.error } else { pal.on_surface_variant };
-        let mut y = 96.0;
+        let mut y = 84.0;
         if let (Page::Welcome, Kind::Update(_)) = (&self.page, &self.kind) {
             let tag = self.t("Atualização", "Update");
             let tw = cv.text_width(tag, 11.5, Weight::Semi) + 20.0;
@@ -622,7 +670,7 @@ impl Setup {
                 y += 19.0;
             }
         }
-        let mut y = if matches!(self.page, Page::Welcome | Page::Done) { 126.0 } else { y + 8.0 };
+        let mut y = if matches!(self.page, Page::Welcome | Page::Done) { 114.0 } else { y + 8.0 };
         self.with_rise(cv, 0.12);
         let desc = self.description();
         for line in cv.wrap(&desc, cw, 13.0, Weight::Regular) {
@@ -632,7 +680,7 @@ impl Setup {
 
         match self.page {
             Page::Welcome => {
-                let mut oy = (y + 10.0).max(176.0);
+                let mut oy = (y + 10.0).max(162.0);
                 if self.removing() {
                     self.with_rise(cv, 0.18);
                     let (a, b) = (self.t("Apagar também as configurações", "Also delete the settings"), self.t("Remove os celulares pareados", "Removes the paired phones"));
@@ -651,9 +699,9 @@ impl Setup {
             }
             Page::Working => {
                 self.with_rise(cv, 0.18);
-                self.wavy_bar(cv, pal, Rect::new(x, 150.0, cw, 14.0));
+                self.wavy_bar(cv, pal, Rect::new(x, 138.0, cw, 14.0));
                 let pct = format!("{}%", (self.shown * 100.0).round() as i32);
-                cv.text(&pct, x + cw, 186.0, 12.0, Weight::Semi, pal.on_surface_variant, Align::Right);
+                cv.text(&pct, x + cw, 174.0, 12.0, Weight::Semi, pal.on_surface_variant, Align::Right);
             }
             Page::Done | Page::Failed(_) => {}
         }
@@ -661,7 +709,7 @@ impl Setup {
         cv.set_offset(0.0, 0.0);
 
         // Buttons at the bottom.
-        let by = h - 16.0 - 44.0 - 12.0;
+        let by = h - 24.0 - 44.0;
         let primary_w = (cv.text_width(self.primary_label(), 14.0, Weight::Semi) + 44.0).max(104.0);
         self.with_rise(cv, 0.3);
         if self.page != Page::Working {
@@ -683,7 +731,7 @@ impl Setup {
 
         // The close button of the window.
         if self.can_close() {
-            let r = Rect::new(w - 48.0, 12.0, 36.0, 36.0);
+            let r = Rect::new(w - 46.0, 10.0, 36.0, 36.0);
             let g = self.glow.get(&Id::Close).copied().unwrap_or(0.0);
             if g > 0.0 {
                 cv.fill_circle(r.cx(), r.cy(), 18.0, with_alpha(pal.on_surface, (g * 26.0) as u8));
@@ -701,7 +749,7 @@ impl Setup {
 
         let hand = self.hover.is_some() && !(self.hover == Some(Id::Close) && !self.can_close());
         // Only what moves asks for more pictures: nothing at rest, and the bar while it works.
-        Frame { animating: moving || working, hand }
+        Frame { animating: moving || working, hand, tick: true }
     }
 
     /// M3 Expressive's wavy progress bar: the done part waves and moves, the rest is a flat track.
@@ -729,25 +777,28 @@ impl Setup {
         }
     }
 
-    /// The panel on the left: the app's logo (it pops, turns when clicked), its name, and a few solid shapes.
-    fn hero(&mut self, cv: &mut Canvas, pal: &Palette, h: f32, scale: f32, turn: f32) {
-        let panel = Rect::new(16.0, 16.0, 200.0, h - 32.0);
-        cv.fill_rrect(panel, 28.0, pal.primary_container);
+    /// The panel on the left: the app's logo (it is pushed and turns when clicked), its name, and
+    /// three solid shapes that turn a quarter now and then.
+    fn hero(&mut self, cv: &mut Canvas, pal: &Palette, h: f32, scale: f32, turn: f32, push: (f32, f32), shapes: [f32; 3]) {
+        // The panel's corners are the card's, less the space around it.
+        let panel = Rect::new(12.0, 12.0, 200.0, h - 24.0);
+        cv.fill_rrect(panel, 18.0, pal.primary_container);
         let tone = |t: f32| -> Color {
             let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
             [m(pal.primary_container[0], pal.primary[0]), m(pal.primary_container[1], pal.primary[1]), m(pal.primary_container[2], pal.primary[2]), 255]
         };
         let bottom = panel.bottom();
-        // The shapes breathe a little while the work goes on.
         let working = self.page == Page::Working;
-        let sway = |k: f32| if working { (self.clock * 1.2 + k).sin() } else { 0.0 };
-        cv.fill_flower(panel.x + 62.0, bottom - 62.0, 52.0 + 2.5 * sway(0.0), 8, 0.12, 0.2 + 0.5 * sway(1.0) * 0.3 + if working { self.clock * 0.25 } else { 0.0 }, tone(0.16));
-        cv.fill_flower(panel.right() - 46.0, bottom - 120.0, 34.0 + 2.0 * sway(2.0), 5, 0.2, 0.6 - if working { self.clock * 0.35 } else { 0.0 }, tone(0.24));
-        cv.fill_flower(panel.right() - 40.0, bottom - 44.0, 22.0 + 1.5 * sway(3.0), 3, 0.2, -1.1 + if working { self.clock * 0.5 } else { 0.0 }, tone(0.12));
-        let (cx, cy) = (panel.cx(), panel.y + 112.0);
-        // The logo is the thing to click: it grows a little when the pointer is on it.
+        // While the work goes on the shapes also drift and breathe.
+        let drift = if working { self.clock } else { 0.0 };
+        let breathe = |k: f32| if working { (self.clock * 1.2 + k).sin() } else { 0.0 };
+        cv.fill_flower(panel.x + 62.0, bottom - 62.0, 52.0 + 2.5 * breathe(0.0), 8, 0.12, shapes[0] + drift * 0.25, tone(0.16));
+        cv.fill_flower(panel.right() - 46.0, bottom - 120.0, 34.0 + 2.0 * breathe(2.0), 5, 0.2, shapes[1] - drift * 0.35, tone(0.24));
+        cv.fill_flower(panel.right() - 40.0, bottom - 44.0, 22.0 + 1.5 * breathe(3.0), 3, 0.2, shapes[2] + drift * 0.5, tone(0.12));
+        let (cx, cy) = (LOGO_AT.0 + push.0, LOGO_AT.1 + push.1);
+        // The logo grows a little when the pointer is on it and shrinks while it is pressed.
         let glow = self.glow.get(&Id::Logo).copied().unwrap_or(0.0);
-        let size = 120.0 * scale * (1.0 + 0.06 * glow);
+        let size = 120.0 * scale * (1.0 + 0.04 * glow);
         let angle = turn * std::f32::consts::FRAC_PI_2 + if working { self.clock * 0.9 } else { 0.0 };
         match (&self.page, &self.kind) {
             (Page::Failed(_), _) => {
@@ -761,15 +812,14 @@ impl Setup {
             _ => {
                 let muted = if self.removing() { 1.0 } else { 0.0 };
                 let look = crate::logo::look(pal, muted);
-                // The cookie turns into the sun a little when the pointer is over it.
-                let pose = crate::logo::Pose { morph: 0.5 * glow, angle, slash: 0.0 };
+                let pose = crate::logo::Pose { morph: 0.0, angle, slash: 0.0 };
                 crate::logo::draw(cv, Rect::new(cx - size / 2.0, cy - size / 2.0, size, size), true, &look, pose);
             }
         }
-        self.hits.push((Id::Logo, Rect::new(cx - 60.0, cy - 60.0, 120.0, 120.0)));
-        cv.text("Material Mic", cx, panel.y + 214.0, 15.0, Weight::Semi, pal.on_primary_container, Align::Center);
+        self.hits.push((Id::Logo, Rect::new(LOGO_AT.0 - 60.0, LOGO_AT.1 - 60.0, 120.0, 120.0)));
+        cv.text("Material Mic", panel.cx(), panel.y + 214.0, 15.0, Weight::Semi, pal.on_primary_container, Align::Center);
         let v = format!("v{}", self.version);
-        cv.text(&v, cx, panel.y + 236.0, 12.0, Weight::Regular, pal.on_primary_container, Align::Center);
+        cv.text(&v, panel.cx(), panel.y + 236.0, 12.0, Weight::Regular, pal.on_primary_container, Align::Center);
     }
 
     fn button(&mut self, cv: &mut Canvas, pal: &Palette, id: Id, r: Rect, label: &str, filled: bool) {

@@ -187,7 +187,7 @@ mod win {
                 born: Instant::now(),
                 closing: None,
                 origin,
-                timer: false,
+                timer: 0,
                 hand: false,
                 tracking: false,
                 shared: Arc::new(Mutex::new(Shared::default())),
@@ -206,8 +206,10 @@ mod win {
     /// Asks for a picture soon (one timer at a time, so a stream of mouse moves does not starve it).
     unsafe fn request(hwnd: HWND) {
         let start = with_app(|a| {
-            let start = !a.timer;
-            a.timer = true;
+            let start = a.timer == 0;
+            if start {
+                a.timer = 15;
+            }
             start
         })
         .unwrap_or(false);
@@ -307,7 +309,7 @@ mod win {
                 let gone = (since.elapsed().as_secs_f32() / CLOSE_SECS).clamp(0.0, 1.0);
                 if gone >= 1.0 {
                     done = true;
-                    return false;
+                    return 0;
                 }
                 alpha *= (1.0 - gone).powi(2);
                 slide += gone * 14.0;
@@ -369,25 +371,32 @@ mod win {
             }
             DeleteDC(memory);
             ReleaseDC(null_mut(), screen);
-            out.animating || open < 1.0 || leaving
+            // 15 ms while something moves; at rest a slow clock (the shapes turn now and then).
+            if out.animating || open < 1.0 || leaving {
+                15
+            } else if out.tick {
+                100
+            } else {
+                0
+            }
         });
         if done {
             DestroyWindow(hwnd);
             return;
         }
-        // A picture every 15 ms only while something moves.
-        let (start, stop) = with_app(|a| {
-            let moving = again == Some(true);
-            let change = (moving && !a.timer, !moving && a.timer);
-            a.timer = moving;
-            change
+        let (change, wanted) = with_app(|a| {
+            let wanted = again.unwrap_or(0);
+            let change = wanted != a.timer;
+            a.timer = wanted;
+            (change, wanted)
         })
-        .unwrap_or((false, false));
-        if start {
-            SetTimer(hwnd, TIMER, 15, None);
-        }
-        if stop {
-            KillTimer(hwnd, TIMER);
+        .unwrap_or((false, 0));
+        if change {
+            if wanted == 0 {
+                KillTimer(hwnd, TIMER);
+            } else {
+                SetTimer(hwnd, TIMER, wanted, None);
+            }
         }
     }
 

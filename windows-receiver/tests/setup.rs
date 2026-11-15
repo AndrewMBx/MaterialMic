@@ -150,8 +150,17 @@ fn the_finish_throws_confetti_and_rests_afterwards() {
     }
     assert!(moving, "the confetti is in the air");
     save(&cv, "done_confetti");
-    for _ in 0..200 {
-        moving = s.frame(&mut cv, &pal, 0.03).animating;
+    // Afterwards the three shapes turn now and then, and between the turns nothing moves: the
+    // window then only asks for a slow clock, not for a picture every few milliseconds.
+    let mut rested = 0;
+    let mut slow_clock = true;
+    for _ in 0..900 {
+        let f = s.frame(&mut cv, &pal, 0.03);
+        if !f.animating {
+            rested += 1;
+            slow_clock &= f.tick;
+        }
     }
-    assert!(!moving, "everything is still again, so no more pictures are asked for");
+    assert!(rested > 100, "it rests between the turns (rested {rested} of 900 frames)");
+    assert!(slow_clock);
 }
