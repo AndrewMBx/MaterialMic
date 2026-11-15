@@ -56,17 +56,14 @@ jobs:
           name: materialmic-receiver-windows
           path: windows-receiver/target/release/materialmic-receiver.exe
 
-      # The installer is extra: if it cannot be built, the .exe above is still published.
+      # The installer is the setup program with the receiver appended to it (see src/setup.rs).
       - name: Build the installer
         id: installer
         continue-on-error: true
         shell: bash
         run: |
-          export MSYS_NO_PATHCONV=1
-          version=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
-          iscc=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" 2>/dev/null || true)
-          if [ -z "$iscc" ]; then choco install innosetup -y --no-progress; iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"; fi
-          "$iscc" "/DAppVersion=$version" installer/MaterialMic.iss
+          mkdir -p target/installer
+          cargo run --release --example pack_setup -- target/release/materialmic-setup.exe target/release/materialmic-receiver.exe target/installer/MaterialMic-Setup.exe
           ls -l target/installer/
 
       - name: Publish the .exe to the windows-latest release

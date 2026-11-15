@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.93] - 2026-11-14
+
+### Windows (0.0.77)
+- **New installer, made like the app** (same Material look, light/dark, animations): one program that
+  installs, updates and removes. It says when it is an update ("0.0.76 -> 0.0.77"), offers VB-CABLE
+  (downloaded from vb-audio.com), needs no administrator and registers the app in "Installed apps".
+  Uninstall also works from the right-click menu of the Start menu entry.
+- **The Start menu icon follows the accent color** (the color chosen in the app, or Windows'): the
+  receiver makes the icon again when the color changes.
+- **VB-CABLE no longer takes over the default sound devices:** while VB-Audio's installer runs, the
+  playback and recording devices that were the default are put back.
+- **The tray icon is kept visible** the first time (Windows 11 hid new icons in the overflow, so closing the
+  window looked like the app had vanished).
+- Windows asking the receiver to quit for a session that is then cancelled no longer closes it.
+- The installer's picture (QR-like shapes) are solid and the app's own logo is shown.
+
 ## [0.0.92] - 2026-11-14
 
 ### Windows (0.0.76)

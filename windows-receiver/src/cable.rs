@@ -79,7 +79,79 @@ fn run() -> bool {
     if !unpacked || !setup.exists() {
         return false;
     }
+    keep_default_devices();
     run_as_admin(&setup)
+}
+
+/// VB-Audio's installer makes the cable the default sound device. A small background script notes
+/// the default playback and recording devices now and puts them back while that installer runs
+/// (and a few seconds after), so the person's headphones and microphone stay the ones in use.
+#[cfg(windows)]
+fn keep_default_devices() {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const NO_WINDOW: u32 = 0x0800_0000;
+    const CODE: &str = r#"
+using System; using System.Runtime.InteropServices;
+public static class Audio {
+  [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceEnumerator { int EnumAudioEndpoints(int f, int s, out IntPtr d); int GetDefaultAudioEndpoint(int f, int r, out IMMDevice d); }
+  [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDevice { int Activate(ref Guid i, int c, IntPtr p, out IntPtr o); int OpenPropertyStore(int a, out IntPtr p); int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
+  [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IPolicyConfig {
+    int A([MarshalAs(UnmanagedType.LPWStr)] string d, out IntPtr f);
+    int B([MarshalAs(UnmanagedType.LPWStr)] string d, int x, out IntPtr f);
+    int C([MarshalAs(UnmanagedType.LPWStr)] string d);
+    int D([MarshalAs(UnmanagedType.LPWStr)] string d, IntPtr a, IntPtr b);
+    int E([MarshalAs(UnmanagedType.LPWStr)] string d, int x, IntPtr a, IntPtr b);
+    int F([MarshalAs(UnmanagedType.LPWStr)] string d, IntPtr a);
+    int G([MarshalAs(UnmanagedType.LPWStr)] string d, IntPtr a);
+    int H([MarshalAs(UnmanagedType.LPWStr)] string d, IntPtr a);
+    int I([MarshalAs(UnmanagedType.LPWStr)] string d, int b, IntPtr k, IntPtr v);
+    int J([MarshalAs(UnmanagedType.LPWStr)] string d, int b, IntPtr k, IntPtr v);
+    int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string d, int role);
+    int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string d, int v);
+  }
+  [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DB40C2BC9")] class PolicyConfigClient {}
+  public static string Get(int flow) {
+    var e = (IMMDeviceEnumerator)new MMDeviceEnumerator(); IMMDevice d;
+    if (e.GetDefaultAudioEndpoint(flow, 0, out d) != 0) return null;
+    string id; d.GetId(out id); return id;
+  }
+  public static void Set(string id) {
+    var p = (IPolicyConfig)new PolicyConfigClient();
+    for (int r = 0; r < 3; r++) p.SetDefaultEndpoint(id, r);
+  }
+}
+"#;
+    const LOOP: &str = r#"
+$prev = @([Audio]::Get(0), [Audio]::Get(1))
+$until = (Get-Date).AddMinutes(10); $seen = $false; $gone = $null
+while ((Get-Date) -lt $until) {
+  Start-Sleep -Milliseconds 1500
+  $running = Get-Process -Name 'VBCABLE_Setup*' -ErrorAction SilentlyContinue
+  if ($running) { $seen = $true; $gone = $null }
+  elseif ($seen) { if (-not $gone) { $gone = Get-Date } elseif (((Get-Date) - $gone).TotalSeconds -gt 25) { break } }
+  if ($seen) {
+    for ($f = 0; $f -lt 2; $f++) {
+      $now = [Audio]::Get($f)
+      if ($prev[$f] -and $now -and $now -ne $prev[$f]) { try { [Audio]::Set($prev[$f]) } catch {} }
+    }
+  }
+}
+"#;
+    let script = format!("Add-Type -TypeDefinition @'\n{}\n'@\n{}", CODE.trim(), LOOP.trim()).replace("\n", "\r\n");
+    // PowerShell takes the script as base64 of UTF-16, so no quoting can go wrong.
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let _ = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", &crate::util::b64(&utf16)])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .spawn();
 }
 
 /// Opens a program with the Windows permission prompt ("Run as administrator").

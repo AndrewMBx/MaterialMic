@@ -383,6 +383,8 @@ fn accent_now(sh: &Shell) -> Option<[u8; 3]> {
 }
 
 fn palette_now(sh: &Shell) -> Palette {
+    // The Start menu icon is made again when the accent color changes (a cheap check).
+    crate::setup_os::sync_icon(accent_now(sh));
     theme::palette_with(accent_now(sh), effective_dark(sh), sh.snap.prefs.plain_surfaces)
 }
 
@@ -673,6 +675,8 @@ fn tray_data(hwnd: HWND, icon: *mut core::ffi::c_void) -> NOTIFYICONDATAW {
 unsafe fn add_tray_icon(hwnd: HWND, icon: *mut core::ffi::c_void) {
     let nid = tray_data(hwnd, icon);
     Shell_NotifyIconW(NIM_ADD, &nid);
+    // So the icon is not hidden in the taskbar's overflow the first time.
+    crate::tray_pin::pin_once();
 }
 
 unsafe fn remove_tray_icon(hwnd: HWND) {
@@ -851,6 +855,10 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         WM_CLOSE | WM_QUERYENDSESSION | WM_ENDSESSION => {
             if msg == WM_QUERYENDSESSION {
                 return 1;
+            }
+            // Windows says the end of the session was cancelled: keep running.
+            if msg == WM_ENDSESSION && wparam == 0 {
+                return 0;
             }
             PostQuitMessage(0);
             0

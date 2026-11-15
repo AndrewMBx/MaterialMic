@@ -19,10 +19,14 @@ pub mod phonefx;
 pub mod qrpair;
 pub mod playback;
 pub mod server;
+pub mod setup;
+#[cfg(windows)]
+pub mod setup_os;
 pub mod spectrum;
 pub mod store;
 pub mod strings;
 pub mod theme;
+pub mod tray_pin;
 pub mod thumbs;
 pub mod ui;
 pub mod util;
