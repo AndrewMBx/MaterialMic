@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [[bin]]
 name = "materialmic-setup"
-path = "src/bin/setup.rs"
+path = "src/setup_main.rs"
 
 [dependencies]
 aes-gcm = "0.10"

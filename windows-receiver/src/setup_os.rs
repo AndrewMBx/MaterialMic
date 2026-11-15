@@ -1,6 +1,6 @@
 //! What the installer does to Windows: the files, the Start menu shortcut, the entry in "Installed
 //! apps" and the removal of all of it. Everything is for the current person (no administrator).
-//! The window is in `setup`; the program that shows it is `bin/setup.rs`.
+//! The window is in `setup`; the program that shows it is `setup_main.rs`.
 //!
 //! The Start menu shortcut has an icon in the accent color (a file next to the receiver); the
 //! receiver rewrites it when the color changes (see [`sync_icon`]).
