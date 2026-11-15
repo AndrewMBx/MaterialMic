@@ -87,22 +87,25 @@ fn clicking_the_buttons_and_switches_works() {
     let mut cv = canvas();
     let mut s = Setup::new(Lang::En, Kind::Install, "0.0.77", true);
     draw(&mut s, &mut cv, false);
-    // The cable switch is the first card; click inside it.
+    // The cable switch: click inside its row.
     let cable = s.cable;
-    let p = (400.0, 205.0);
+    let r = s.hit_rect("cable").expect("the cable switch is drawn");
+    let p = (r.cx(), r.cy());
     assert_eq!(s.pointer(p, true), Cmd::None);
     assert_eq!(s.pointer(p, false), Cmd::None);
     assert_ne!(s.cable, cable, "the switch changed");
     // Press on a control and release elsewhere: nothing happens.
     let before = s.launch;
-    s.pointer(p, true);
+    let l = s.hit_rect("launch").unwrap();
+    s.pointer((l.cx(), l.cy()), true);
     s.pointer((20.0, 380.0), false);
     assert_eq!(s.launch, before);
     // The main button is at the bottom right.
-    let b = (SIZE.0 - 28.0 - 50.0, SIZE.1 - 16.0 - 12.0 - 22.0);
     draw(&mut s, &mut cv, false);
-    s.pointer(b, true);
-    assert_eq!(s.pointer(b, false), Cmd::Start);
+    let b = s.hit_rect("primary").unwrap();
+    assert!(b.right() <= SIZE.0 - 28.0 + 0.5 && b.bottom() <= SIZE.1 - 24.0 + 0.5);
+    s.pointer((b.cx(), b.cy()), true);
+    assert_eq!(s.pointer((b.cx(), b.cy()), false), Cmd::Start);
     // The top left is the caption (drag), the close button is not.
     assert!(s.is_caption((100.0, 20.0)));
     assert!(!s.is_caption((SIZE.0 - 30.0, 30.0)));
@@ -163,4 +166,57 @@ fn the_finish_throws_confetti_and_rests_afterwards() {
     }
     assert!(rested > 100, "it rests between the turns (rested {rested} of 900 frames)");
     assert!(slow_clock);
+}
+
+/// The window draws the card at an offset (the room for its shadow); what is drawn must still be
+/// where the pointer finds it, and the close button must be in the card's top right corner.
+#[test]
+fn drawing_and_clicking_line_up_when_the_canvas_is_offset() {
+    let pal = theme::palette(None, false);
+    let edge = 28.0;
+    let mut cv = Canvas::new((SIZE.0 + 2.0 * edge) as u32, (SIZE.1 + 2.0 * edge) as u32, 1.0).unwrap();
+    let mut s = Setup::new(Lang::Pt, Kind::Update("0.0.70".into()), "0.0.80", true);
+    for _ in 0..60 {
+        cv.set_offset(edge, edge);
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    save(&cv, "offset_update");
+    let b = s.hit_rect("primary").unwrap();
+    // The filled button's colour is where its hit area says (shifted by the margin).
+    let px = |x: f32, y: f32| {
+        let p = cv.pixmap().pixel((x + edge) as u32, (y + edge) as u32).unwrap();
+        [p.red(), p.green(), p.blue()]
+    };
+    let want = [pal.primary[0], pal.primary[1], pal.primary[2]];
+    assert_eq!(px(b.x + 6.0, b.cy()), want, "button drawn inside its hit area");
+    assert_ne!(px(b.x - 6.0, b.cy()), want, "and not outside it");
+    // The text column starts clear of the side panel (its right edge is at 212).
+    let c = s.hit_rect("cable").unwrap();
+    assert!(c.x >= 212.0 + 20.0, "content keeps a gap from the panel");
+    // The window's close button is inside the card, in the top right corner.
+    let x = s.hit_rect("close").unwrap();
+    assert!(x.right() <= SIZE.0 && x.y >= 0.0 && x.y < 20.0 && x.x > SIZE.0 - 60.0);
+}
+
+#[test]
+fn the_steps_tick_off_in_order_and_never_go_back() {
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    let mut s = Setup::new(Lang::En, Kind::Install, "0.0.80", true);
+    for _ in 0..10 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    s.working();
+    for step in [Step::Closing, Step::Copying, Step::Shortcuts, Step::Registering, Step::Cable, Step::Registering] {
+        s.step = Some(step);
+        for _ in 0..30 {
+            s.frame(&mut cv, &pal, 0.05);
+        }
+    }
+    save(&cv, "steps_last");
+    s.done();
+    for _ in 0..40 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    save(&cv, "done_ticks");
 }

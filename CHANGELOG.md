@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.96] - 2026-11-15
+
+### Windows (0.0.80)
+- **Installer, the real cause of the bad margins:** the entrance animation reset the window's shadow
+  margin, so texts, the close button and the buttons were drawn 28 px up and to the left of where they
+  could be clicked. Now everything is drawn where it is clicked (with a test that checks it).
+- **Installer, switches and buttons like the app's:** the same track, handle with a tick, hover and press
+  (buttons squeeze and square their corners); the click area no longer shrinks while pressed.
+- **Installer, more alive and informative:** a list of steps that ticks off while installing (a flower
+  turns on the current one), tips that change at the bottom, the install folder on the first page, "what's
+  new" when updating, and "next steps" when the install ends.
+
 ## [0.0.95] - 2026-11-15
 
 ### Windows (0.0.79)

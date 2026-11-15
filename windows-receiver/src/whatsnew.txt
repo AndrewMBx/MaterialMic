@@ -1,0 +1,3 @@
+Margens, X e botões da janela corrigidos | Window margins, close and buttons fixed
+Etapas animadas e próximos passos | Animated steps and next steps
+Switches iguais aos do app | Switches that match the app

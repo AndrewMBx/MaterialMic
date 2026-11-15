@@ -138,7 +138,9 @@ mod win {
             std::process::exit(if ok { 0 } else { 1 });
         }
         let offer = kind != Kind::Uninstall && !setup_os::cable_installed();
-        unsafe { window(Setup::new(language(), kind, version, offer)) }
+        let mut setup = Setup::new(language(), kind, version, offer);
+        setup.dir = setup_os::install_dir().display().to_string();
+        unsafe { window(setup) }
     }
 
     unsafe fn window(setup: Setup) {
