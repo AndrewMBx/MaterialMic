@@ -1,3 +1,3 @@
-Tela de erro toda vermelha, com transição suave | Error page turns red, with a smooth transition
-Switches mais juntos e próximos passos mais claros | Closer switches and clearer next steps
-Card que muda de tamanho e shapes que seguem o cursor | A card that changes size and shapes that follow the pointer
+Só uma janela do instalador e do app por vez | Only one installer window and one app at a time
+Atualização fala "atualizar o atalho" quando ele já existe | Updates say "update the shortcut" when it already exists
+Confetes voltam a sair da janela | Confetti flies out of the window again

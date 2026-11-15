@@ -22,6 +22,8 @@ pub mod server;
 pub mod setup;
 #[cfg(windows)]
 pub mod setup_os;
+#[cfg(windows)]
+pub mod single;
 pub mod spectrum;
 pub mod store;
 pub mod strings;

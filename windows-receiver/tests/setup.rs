@@ -260,3 +260,64 @@ fn the_card_changes_size_with_the_page_and_shapes_follow_the_pointer() {
     }
     let _ = c;
 }
+
+#[test]
+fn closing_the_last_page_keeps_the_choice_to_open_the_app() {
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.82", false);
+    assert_eq!(s.escape(), Cmd::Close);
+    s.working();
+    assert_eq!(s.escape(), Cmd::None, "no closing while the work goes on");
+    s.done();
+    assert_eq!(s.escape(), Cmd::Finish);
+    assert_eq!(s.close_cmd(), Cmd::Finish);
+}
+
+#[test]
+fn updates_say_update_when_things_are_already_there() {
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    // A fresh install creates the shortcut; an update that finds it there updates it.
+    let mut s = Setup::new(Lang::En, Kind::Install, "0.0.82", false);
+    s.working();
+    s.step = Some(Step::Shortcuts);
+    assert!(s.subtitle_for_test().contains("Creating"));
+    let mut u = Setup::new(Lang::En, Kind::Update("0.0.70".into()), "0.0.82", false);
+    u.shortcut_exists = true;
+    u.working();
+    u.step = Some(Step::Shortcuts);
+    assert!(u.subtitle_for_test().contains("Updating the Start menu shortcut"));
+    u.frame(&mut cv, &pal, 0.05);
+    save(&cv, "update_working");
+}
+
+#[test]
+fn confetti_flies_out_of_the_card_inside_the_bigger_window() {
+    let pal = theme::palette(None, true);
+    let m = materialmic::setup::MARGIN;
+    let mut cv = Canvas::new((SIZE.0 + 2.0 * m) as u32, (SIZE.1 + 2.0 * m) as u32, 1.0).unwrap();
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.82", false);
+    for _ in 0..10 {
+        cv.set_offset(m, m);
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    s.working();
+    s.done();
+    for _ in 0..24 {
+        cv.set_offset(m, m);
+        s.frame(&mut cv, &pal, 0.03);
+    }
+    save(&cv, "confetti_window");
+    let card = s.card_rect();
+    // Some of the pixels outside the card (but inside the window) are not empty: pieces flew out.
+    let mut outside = 0;
+    for y in 0..cv.height() {
+        for x in 0..cv.width() {
+            let (fx, fy) = (x as f32 - m, y as f32 - m);
+            let inside = fx >= card.x - 30.0 && fx <= card.right() + 30.0 && fy >= card.y - 30.0 && fy <= card.bottom() + 30.0;
+            if !inside && cv.pixmap().pixel(x, y).map(|p| p.alpha() > 200).unwrap_or(false) {
+                outside += 1;
+            }
+        }
+    }
+    assert!(outside > 50, "{outside}");
+}

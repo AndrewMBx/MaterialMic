@@ -13,6 +13,10 @@ use crate::theme::Palette;
 /// smaller or bigger from page to page and sits in the middle of this area.
 pub const SIZE: (f32, f32) = (620.0, 450.0);
 
+/// The window is this much bigger than the card area on every side: room for the shadow and for
+/// confetti that flies out of the card.
+pub const MARGIN: f32 = 110.0;
+
 /// The middle of the logo on the card.
 const LOGO_AT: (f32, f32) = (112.0, 124.0);
 
@@ -177,6 +181,8 @@ pub struct Setup {
     pub cable_opened: bool,
     /// Where the app is (or will be) installed, as shown to the person.
     pub dir: String,
+    /// The Start menu shortcut is already there (so it is updated, not added).
+    pub shortcut_exists: bool,
     /// The furthest step reached so far (never goes back, even if the worker repeats one).
     reached: usize,
     shown: f32,
@@ -241,6 +247,7 @@ impl Setup {
             step: None,
             cable_opened: false,
             dir: String::new(),
+            shortcut_exists: false,
             reached: 0,
             shown: 0.0,
             clock: 0.0,
@@ -268,6 +275,11 @@ impl Setup {
 
     fn removing(&self) -> bool {
         self.kind == Kind::Uninstall
+    }
+
+    /// The app is already installed (an update, a reinstall or an older version).
+    fn existing(&self) -> bool {
+        matches!(self.kind, Kind::Update(_) | Kind::Reinstall | Kind::Downgrade(_))
     }
 
     // ----- words -------------------------------------------------------------------------------
@@ -315,9 +327,11 @@ impl Setup {
             },
             (Page::Failed(why), _) => why.clone(),
             (Page::Working, _) => match self.step {
-                Some(Step::Closing) => self.t("Pedindo licença ao app aberto", "Asking the open app to step aside").into(),
+                Some(Step::Closing) => self.t("Pedindo licença ao app, se estiver aberto", "Asking the app to step aside, if it is open").into(),
+                Some(Step::Copying) if self.existing() => self.t("Trocando os arquivos pelos novos", "Swapping in the new files").into(),
                 Some(Step::Copying) => self.t("Arrumando os arquivos no lugar", "Putting the files in place").into(),
-                Some(Step::Shortcuts) => self.t("Colocando no Menu Iniciar", "Adding it to the Start menu").into(),
+                Some(Step::Shortcuts) if self.shortcut_exists => self.t("Atualizando o atalho do Menu Iniciar", "Updating the Start menu shortcut").into(),
+                Some(Step::Shortcuts) => self.t("Criando o atalho no Menu Iniciar", "Creating the Start menu shortcut").into(),
                 Some(Step::Registering) => self.t("Avisando o Windows", "Letting Windows know").into(),
                 Some(Step::Cable) => self.t("Preparando o cabo virtual", "Getting the virtual cable ready").into(),
                 Some(Step::Removing) => self.t("Recolhendo tudo", "Tidying everything up").into(),
@@ -328,6 +342,11 @@ impl Setup {
                 Lang::En => format!("Version {v}"),
             },
         }
+    }
+
+    #[doc(hidden)]
+    pub fn subtitle_for_test(&self) -> String {
+        self.subtitle()
     }
 
     fn description(&self) -> String {
@@ -357,6 +376,12 @@ impl Setup {
                 .t(
                     "Conclua o instalador do VB-CABLE e reinicie o PC se o Windows pedir.",
                     "Finish the VB-CABLE installer and restart the PC if Windows asks.",
+                )
+                .into(),
+            (Page::Failed(_), _) => self
+                .t(
+                    "Feche o Material Mic, se estiver aberto, e tente de novo. Se continuar, reinicie o PC.",
+                    "Close Material Mic if it is open and try again. If it keeps happening, restart the PC.",
                 )
                 .into(),
             _ => String::new(),
@@ -453,7 +478,15 @@ impl Setup {
 
     /// Escape: close, if that can be done now.
     pub fn escape(&mut self) -> Cmd {
-        if self.can_close() {
+        self.close_cmd()
+    }
+
+    /// What closing the window means now: nothing while the work goes on, and on the last page the
+    /// same as "Finish" (so the choice to open the app is kept however the window is closed).
+    pub fn close_cmd(&self) -> Cmd {
+        if self.page == Page::Done {
+            Cmd::Finish
+        } else if self.can_close() {
             Cmd::Close
         } else {
             Cmd::None
@@ -462,13 +495,7 @@ impl Setup {
 
     fn activate(&mut self, id: Id) -> Cmd {
         match id {
-            Id::Close | Id::Secondary => {
-                if self.can_close() {
-                    Cmd::Close
-                } else {
-                    Cmd::None
-                }
-            }
+            Id::Close | Id::Secondary => self.close_cmd(),
             Id::Primary => match self.page {
                 Page::Welcome => Cmd::Start,
                 Page::Done => Cmd::Finish,
@@ -718,7 +745,7 @@ impl Setup {
         }
         // The steps' ticks pop when a step is done.
         if let Some(list) = Some(self.steps()) {
-            self.reached = self.reached.max(self.step.and_then(|s| list.iter().position(|(k, _, _)| *k == s)).unwrap_or(0));
+            self.reached = self.reached.max(self.step.and_then(|s| list.iter().position(|(k, _)| *k == s)).unwrap_or(0));
             for i in 0..list.len() {
                 let done = (self.row_state(i) == 2) as u8 as f32;
                 self.spring(3000 + i as u32, done, 480.0, 0.38, dt, &mut moving);
@@ -734,7 +761,7 @@ impl Setup {
             p.angle += p.spin * dt;
         }
         let card_h = self.card.1;
-        self.confetti.retain(|p| p.life < 1.9 && p.y < card_h + 20.0);
+        self.confetti.retain(|p| p.life < 1.9 && p.y < card_h + MARGIN);
         if !self.confetti.is_empty() {
             moving = true;
         }
@@ -829,7 +856,7 @@ impl Setup {
                 } else {
                     if self.cable_offer {
                         self.with_rise(cv, base, 0.22);
-                        let (a, b) = (self.t("Instalar o VB-CABLE", "Install VB-CABLE"), self.t("Faz o celular aparecer como microfone", "Makes the phone show up as a microphone"));
+                        let (a, b) = (self.t("Instalar o VB-CABLE", "Install VB-CABLE"), self.t("Para outros apps usarem o celular como microfone", "Lets other apps use the phone as a microphone"));
                         self.switch(cv, pal, Id::Cable, Rect::new(x, oy, cw, 44.0), a, Some(b));
                         oy += 50.0;
                     }
@@ -864,12 +891,16 @@ impl Setup {
                 cv.text(head, x, top + 8.0, 12.0, Weight::Semi, pal.primary, Align::Left);
                 let steps = [
                     if self.launch {
-                        self.t("Concluir abre o app (fica na bandeja)", "Finish opens it (it lives in the tray)")
+                        self.t("Concluir abre o Material Mic", "Finish opens Material Mic")
                     } else {
                         self.t("Abra o Material Mic pelo Menu Iniciar", "Open Material Mic from the Start menu")
                     },
                     self.t("No celular: Procurar meu PC ou ler o QR", "On the phone: Find my PC or scan the QR"),
-                    self.t("Escolha o Material Mic como microfone", "Pick Material Mic as the microphone"),
+                    if self.cable || !self.cable_offer {
+                        self.t("Nos apps, use CABLE Output de microfone", "In your apps, pick CABLE Output as the mic")
+                    } else {
+                        self.t("Falta o VB-CABLE para virar microfone", "Still needs VB-CABLE to work as a mic")
+                    },
                 ];
                 for (i, line) in steps.into_iter().enumerate() {
                     self.with_rise(cv, base, 0.22 + 0.07 * i as f32);
@@ -935,9 +966,11 @@ impl Setup {
         // Confetti on top of everything.
         let tones = [pal.primary, pal.logo[0], pal.logo[1], pal.logo[2], pal.secondary_container];
         for p in &self.confetti {
-            // Pieces fade out before they reach the card's edge (nothing is cut off by it).
-            let edge = p.x.min(w - p.x).min(p.y).min(h - p.y) - p.size;
-            let fade = (1.0 - (p.life - 1.2).max(0.0) / 0.7).clamp(0.0, 1.0) * (edge / 18.0).clamp(0.0, 1.0);
+            // Pieces fly out of the card; they fade out before the edge of the window cuts them.
+            let (win_w, win_h) = (cv.width() as f32 / cv.scale, cv.height() as f32 / cv.scale);
+            let (gx, gy) = (p.x + base.0, p.y + base.1);
+            let edge = gx.min(win_w - gx).min(gy).min(win_h - gy) - p.size;
+            let fade = (1.0 - (p.life - 1.2).max(0.0) / 0.7).clamp(0.0, 1.0) * (edge / 30.0).clamp(0.0, 1.0);
             cv.fill_flower(p.x, p.y, p.size, p.lobes, 0.22, p.angle, with_alpha(tones[p.tone % tones.len()], (fade * 255.0) as u8));
         }
 
@@ -950,22 +983,24 @@ impl Setup {
 
     // ----- content -----------------------------------------------------------------------------
 
-    /// What the work goes through, in order: the step, and what it is called.
-    fn steps(&self) -> Vec<(Step, &'static str, &'static str)> {
+    /// What the work goes through, in order: the step, and what it is called. What is already
+    /// there is updated, not created.
+    fn steps(&self) -> Vec<(Step, &'static str)> {
+        let close = self.t("Fechar o app, se estiver aberto", "Close the app if it is open");
         if self.removing() {
-            return vec![
-                (Step::Closing, "Fechar o app aberto", "Close the open app"),
-                (Step::Removing, "Remover arquivos e atalhos", "Remove files and shortcuts"),
-            ];
+            return vec![(Step::Closing, close), (Step::Removing, self.t("Remover arquivos e atalhos", "Remove files and shortcuts"))];
         }
         let mut v = vec![
-            (Step::Closing, "Fechar o app aberto", "Close the open app"),
-            (Step::Copying, "Copiar os arquivos", "Copy the files"),
-            (Step::Shortcuts, "Atalhos no Menu Iniciar", "Start menu shortcuts"),
-            (Step::Registering, "Registrar no Windows", "Register with Windows"),
+            (Step::Closing, close),
+            (Step::Copying, if self.existing() { self.t("Atualizar os arquivos", "Update the files") } else { self.t("Copiar os arquivos", "Copy the files") }),
+            (
+                Step::Shortcuts,
+                if self.shortcut_exists { self.t("Atualizar o atalho do Menu Iniciar", "Update the Start menu shortcut") } else { self.t("Criar o atalho no Menu Iniciar", "Create the Start menu shortcut") },
+            ),
+            (Step::Registering, if self.existing() { self.t("Atualizar o registro no Windows", "Update the Windows registration") } else { self.t("Registrar no Windows", "Register with Windows") }),
         ];
         if self.cable {
-            v.push((Step::Cable, "Instalar o VB-CABLE", "Install VB-CABLE"));
+            v.push((Step::Cable, self.t("Instalar o VB-CABLE", "Install VB-CABLE")));
         }
         v
     }
@@ -983,9 +1018,8 @@ impl Setup {
 
     /// The list of steps: a ring while it waits, a turning flower while it works, a tick when done.
     fn checklist(&mut self, cv: &mut Canvas, pal: &Palette, base: (f32, f32), x: f32, first: f32, spacing: f32) {
-        for (i, (_, pt, en)) in self.steps().into_iter().enumerate() {
+        for (i, (_, label)) in self.steps().into_iter().enumerate() {
             self.with_rise(cv, base, 0.14 + 0.05 * i as f32);
-            let label = self.t(pt, en);
             let (cx, cy) = (x + 11.0, first + spacing * i as f32);
             let state = self.row_state(i);
             match state {
@@ -1022,14 +1056,23 @@ impl Setup {
             .collect()
     }
 
-    /// Things to read while the work goes on.
-    fn tips(&self) -> [&'static str; 4] {
-        [
+    /// Things to read while the work goes on (nothing about opening the app if it will not open).
+    fn tips(&self) -> Vec<&'static str> {
+        let mut v = vec![
             self.t("O celular acha o PC sozinho pelo Wi‑Fi.", "The phone finds the PC by itself over Wi‑Fi."),
             self.t("Experimente clicar no logo ao lado.", "Try clicking the logo on the left."),
-            self.t("O app fica na bandeja, perto do relógio.", "The app lives in the tray, near the clock."),
             self.t("No celular, ler o QR code já faz o pareamento.", "On the phone, scanning the QR code pairs it."),
-        ]
+        ];
+        if self.launch && !self.removing() {
+            v.push(self.t("Fechar a janela do app o deixa na bandeja, perto do relógio.", "Closing the app's window leaves it in the tray, near the clock."));
+        }
+        if self.removing() {
+            v = vec![
+                self.t("Os celulares pareados só somem se você marcou para apagar.", "Paired phones only go if you chose to delete the settings."),
+                self.t("Experimente clicar no logo ao lado.", "Try clicking the logo on the left."),
+            ];
+        }
+        v
     }
 
     fn dir_text(&self) -> String {

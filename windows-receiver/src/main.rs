@@ -58,9 +58,17 @@ fn main() -> Result<()> {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
 
-    // One receiver at a time: if another is running, just show its window.
+    // One receiver at a time: if another is running (or still starting), show its window and leave.
     #[cfg(windows)]
-    if !args.demo && materialmic::winshell::show_running_instance() {
+    if !args.demo && materialmic::single::another_is_running("Local\\MaterialMic.Receiver") {
+        if !args.minimized {
+            for _ in 0..15 {
+                if materialmic::winshell::show_running_instance() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+        }
         return Ok(());
     }
 

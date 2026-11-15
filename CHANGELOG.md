@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.99] - 2026-11-15
+
+### Windows (0.0.83)
+- **One at a time:** the installer (and the uninstaller) and the app now open only once; a second try
+  brings the first window forward instead (a named mutex, so even two launched together are caught).
+- **Installer, honest texts on updates:** steps and messages say "update the files / the Start menu
+  shortcut / the registration" when they already exist, and "create / copy / register" on a fresh install.
+- **Installer, confetti out of the window again:** the window is bigger than the card (transparent around
+  it) so pieces fly out of the card and fade before the window's edge cuts them.
+- **Installer, the choice to open is kept:** closing the last page (X, Esc, Alt+F4) now does what
+  "Finish" does, tips about the tray appear only if the app will open, and the next steps say how to open
+  it from the Start menu when it will not.
+- **Installer, text review:** the microphone step names CABLE Output (what other apps must pick) or says
+  VB-CABLE is missing; the VB-CABLE switch explains itself; the error page adds what to try.
+
 ## [0.0.98] - 2026-11-15
 
 ### Windows (0.0.82)

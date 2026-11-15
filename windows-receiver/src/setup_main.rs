@@ -35,7 +35,7 @@ mod win {
     use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, SetProcessDpiAwarenessContext};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TRACKMOUSEEVENT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetSystemMetrics, KillTimer, LoadCursorW, LoadIconW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW, GetSystemMetrics, KillTimer, LoadCursorW, LoadIconW,
         PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, UpdateLayeredWindow,
         MSG, WNDCLASSEXW,
     };
@@ -61,8 +61,8 @@ mod win {
     const HTCLIENT: isize = 1;
     const HTCAPTION: isize = 2;
     const TIMER: usize = 1;
-    /// The soft shadow around the card (logical pixels).
-    const EDGE: f32 = 28.0;
+    /// The room around the card area (logical pixels): the shadow, and where confetti flies.
+    const EDGE: f32 = materialmic::setup::MARGIN;
     const OPEN_SECS: f32 = 0.42;
     const CLOSE_SECS: f32 = 0.16;
 
@@ -128,6 +128,17 @@ mod win {
 
     pub fn run() {
         let version = env!("CARGO_PKG_VERSION");
+        // One setup at a time (installing and uninstalling too): bring the open one forward instead.
+        if materialmic::single::another_is_running("Local\\MaterialMic.Setup") {
+            unsafe {
+                let found = FindWindowW(wide("MaterialMic.Setup").as_ptr(), null());
+                if !found.is_null() {
+                    ShowWindow(found, 9);
+                    SetForegroundWindow(found);
+                }
+            }
+            return;
+        }
         let kind = if as_uninstaller() { Kind::Uninstall } else { kind_for(setup_os::installed_version().as_deref(), version) };
         if silent() {
             let ok = if kind == Kind::Uninstall {
@@ -140,6 +151,7 @@ mod win {
         let offer = kind != Kind::Uninstall && !setup_os::cable_installed();
         let mut setup = Setup::new(language(), kind, version, offer);
         setup.dir = setup_os::install_dir().display().to_string();
+        setup.shortcut_exists = setup_os::start_menu_link().exists();
         unsafe { window(setup) }
     }
 
@@ -490,9 +502,8 @@ mod win {
             }
             WM_CLOSE => {
                 // The window's own close (Alt+F4) follows the same rule as the X.
-                if with_app(|a| a.setup.can_close()).unwrap_or(true) {
-                    begin_close(hwnd);
-                }
+                let cmd = with_app(|a| a.setup.close_cmd()).unwrap_or(Cmd::Close);
+                run_cmd(hwnd, cmd);
                 0
             }
             WM_DESTROY => {
