@@ -1,3 +1,3 @@
-Só uma janela do instalador e do app por vez | Only one installer window and one app at a time
-Atualização fala "atualizar o atalho" quando ele já existe | Updates say "update the shortcut" when it already exists
-Confetes voltam a sair da janela | Confetti flies out of the window again
+Tab, Espaço e Enter funcionam nos switches e botões | Tab, Space and Enter work on the switches and buttons
+Escolher a pasta, atalho na Área de Trabalho e Iniciar com o Windows | Pick the folder, desktop shortcut and Start with Windows
+Atualização oferece abrir o app de novo se ele estava aberto | Updates offer to open the app again if it was open

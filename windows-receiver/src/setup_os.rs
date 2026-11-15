@@ -24,7 +24,39 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Installs somewhere else (the person picked a folder). The program always lives in a folder of its
+/// own, "Material Mic", inside what was picked, so removing it never touches anything else.
+pub fn set_install_dir(picked: &Path) {
+    let dir = if picked.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("Material Mic")).unwrap_or(false) {
+        picked.to_path_buf()
+    } else {
+        picked.join("Material Mic")
+    };
+    *CHOSEN.lock().unwrap_or_else(|p| p.into_inner()) = Some(dir);
+}
+
+/// Where the program is (or will be): what was picked, else the folder this very uninstaller runs
+/// from, else where the registry says it was installed, else the usual place.
 pub fn install_dir() -> PathBuf {
+    if let Some(dir) = CHOSEN.lock().unwrap_or_else(|p| p.into_inner()).clone() {
+        return dir;
+    }
+    if let Ok(me) = std::env::current_exe() {
+        if me.file_name().map(|n| n.to_string_lossy().to_lowercase().starts_with("uninstall")).unwrap_or(false) {
+            if let Some(dir) = me.parent() {
+                return dir.to_path_buf();
+            }
+        }
+    }
+    if let Some(saved) = reg::get_str(KEY, "InstallLocation").map(PathBuf::from).filter(|p| p.join(EXE_NAME).exists()) {
+        return saved;
+    }
+    default_dir()
+}
+
+pub fn default_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Users\\Public"));
     base.join("Programs").join("Material Mic")
 }
@@ -260,6 +292,52 @@ pub fn sync_icon(accent: Option<[u8; 3]>) {
 
 pub struct Options {
     pub cable: bool,
+    /// A shortcut on the desktop: `Some` to have it or not, `None` to leave it as it is.
+    pub desktop: Option<bool>,
+    /// "Start with Windows": the same.
+    pub autostart: Option<bool>,
+}
+
+const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+/// The desktop shortcut (the desktop folder is asked of Windows by the script: it may be in OneDrive).
+fn sync_desktop(want: bool, dir: &Path) {
+    let script = if want {
+        format!(
+            "$p=Join-Path ([Environment]::GetFolderPath('Desktop')) 'Material Mic.lnk';$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Description='Material Mic';$s.Save()",
+            quote(&dir.join(EXE_NAME).display().to_string()),
+            quote(&dir.display().to_string()),
+            quote(&dir.join(ICON_NAME).display().to_string()),
+        )
+    } else {
+        "Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Material Mic.lnk')".to_string()
+    };
+    run_hidden("powershell.exe", &["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script]);
+}
+
+/// "Start with Windows", in the registry and in the receiver's own settings (so its switch agrees).
+fn sync_autostart(on: bool, exe: &Path) {
+    crate::autostart::set_for(exe, on);
+    if let Ok(store) = crate::store::Store::open(crate::store::default_path()) {
+        let _ = store.update_settings(|s| s.autostart = on);
+    }
+}
+
+/// Asks the person for a folder (Windows' own dialog, through PowerShell). None if they cancel.
+pub fn pick_folder(start: &Path) -> Option<PathBuf> {
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms;$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.ShowNewFolderButton=$true;$d.SelectedPath='{}';if($d.ShowDialog() -eq 'OK'){{[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;Write-Output $d.SelectedPath}}",
+        quote(&start.display().to_string())
+    );
+    let out = Command::new("powershell.exe")
+        .args(["-STA", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!text.is_empty()).then(|| PathBuf::from(text))
 }
 
 /// What the installation reports while it runs: how far it is (0 to 1) and what it is doing.
@@ -311,6 +389,20 @@ pub fn install(options: &Options, report: Report) -> Result<bool, String> {
     reg::set_dword(KEY, "EstimatedSize", ((payload.len() + stub.len()) / 512) as u32);
     reg::delete_tree(OLD_KEY);
 
+    // Optional extras: kept as they are unless the person chose (a path that moved is rewritten).
+    match options.desktop {
+        Some(want) => sync_desktop(want, &dir),
+        None => {}
+    }
+    match options.autostart {
+        Some(on) => sync_autostart(on, &exe),
+        None => {
+            if reg::get_str(RUN_KEY, "MaterialMic").is_some() {
+                crate::autostart::set_for(&exe, true);
+            }
+        }
+    }
+
     let mut opened = false;
     if options.cable {
         report(0.88, Step::Cable);
@@ -358,6 +450,7 @@ pub fn uninstall(wipe: bool, report: Report) -> Result<(), String> {
     for link in uninstall_links() {
         let _ = std::fs::remove_file(link);
     }
+    sync_desktop(false, &dir);
 
     report(0.7, Step::Removing);
     reg::delete_tree(KEY);

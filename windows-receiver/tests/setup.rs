@@ -321,3 +321,96 @@ fn confetti_flies_out_of_the_card_inside_the_bigger_window() {
     }
     assert!(outside > 50, "{outside}");
 }
+
+#[test]
+fn the_keyboard_goes_through_the_controls_and_presses_them() {
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.84", true);
+    for _ in 0..30 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    // Space does nothing before Tab; Enter starts, as before.
+    assert_eq!(s.space(), Cmd::None);
+    // Tab: the install folder's button first, then the switches in reading order.
+    s.tab(false);
+    assert_eq!(s.space(), Cmd::PickFolder);
+    s.tab(false);
+    let cable = s.cable;
+    assert_eq!(s.space(), Cmd::None);
+    assert_ne!(s.cable, cable, "Space turned the cable switch");
+    s.tab(false); // launch
+    s.tab(false); // desktop
+    assert!(!s.desktop);
+    s.space();
+    assert!(s.desktop);
+    s.tab(false); // start with Windows
+    s.space();
+    assert!(s.autostart);
+    s.tab(false); // cancel
+    s.tab(false); // install
+    assert_eq!(s.enter(), Cmd::Start, "Enter on the main button starts");
+    // Shift+Tab goes back one control (from the main button to Cancel).
+    s.tab(true);
+    for _ in 0..5 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    save(&cv, "keyboard_focus");
+    // Enter on a focused switch toggles it instead of starting.
+    s.tab(true);
+    s.tab(true);
+    s.tab(true);
+    let before = s.launch;
+    assert_eq!(s.enter(), Cmd::None);
+    assert_ne!(s.launch, before, "Enter toggled the switch the keyboard was on");
+    // A click takes the keyboard's ring away.
+    let b = s.hit_rect("primary").unwrap();
+    s.pointer((b.cx(), b.cy()), true);
+    s.pointer((b.cx(), b.cy()), false);
+    assert_eq!(s.space(), Cmd::None);
+}
+
+#[test]
+fn the_picked_folder_always_ends_in_material_mic() {
+    let mut s = Setup::new(Lang::En, Kind::Install, "0.0.84", false);
+    s.set_dir("D:\\Programs");
+    assert_eq!(s.dir, "D:\\Programs\\Material Mic");
+    s.set_dir("D:\\Programs\\Material Mic\\");
+    assert_eq!(s.dir, "D:\\Programs\\Material Mic");
+    s.set_dir("E:\\");
+    assert_eq!(s.dir, "E:\\Material Mic");
+}
+
+#[test]
+fn the_first_page_of_a_fresh_install_fits_the_window() {
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    for (kind, offer) in [(Kind::Install, true), (Kind::Install, false), (Kind::Update("0.0.70".into()), true), (Kind::Uninstall, false)] {
+        let mut s = Setup::new(Lang::Pt, kind.clone(), "0.0.84", offer);
+        for _ in 0..80 {
+            s.frame(&mut cv, &pal, 0.03);
+        }
+        let card = s.card_rect();
+        let b = s.hit_rect("primary").unwrap();
+        assert!(card.bottom() <= SIZE.1 && card.y >= 0.0, "{kind:?} fits");
+        // The last switch ends above the buttons.
+        for name in ["cable", "launch", "desktop", "autostart", "wipe"] {
+            if let Some(r) = s.hit_rect(name) {
+                assert!(r.bottom() <= b.y, "{name} clear of the buttons for {kind:?}: {r:?} {b:?}");
+            }
+        }
+        save(&cv, &format!("fresh_{}", if offer { "cable" } else { "plain" }));
+    }
+}
+
+#[test]
+fn a_long_install_folder_shows_both_ends() {
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.84", false);
+    s.dir = "C:\\Users\\andrew.martins\\AppData\\Local\\Programs\\Material Mic".into();
+    for _ in 0..60 {
+        s.frame(&mut cv, &pal, 0.03);
+    }
+    save(&cv, "long_folder");
+}

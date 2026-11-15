@@ -33,7 +33,7 @@ mod win {
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, SetProcessDpiAwarenessContext};
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TRACKMOUSEEVENT};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TRACKMOUSEEVENT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW, GetSystemMetrics, KillTimer, LoadCursorW, LoadIconW,
         PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, UpdateLayeredWindow,
@@ -53,9 +53,14 @@ mod win {
     const WM_LBUTTONUP: u32 = 0x0202;
     const WM_MOUSELEAVE: u32 = 0x02A3;
     const WM_APP: u32 = 0x8000;
+    /// The person picked a folder (or cancelled).
+    const WM_PICKED: u32 = WM_APP + 1;
     const WS_POPUP: u32 = 0x8000_0000;
     const WS_EX_LAYERED: u32 = 0x0008_0000;
     const SW_SHOW: i32 = 5;
+    const VK_TAB: usize = 0x09;
+    const VK_SPACE: usize = 0x20;
+    const VK_SHIFT: i32 = 0x10;
     const VK_ESCAPE: usize = 0x1B;
     const VK_RETURN: usize = 0x0D;
     const HTCLIENT: isize = 1;
@@ -72,6 +77,9 @@ mod win {
         progress: f32,
         step: Option<Step>,
         result: Option<Result<bool, String>>,
+        folder: Option<String>,
+        /// The folder dialog is open.
+        picking: bool,
     }
 
     struct App {
@@ -144,7 +152,7 @@ mod win {
             let ok = if kind == Kind::Uninstall {
                 setup_os::uninstall(false, &|_, _| {}).is_ok()
             } else {
-                setup_os::install(&setup_os::Options { cable: false }, &|_, _| {}).is_ok()
+                setup_os::install(&setup_os::Options { cable: false, desktop: None, autostart: None }, &|_, _| {}).is_ok()
             };
             std::process::exit(if ok { 0 } else { 1 });
         }
@@ -152,6 +160,11 @@ mod win {
         let mut setup = Setup::new(language(), kind, version, offer);
         setup.dir = setup_os::install_dir().display().to_string();
         setup.shortcut_exists = setup_os::start_menu_link().exists();
+        // An update offers to open the app again only if it was open.
+        setup.was_running = materialmic::winshell::is_running();
+        if matches!(setup.kind, Kind::Update(_) | Kind::Reinstall | Kind::Downgrade(_)) {
+            setup.launch = setup.was_running;
+        }
         unsafe { window(setup) }
     }
 
@@ -259,14 +272,46 @@ mod win {
                 }
                 begin_close(hwnd);
             }
+            Cmd::PickFolder => {
+                let Some((start, shared)) = with_app(|a| (a.setup.dir.clone(), a.shared.clone())) else { return };
+                {
+                    let mut sh = shared.lock().unwrap_or_else(|p| p.into_inner());
+                    if sh.picking {
+                        return;
+                    }
+                    sh.picking = true;
+                }
+                let target = hwnd as isize;
+                std::thread::spawn(move || {
+                    // Starts in the folder above "Material Mic".
+                    let start = std::path::Path::new(&start).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                    let picked = setup_os::pick_folder(&start);
+                    {
+                        let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
+                        sh.picking = false;
+                        sh.folder = picked.map(|p| p.display().to_string());
+                    }
+                    unsafe { PostMessageW(target as HWND, WM_PICKED, 0, 0) };
+                });
+            }
             Cmd::Start => {
-                let Some((kind, cable, wipe, shared)) = with_app(|a| {
+                let Some((kind, cable, wipe, desktop, autostart, dir, shared)) = with_app(|a| {
                     a.setup.working();
-                    *a.shared.lock().unwrap_or_else(|p| p.into_inner()) = Shared::default();
-                    (a.setup.kind.clone(), a.setup.cable, a.setup.wipe, a.shared.clone())
+                    {
+                        // A new run, but the folder dialog (if it is open) stays counted.
+                        let mut sh = a.shared.lock().unwrap_or_else(|p| p.into_inner());
+                        let picking = sh.picking;
+                        *sh = Shared::default();
+                        sh.picking = picking;
+                    }
+                    let first = a.setup.kind == Kind::Install;
+                    (a.setup.kind.clone(), a.setup.cable, a.setup.wipe, first.then_some(a.setup.desktop), first.then_some(a.setup.autostart), a.setup.dir.clone(), a.shared.clone())
                 }) else {
                     return;
                 };
+                if kind == Kind::Install {
+                    setup_os::set_install_dir(std::path::Path::new(&dir));
+                }
                 // The window handle is passed as a number: the worker only posts a message to it.
                 let target = hwnd as isize;
                 std::thread::spawn(move || {
@@ -281,7 +326,7 @@ mod win {
                     let result = if kind == Kind::Uninstall {
                         setup_os::uninstall(wipe, &tell).map(|_| false)
                     } else {
-                        setup_os::install(&setup_os::Options { cable }, &tell)
+                        setup_os::install(&setup_os::Options { cable, desktop, autostart }, &tell)
                     };
                     shared.lock().unwrap_or_else(|e| e.into_inner()).result = Some(result);
                     unsafe { PostMessageW(target as HWND, WM_APP, 0, 0) };
@@ -440,6 +485,16 @@ mod win {
                 request(hwnd);
                 0
             }
+            WM_PICKED => {
+                with_app(|a| {
+                    let folder = a.shared.lock().unwrap_or_else(|p| p.into_inner()).folder.take();
+                    if let Some(folder) = folder {
+                        a.setup.set_dir(&folder);
+                    }
+                });
+                request(hwnd);
+                0
+            }
             WM_NCHITTEST => {
                 let mut p = POINT { x: (lparam & 0xffff) as u16 as i16 as i32, y: ((lparam >> 16) & 0xffff) as u16 as i16 as i32 };
                 ScreenToClient(hwnd, &mut p);
@@ -494,9 +549,15 @@ mod win {
                 let cmd = with_app(|a| match wparam {
                     VK_ESCAPE => a.setup.escape(),
                     VK_RETURN => a.setup.enter(),
+                    VK_SPACE => a.setup.space(),
+                    VK_TAB => {
+                        a.setup.tab(GetKeyState(VK_SHIFT) < 0);
+                        Cmd::None
+                    }
                     _ => Cmd::None,
                 })
                 .unwrap_or(Cmd::None);
+                request(hwnd);
                 run_cmd(hwnd, cmd);
                 0
             }

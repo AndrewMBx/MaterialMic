@@ -2,11 +2,18 @@
 
 #[cfg(windows)]
 pub fn set(on: bool) {
+    if let Ok(exe) = std::env::current_exe() {
+        set_for(&exe, on);
+    }
+}
+
+/// The same for the program at `exe` (the installer sets it for the receiver it installs).
+#[cfg(windows)]
+pub fn set_for(exe: &std::path::Path, on: bool) {
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ,
     };
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
-    let Ok(exe) = std::env::current_exe() else { return };
     let command = wide(&format!("\"{}\" --minimized", exe.display()));
     let path = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
     let name = wide("MaterialMic");

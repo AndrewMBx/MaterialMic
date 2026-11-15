@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.100] - 2026-11-15
+
+### Windows (0.0.84)
+- **Installer, keyboard:** Tab / Shift+Tab move between the switches and buttons (a ring shows where),
+  Space presses the one the keyboard is on, Enter presses it too (or the main button when none is).
+  A click takes the ring away.
+- **Installer, choices on a first install:** pick the install folder (Windows' own folder dialog; the
+  program always goes in a "Material Mic" folder inside it), a desktop shortcut, and "Start with
+  Windows" (also written to the receiver's settings so its own switch agrees). An update keeps what is
+  there, and rewrites the "Start with Windows" path if the program moved.
+- **Installer, opens again after an update:** when the receiver was running, "Open Material Mic again
+  when done" starts on; otherwise it starts off.
+- **Installer:** a long folder path loses its middle instead of its end; the uninstaller finds the
+  program where it was really installed and also removes the desktop shortcut.
+- **Receiver, first-run steps** (shown on Home until a phone is paired) now match the phone's new
+  pairing: "Find my PC" or the PC button.
+
 ## [0.0.99] - 2026-11-15
 
 ### Windows (0.0.83)

@@ -11,7 +11,7 @@ use crate::theme::Palette;
 
 /// Logical size of the area the card lives in: the biggest the card can be. The card itself is
 /// smaller or bigger from page to page and sits in the middle of this area.
-pub const SIZE: (f32, f32) = (620.0, 450.0);
+pub const SIZE: (f32, f32) = (620.0, 480.0);
 
 /// The window is this much bigger than the card area on every side: room for the shadow and for
 /// confetti that flies out of the card.
@@ -135,6 +135,8 @@ pub enum Cmd {
     Finish,
     /// Go back to the first page after a failure.
     Retry,
+    /// Ask the person for the install folder.
+    PickFolder,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -150,6 +152,10 @@ enum Id {
     S0,
     S1,
     S2,
+    /// "Change" next to the install folder.
+    Folder,
+    Desktop,
+    Autostart,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -181,6 +187,14 @@ pub struct Setup {
     pub cable_opened: bool,
     /// Where the app is (or will be) installed, as shown to the person.
     pub dir: String,
+    /// A shortcut on the desktop / "Start with Windows" (offered on a first install only).
+    pub desktop: bool,
+    pub autostart: bool,
+    /// The receiver is running now (an update then offers to open it again afterwards).
+    pub was_running: bool,
+    /// The control the keyboard is on, and whether to show it (only after Tab).
+    focus: Option<Id>,
+    kbd: bool,
     /// The Start menu shortcut is already there (so it is updated, not added).
     pub shortcut_exists: bool,
     /// The furthest step reached so far (never goes back, even if the worker repeats one).
@@ -247,6 +261,11 @@ impl Setup {
             step: None,
             cable_opened: false,
             dir: String::new(),
+            desktop: false,
+            autostart: false,
+            was_running: false,
+            focus: None,
+            kbd: false,
             shortcut_exists: false,
             reached: 0,
             shown: 0.0,
@@ -454,6 +473,7 @@ impl Setup {
         self.hover = self.id_at(p);
         let mut cmd = Cmd::None;
         if down && !self.was_down {
+            self.kbd = false;
             self.pressed = self.hover;
         } else if !down && self.was_down {
             if self.pressed.is_some() && self.pressed == self.hover {
@@ -473,7 +493,51 @@ impl Setup {
 
     /// Enter: the main button.
     pub fn enter(&mut self) -> Cmd {
-        self.activate(Id::Primary)
+        match (self.kbd, self.focus) {
+            (true, Some(id)) if id != Id::Primary => self.activate(id),
+            _ => self.activate(Id::Primary),
+        }
+    }
+
+    /// Space: presses what the keyboard is on (a switch, a button).
+    pub fn space(&mut self) -> Cmd {
+        match (self.kbd, self.focus) {
+            (true, Some(id)) => self.activate(id),
+            _ => Cmd::None,
+        }
+    }
+
+    /// What Tab goes through, in the order it reads on the page.
+    fn focus_order(&self) -> Vec<Id> {
+        [Id::Folder, Id::Cable, Id::Launch, Id::Desktop, Id::Autostart, Id::Wipe, Id::Secondary, Id::Primary]
+            .into_iter()
+            .filter(|id| self.hits.iter().any(|(i, _)| i == id))
+            .collect()
+    }
+
+    /// Tab (or Shift+Tab): the keyboard goes to the next control, and a ring shows where it is.
+    pub fn tab(&mut self, back: bool) {
+        let order = self.focus_order();
+        if order.is_empty() {
+            return;
+        }
+        self.kbd = true;
+        let n = order.len();
+        let at = self.focus.and_then(|f| order.iter().position(|i| *i == f));
+        let next = match (at, back) {
+            (None, false) => 0,
+            (None, true) => n - 1,
+            (Some(p), false) => (p + 1) % n,
+            (Some(p), true) => (p + n - 1) % n,
+        };
+        self.focus = Some(order[next]);
+    }
+
+    /// The person picked a folder: the program goes in a folder called "Material Mic" inside it.
+    pub fn set_dir(&mut self, picked: &str) {
+        let trimmed = picked.trim_end_matches(['\\', '/']);
+        let last = trimmed.rsplit(['\\', '/']).next().unwrap_or("");
+        self.dir = if last.eq_ignore_ascii_case("Material Mic") { trimmed.to_string() } else { format!("{trimmed}\\Material Mic") };
     }
 
     /// Escape: close, if that can be done now.
@@ -527,6 +591,15 @@ impl Setup {
                 self.wipe = !self.wipe;
                 Cmd::None
             }
+            Id::Desktop => {
+                self.desktop = !self.desktop;
+                Cmd::None
+            }
+            Id::Autostart => {
+                self.autostart = !self.autostart;
+                Cmd::None
+            }
+            Id::Folder => Cmd::PickFolder,
             Id::S0 | Id::S1 | Id::S2 => {
                 // A shape spins a half turn and sheds a few pieces.
                 let i = id as usize - Id::S0 as usize;
@@ -656,6 +729,8 @@ impl Setup {
                 }
             }
             self.last_page = now_page;
+            self.focus = None;
+            self.kbd = false;
         }
         let ease = |value: &mut f32, target: f32, rate: f32, moving: &mut bool| {
             let k = 1.0 - (-dt * rate).exp();
@@ -698,7 +773,7 @@ impl Setup {
         };
         let target = self.progress;
         ease(&mut self.shown, target, 7.0, &mut moving);
-        let ids = [Id::Logo, Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::S0, Id::S1, Id::S2];
+        let ids = [Id::Logo, Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::S0, Id::S1, Id::S2, Id::Folder, Id::Desktop, Id::Autostart];
         for id in ids {
             let want = if self.hover == Some(id) { 1.0 } else { 0.0 };
             let g = self.glow.entry(id).or_insert(0.0);
@@ -735,11 +810,11 @@ impl Setup {
             shapes[i] = (bx + ox, by + oy, br * grow, angle);
             self.shape_at[i] = (bx, by, br);
         }
-        for (id, on) in [(Id::Cable, self.cable), (Id::Launch, self.launch), (Id::Wipe, self.wipe)] {
+        for (id, on) in [(Id::Cable, self.cable), (Id::Launch, self.launch), (Id::Wipe, self.wipe), (Id::Desktop, self.desktop), (Id::Autostart, self.autostart)] {
             let key = id as u32 + 10;
             self.spring(key, on as u8 as f32, 520.0, 0.42, dt, &mut moving);
         }
-        for id in [Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::Close] {
+        for id in [Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::Close, Id::Folder, Id::Desktop, Id::Autostart] {
             let down = (self.pressed == Some(id) && self.hover == Some(id)) as u8 as f32;
             self.spring(id as u32 + 30, down, 700.0, 0.4, dt, &mut moving);
         }
@@ -845,8 +920,15 @@ impl Setup {
                     self.with_rise(cv, base, 0.16);
                     let label = if self.removing() { self.t("Pasta que será removida", "Folder that will be removed") } else { self.t("Pasta de instalação", "Install folder") };
                     let dir = self.dir_text();
-                    self.info_card(cv, pal, Rect::new(x, oy, cw, 48.0), label, &dir);
-                    oy += 58.0;
+                    let card = Rect::new(x, oy, cw, 44.0);
+                    let change = self.kind == Kind::Install;
+                    self.info_card(cv, pal, card, label, &dir, if change { 92.0 } else { 0.0 });
+                    if change {
+                        let r = Rect::new(card.right() - 88.0, card.y + 7.0, 78.0, 30.0);
+                        let label = self.t("Alterar", "Change");
+                        self.button(cv, pal, Id::Folder, r, label, false);
+                    }
+                    oy += 52.0;
                 }
                 if self.removing() {
                     self.with_rise(cv, base, 0.22);
@@ -861,9 +943,24 @@ impl Setup {
                         oy += 50.0;
                     }
                     self.with_rise(cv, base, 0.28);
-                    let a = self.t("Abrir o Material Mic ao terminar", "Open Material Mic when done");
-                    self.switch(cv, pal, Id::Launch, Rect::new(x, oy, cw, 36.0), a, None);
-                    bottom = oy + 36.0;
+                    let a = if self.was_running {
+                        self.t("Abrir o Material Mic de novo ao terminar", "Open Material Mic again when done")
+                    } else {
+                        self.t("Abrir o Material Mic ao terminar", "Open Material Mic when done")
+                    };
+                    self.switch(cv, pal, Id::Launch, Rect::new(x, oy, cw, 32.0), a, None);
+                    oy += 36.0;
+                    if self.kind == Kind::Install {
+                        self.with_rise(cv, base, 0.32);
+                        let a = self.t("Atalho na Área de Trabalho", "Desktop shortcut");
+                        self.switch(cv, pal, Id::Desktop, Rect::new(x, oy, cw, 32.0), a, None);
+                        oy += 36.0;
+                        self.with_rise(cv, base, 0.36);
+                        let a = self.t("Iniciar com o Windows", "Start with Windows");
+                        self.switch(cv, pal, Id::Autostart, Rect::new(x, oy, cw, 32.0), a, None);
+                        oy += 36.0;
+                    }
+                    bottom = oy - 4.0;
                 }
             }
             Page::Working => {
@@ -927,7 +1024,7 @@ impl Setup {
             Page::Done => 580.0,
             Page::Failed(_) => 560.0,
         };
-        self.want = (want_w, want_h.clamp(370.0, 440.0));
+        self.want = (want_w, want_h.clamp(370.0, 470.0));
 
         // Buttons at the bottom.
         let by = h - 24.0 - 44.0;
@@ -961,6 +1058,16 @@ impl Setup {
             }
             cv.icon_x(r.cx(), r.cy(), 16.0 * (1.0 - 0.15 * down), pal.on_surface_variant);
             self.hits.push((Id::Close, r));
+        }
+
+        // The keyboard's place, after Tab.
+        if self.kbd {
+            if let Some(f) = self.focus {
+                if let Some((_, r)) = self.hits.iter().rev().find(|(i, _)| *i == f) {
+                    let ring = r.inset(-3.0);
+                    cv.stroke_rrect(ring, (ring.h / 2.0).min(20.0), 2.0, pal.primary);
+                }
+            }
         }
 
         // Confetti on top of everything.
@@ -1084,10 +1191,10 @@ impl Setup {
     }
 
     /// A small tonal card with a label and a value under it.
-    fn info_card(&self, cv: &mut Canvas, pal: &Palette, r: Rect, label: &str, value: &str) {
+    fn info_card(&self, cv: &mut Canvas, pal: &Palette, r: Rect, label: &str, value: &str, reserve: f32) {
         cv.fill_rrect(r, 14.0, pal.card);
-        cv.text(label, r.x + 16.0, r.y + 15.0, 11.5, Weight::Semi, pal.on_surface_variant, Align::Left);
-        cv.text(&cv.fit(value, r.w - 32.0, 13.0, Weight::Regular), r.x + 16.0, r.y + 33.0, 13.0, Weight::Regular, pal.on_surface, Align::Left);
+        cv.text(label, r.x + 16.0, r.y + 13.0, 11.5, Weight::Semi, pal.on_surface_variant, Align::Left);
+        cv.text(&fit_middle(cv, value, r.w - 32.0 - reserve), r.x + 16.0, r.y + 30.0, 13.0, Weight::Regular, pal.on_surface, Align::Left);
     }
 
     /// Where a control is on the card (for tests and the window's hit testing).
@@ -1101,6 +1208,9 @@ impl Setup {
             "cable" => Id::Cable,
             "launch" => Id::Launch,
             "wipe" => Id::Wipe,
+            "desktop" => Id::Desktop,
+            "autostart" => Id::Autostart,
+            "folder" => Id::Folder,
             "shape0" => Id::S0,
             "shape1" => Id::S1,
             "shape2" => Id::S2,
@@ -1242,4 +1352,22 @@ impl Setup {
         }
         self.hits.push((id, r.inset(-4.0)));
     }
+}
+
+
+/// A path that is too long loses its middle ("C:\\Users\\…\\Material Mic"), so both ends show.
+fn fit_middle(cv: &Canvas, text: &str, room: f32) -> String {
+    if cv.text_width(text, 13.0, Weight::Regular) <= room {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for keep in (2..chars.len()).rev() {
+        let head = keep / 2;
+        let tail = keep - head;
+        let candidate: String = chars[..head].iter().chain(std::iter::once(&'…')).chain(chars[chars.len() - tail..].iter()).collect();
+        if cv.text_width(&candidate, 13.0, Weight::Regular) <= room {
+            return candidate;
+        }
+    }
+    "…".to_string()
 }

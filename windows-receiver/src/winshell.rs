@@ -391,6 +391,14 @@ fn palette_now(sh: &Shell) -> Palette {
 // ----- starting ----------------------------------------------------------------------------
 
 /// If another receiver is running, asks it to show its window and returns true.
+/// Whether a receiver is running (it has its tray window).
+pub fn is_running() -> bool {
+    unsafe {
+        let class = wide("MaterialMic.Tray");
+        !FindWindowExW(HWND_MESSAGE as HWND, null_mut(), class.as_ptr(), null()).is_null()
+    }
+}
+
 pub fn show_running_instance() -> bool {
     unsafe {
         let class = wide("MaterialMic.Tray");

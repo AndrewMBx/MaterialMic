@@ -339,7 +339,7 @@ pub static PT: Strings = Strings {
     connect_title: "Conecte o celular",
     steps_first: [
         "Abra o Material Mic no celular",
-        "Toque no botão do PC (canto superior direito) e em Parear",
+        "Toque em Procurar meu PC (ou no botão do PC, no canto superior direito)",
         "Compare o código que aparecer aqui com o do celular",
     ],
     steps_again: "Abra o Material Mic no celular e toque em Iniciar. Ele conecta sozinho.",
@@ -579,7 +579,7 @@ pub static EN: Strings = Strings {
     connect_title: "Connect your phone",
     steps_first: [
         "Open Material Mic on your phone",
-        "Tap the PC button (top right), then Pair",
+        "Tap Find my PC (or the PC button, top right)",
         "Compare the code shown here with the one on the phone",
     ],
     steps_again: "Open Material Mic on your phone and tap Start. It connects by itself.",
