@@ -1,6 +1,6 @@
 [package]
 name = "materialmic-receiver"
-version = "0.0.88"
+version = "0.0.89"
 edition = "2021"
 license = "Apache-2.0"
 description = "Material Mic receiver: plays the phone's microphone on a Windows output (for example VB-CABLE)."

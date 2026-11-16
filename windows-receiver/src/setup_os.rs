@@ -149,12 +149,12 @@ pub fn installed_version() -> Option<String> {
     reg::get_str(KEY, "DisplayVersion").or_else(|| reg::get_str(OLD_KEY, "DisplayVersion")).filter(|v| !v.trim().is_empty())
 }
 
-/// VB-CABLE puts its driver in the system folder.
+/// Whether VB-CABLE works on this PC: its output ("CABLE Input") is among the sound devices, which is
+/// what the receiver looks for too. Driver files alone are not enough (they stay when the cable was
+/// never finished or is disabled), so the setup would then not offer it while the app asks for it.
 pub fn cable_installed() -> bool {
-    let dir = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows")).join("System32").join("drivers");
-    std::fs::read_dir(dir)
-        .map(|entries| entries.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("vbaudio_cable")))
-        .unwrap_or(false)
+    // On a thread of its own: listing the devices starts COM, which should not touch the window's thread.
+    std::thread::spawn(|| crate::output::list_outputs().iter().any(|d| d.to_lowercase().contains("cable input"))).join().unwrap_or(false)
 }
 
 // ----- helpers -----------------------------------------------------------------------------

@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.106] - 2026-11-16
+
+### Windows (0.0.89)
+- The installer offered no VB-CABLE while the app did: it looked for the driver files, which stay on the
+  PC even when the cable is not working (never finished, or disabled). It now asks Windows for the sound
+  devices, the same way the app does, so both agree.
+
 ## [0.0.105] - 2026-11-16
 
 ### Windows (0.0.88)
