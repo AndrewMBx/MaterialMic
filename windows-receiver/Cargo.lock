@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "materialmic-receiver"
-version = "0.0.84"
+version = "0.0.85"
 dependencies = [
  "ab_glyph",
  "aes-gcm",

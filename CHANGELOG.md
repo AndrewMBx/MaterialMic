@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.102] - 2026-11-16
+
+### Windows (0.0.85)
+- **VB-CABLE, one step:** the package is installed quietly (Windows still asks for permission). While it
+  runs, the playback device the person had stays the default; when the cable shows up, **CABLE Output
+  becomes the default microphone** of the system (all three roles).
+- **Restart:** when the driver needs a restart to appear, the installer says so on the last page and
+  offers "Reiniciar agora". At the next sign-in a hidden script finishes the job (cable as default
+  microphone, playback device put back) and Material Mic opens by itself. Nothing is left half done.
+  The receiver's own "install VB-CABLE" button works the same way.
+- **Installer confetti:** the pieces now live in a transparent, click-through layer over the desktop:
+  they fly out of the window and fade away, never cut at an edge.
+
 ## [0.0.101] - 2026-11-15
 
 ### Android (0.0.55)

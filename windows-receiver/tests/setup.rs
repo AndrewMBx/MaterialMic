@@ -41,7 +41,7 @@ fn every_page_draws_in_both_themes_and_both_languages() {
                 if lang == Lang::Pt && k == 0 {
                     save(&cv, &format!("working_{}", if dark { "dark" } else { "light" }));
                 }
-                s.cable_opened = true;
+                s.cable_result = materialmic::cable::Outcome::Restart;
                 s.done();
                 draw(&mut s, &mut cv, dark);
                 if lang == Lang::Pt && k == 0 {
@@ -413,4 +413,70 @@ fn a_long_install_folder_shows_both_ends() {
         s.frame(&mut cv, &pal, 0.03);
     }
     save(&cv, "long_folder");
+}
+
+#[test]
+fn confetti_in_its_own_layer_is_whole_and_fades_without_cuts() {
+    use materialmic::cable::Outcome;
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.85", false);
+    s.external_confetti = true;
+    for _ in 0..10 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    assert!(s.confetti_picture(&pal, 1.0).is_none(), "no confetti before the finish");
+    s.working();
+    s.cable_result = Outcome::None;
+    s.done();
+    for _ in 0..36 {
+        s.frame(&mut cv, &pal, 0.03);
+    }
+    let (x, y, picture) = s.confetti_picture(&pal, 1.0).expect("the pieces are in the air");
+    // The picture holds the pieces in full: nothing touches its border (so nothing is cut), and it
+    // reaches beyond the card, which the window could not hold before.
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    let data = picture.pixmap().data();
+    assert!(data.iter().skip(3).step_by(4).any(|a| *a > 0), "something is drawn");
+    for i in 0..w {
+        assert_eq!(data[(i) * 4 + 3], 0, "top row is empty");
+        assert_eq!(data[((h - 1) * w + i) * 4 + 3], 0, "bottom row is empty");
+    }
+    for j in 0..h {
+        assert_eq!(data[(j * w) * 4 + 3], 0, "left column is empty");
+        assert_eq!(data[(j * w + w - 1) * 4 + 3], 0, "right column is empty");
+    }
+    let card = s.card_rect();
+    let beyond = x < card.x || y < card.y || x + w as f32 > card.right() || y + h as f32 > card.bottom();
+    assert!(beyond, "the layer is bigger than the card");
+    // The card itself does not draw the pieces in this mode.
+    // Later every piece has faded and gone.
+    for _ in 0..80 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    assert!(s.confetti_picture(&pal, 1.0).is_none(), "the confetti is gone");
+}
+
+#[test]
+fn a_pending_restart_is_said_and_offered() {
+    use materialmic::cable::Outcome;
+    let mut cv = canvas();
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.85", true);
+    draw(&mut s, &mut cv, false);
+    s.working();
+    s.cable_result = Outcome::Restart;
+    s.done();
+    draw(&mut s, &mut cv, false);
+    save(&cv, "done_restart");
+    let r = s.hit_rect("secondary").expect("the restart button is drawn");
+    let p = (r.cx(), r.cy());
+    assert_eq!(s.pointer(p, true), Cmd::None);
+    assert_eq!(s.pointer(p, false), Cmd::Restart);
+    // Without a pending restart the second button is not there on the last page.
+    let mut t = Setup::new(Lang::Pt, Kind::Install, "0.0.85", true);
+    t.working();
+    t.cable_result = Outcome::Ready;
+    t.done();
+    draw(&mut t, &mut cv, false);
+    assert!(t.hit_rect("secondary").is_none());
 }

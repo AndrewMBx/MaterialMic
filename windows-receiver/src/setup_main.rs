@@ -22,6 +22,7 @@ mod win {
     use materialmic::setup_os;
     use materialmic::theme::{self, Palette};
     use std::cell::RefCell;
+    use std::os::windows::process::CommandExt;
     use std::ptr::{null, null_mut};
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
@@ -57,6 +58,12 @@ mod win {
     const WM_PICKED: u32 = WM_APP + 1;
     const WS_POPUP: u32 = 0x8000_0000;
     const WS_EX_LAYERED: u32 = 0x0008_0000;
+    const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
+    const WS_EX_TOPMOST: u32 = 0x0000_0008;
+    const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+    const SW_HIDE: i32 = 0;
+    const SW_SHOWNOACTIVATE: i32 = 4;
     const SW_SHOW: i32 = 5;
     const VK_TAB: usize = 0x09;
     const VK_SPACE: usize = 0x20;
@@ -76,7 +83,7 @@ mod win {
     struct Shared {
         progress: f32,
         step: Option<Step>,
-        result: Option<Result<bool, String>>,
+        result: Option<Result<materialmic::cable::Outcome, String>>,
         folder: Option<String>,
         /// The folder dialog is open.
         picking: bool,
@@ -92,6 +99,9 @@ mod win {
         born: Instant,
         closing: Option<Instant>,
         origin: (i32, i32),
+        /// The transparent layer the confetti flies in (over the desktop, clicks go through it).
+        overlay: HWND,
+        overlay_shown: bool,
         /// The timer now running, in milliseconds (0: none).
         timer: u32,
         hand: bool,
@@ -203,6 +213,40 @@ mod win {
             DestroyWindow(hwnd);
             return;
         };
+        // The confetti layer: invisible and click-through until there is confetti.
+        let layer = wide("MaterialMic.Confetti");
+        let overlay_class = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: 0,
+            lpfnWndProc: Some(DefWindowProcW),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinst,
+            hIcon: null_mut(),
+            hCursor: null_mut(),
+            hbrBackground: null_mut(),
+            lpszMenuName: null(),
+            lpszClassName: layer.as_ptr(),
+            hIconSm: null_mut(),
+        };
+        RegisterClassExW(&overlay_class);
+        let overlay = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            layer.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null(),
+        );
+        let mut setup = setup;
+        // Without the layer the confetti stays inside the window, as before.
+        setup.external_confetti = !overlay.is_null();
         let pal = theme::palette(materialmic::accent::system_accent_rgb(), materialmic::accent::apps_use_dark());
         APP.with(|a| {
             *a.borrow_mut() = Some(App {
@@ -215,6 +259,8 @@ mod win {
                 born: Instant::now(),
                 closing: None,
                 origin,
+                overlay,
+                overlay_shown: false,
                 timer: 0,
                 hand: false,
                 tracking: false,
@@ -272,6 +318,11 @@ mod win {
                 }
                 begin_close(hwnd);
             }
+            Cmd::Restart => {
+                // The rest of the VB-CABLE setup (and the app) comes back at the next sign-in.
+                let _ = std::process::Command::new("shutdown.exe").args(["/r", "/t", "8"]).creation_flags(0x0800_0000).spawn();
+                begin_close(hwnd);
+            }
             Cmd::PickFolder => {
                 let Some((start, shared)) = with_app(|a| (a.setup.dir.clone(), a.shared.clone())) else { return };
                 {
@@ -324,7 +375,7 @@ mod win {
                         unsafe { PostMessageW(target as HWND, WM_APP, 0, 0) };
                     };
                     let result = if kind == Kind::Uninstall {
-                        setup_os::uninstall(wipe, &tell).map(|_| false)
+                        setup_os::uninstall(wipe, &tell).map(|_| materialmic::cable::Outcome::None)
                     } else {
                         setup_os::install(&setup_os::Options { cable, desktop, autostart }, &tell)
                     };
@@ -345,6 +396,48 @@ mod win {
         let x = (lparam & 0xffff) as u16 as i16 as f32;
         let y = ((lparam >> 16) & 0xffff) as u16 as i16 as f32;
         card_point(x, y, scale)
+    }
+
+    /// Hands a picture (red, green, blue, alpha; premultiplied) to a layered window, at a place on
+    /// the screen (or where it already is) and with an overall opacity.
+    unsafe fn present(hwnd: HWND, pixels: &mut [u8], w: u32, h: u32, at: Option<POINT>, alpha: f32) {
+        // The canvas holds red, green, blue; Windows wants blue, green, red.
+        for px in pixels.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+        let screen = GetDC(null_mut());
+        let memory = CreateCompatibleDC(screen);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w as i32,
+            biHeight: -(h as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: 0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        };
+        let mut bits: *mut core::ffi::c_void = null_mut();
+        let bitmap = CreateDIBSection(screen, &info, 0, &mut bits, null_mut(), 0);
+        if !bitmap.is_null() && !bits.is_null() {
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
+            let old = SelectObject(memory, bitmap);
+            let size = WinSize { cx: w as i32, cy: h as i32 };
+            let source = POINT { x: 0, y: 0 };
+            let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (alpha.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: 1 };
+            let dest = at.as_ref().map(|p| p as *const POINT).unwrap_or(null());
+            UpdateLayeredWindow(hwnd, screen, dest, &size, memory, &source, 0, &blend, 2);
+            SelectObject(memory, old);
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        DeleteDC(memory);
+        ReleaseDC(null_mut(), screen);
     }
 
     /// Draws one picture and hands it to Windows.
@@ -386,45 +479,32 @@ mod win {
             let _ = with_alpha;
 
             let (w, h) = (a.canvas.width(), a.canvas.height());
-            // The canvas holds red, green, blue; Windows wants blue, green, red.
-            let pixels = a.canvas.pixels_mut();
-            for px in pixels.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
             let at = if open < 1.0 || leaving { Some(POINT { x: a.origin.0, y: a.origin.1 + (slide * scale) as i32 }) } else { None };
-            let screen = GetDC(null_mut());
-            let memory = CreateCompatibleDC(screen);
-            let mut info: BITMAPINFO = std::mem::zeroed();
-            info.bmiHeader = BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w as i32,
-                biHeight: -(h as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: 0,
-                biSizeImage: 0,
-                biXPelsPerMeter: 0,
-                biYPelsPerMeter: 0,
-                biClrUsed: 0,
-                biClrImportant: 0,
-            };
-            let mut bits: *mut core::ffi::c_void = null_mut();
-            let bitmap = CreateDIBSection(screen, &info, 0, &mut bits, null_mut(), 0);
-            if !bitmap.is_null() && !bits.is_null() {
-                std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
-                let old = SelectObject(memory, bitmap);
-                let size = WinSize { cx: w as i32, cy: h as i32 };
-                let source = POINT { x: 0, y: 0 };
-                let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (alpha.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: 1 };
-                let dest = at.as_ref().map(|p| p as *const POINT).unwrap_or(null());
-                UpdateLayeredWindow(hwnd, screen, dest, &size, memory, &source, 0, &blend, 2);
-                SelectObject(memory, old);
+            present(a.hwnd, a.canvas.pixels_mut(), w, h, at, alpha);
+
+            // The confetti: its own layer over the desktop, only as big as the pieces are spread.
+            if a.setup.external_confetti {
+                match a.setup.confetti_picture(&a.pal, scale) {
+                    Some((bx, by, mut picture)) => {
+                        let at = POINT {
+                            x: a.origin.0 + ((EDGE + bx) * scale).round() as i32,
+                            y: a.origin.1 + ((EDGE + by + slide) * scale).round() as i32,
+                        };
+                        let (pw, ph) = (picture.width(), picture.height());
+                        present(a.overlay, picture.pixels_mut(), pw, ph, Some(at), alpha);
+                        if !a.overlay_shown {
+                            ShowWindow(a.overlay, SW_SHOWNOACTIVATE);
+                            a.overlay_shown = true;
+                        }
+                    }
+                    None => {
+                        if a.overlay_shown {
+                            ShowWindow(a.overlay, SW_HIDE);
+                            a.overlay_shown = false;
+                        }
+                    }
+                }
             }
-            if !bitmap.is_null() {
-                DeleteObject(bitmap);
-            }
-            DeleteDC(memory);
-            ReleaseDC(null_mut(), screen);
             // 15 ms while something moves; at rest a slow clock (the shapes turn now and then).
             if out.animating || open < 1.0 || leaving {
                 15
@@ -474,8 +554,8 @@ mod win {
                     a.setup.progress = sh.progress;
                     a.setup.step = sh.step;
                     match &sh.result {
-                        Some(Ok(opened)) => {
-                            a.setup.cable_opened = *opened;
+                        Some(Ok(cable)) => {
+                            a.setup.cable_result = *cable;
                             a.setup.done();
                         }
                         Some(Err(why)) => a.setup.failed(why),
@@ -568,6 +648,11 @@ mod win {
                 0
             }
             WM_DESTROY => {
+                with_app(|a| {
+                    if !a.overlay.is_null() {
+                        DestroyWindow(a.overlay);
+                    }
+                });
                 PostQuitMessage(0);
                 0
             }

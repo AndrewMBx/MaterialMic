@@ -1,9 +1,14 @@
 //! One-click install of VB-CABLE (the virtual cable that makes the phone show up as a microphone).
 //!
 //! Nothing is bundled: when asked, the receiver downloads the official package from vb-audio.com
-//! (the same file the website offers), unpacks it and opens VB-Audio's own installer, which asks
-//! Windows for permission. If anything fails, the official page is opened instead.
+//! (the same file the website offers), unpacks it and runs VB-Audio's own installer quietly (Windows
+//! still asks for permission). While it runs, a small script keeps the playback device the person
+//! had before, and once the cable shows up it becomes the default microphone of the system. The
+//! driver often needs a restart to appear: then the same script is scheduled to run at the next sign-in
+//! (and the app is opened again), so nothing is left half done.
+//! If anything fails, the official page is opened instead.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Official package. VB-Audio changes the number at the end with each version, so a failure here just
@@ -11,10 +16,23 @@ use std::sync::atomic::{AtomicU8, Ordering};
 pub const PACKAGE_URL: &str = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip";
 pub const PAGE_URL: &str = "https://vb-audio.com/Cable/";
 
+/// How an install went.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Outcome {
+    /// Nothing was asked.
+    #[default]
+    None,
+    /// The cable is installed and set up.
+    Ready,
+    /// Installed, but Windows has to restart before the cable shows up; the rest is scheduled.
+    Restart,
+    Failed,
+}
+
 pub const IDLE: u8 = 0;
 pub const DOWNLOADING: u8 = 1;
-/// VB-Audio's installer is open: the person only has to click "Install Driver" and restart Windows.
-pub const INSTALLER_OPEN: u8 = 2;
+/// Installed, waiting for the restart (the rest runs by itself afterwards).
+pub const RESTART: u8 = 3;
 
 static STATE: AtomicU8 = AtomicU8::new(IDLE);
 
@@ -22,76 +40,23 @@ pub fn state() -> u8 {
     STATE.load(Ordering::Relaxed)
 }
 
-/// Starts the install in the background. Does nothing if it is already running.
+/// Starts the install in the background (the receiver's own button). Does nothing if it is running.
 pub fn start() {
     if STATE.compare_exchange(IDLE, DOWNLOADING, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return;
     }
     std::thread::spawn(|| {
-        let ok = run();
-        STATE.store(if ok { INSTALLER_OPEN } else { IDLE }, Ordering::Relaxed);
-        if !ok {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let outcome = install(&exe);
+        STATE.store(if outcome == Outcome::Restart { RESTART } else { IDLE }, Ordering::Relaxed);
+        if outcome == Outcome::Failed {
             crate::open_link(PAGE_URL);
         }
     });
 }
 
-#[cfg(windows)]
-fn run() -> bool {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    const NO_WINDOW: u32 = 0x0800_0000;
-
-    let dir = std::env::temp_dir().join("MaterialMic-cable");
-    let _ = std::fs::remove_dir_all(&dir);
-    if std::fs::create_dir_all(&dir).is_err() {
-        return false;
-    }
-    let zip = dir.join("pack.zip");
-    // curl.exe and tar.exe come with Windows 10 and 11, so nothing extra is needed.
-    let got = Command::new("curl.exe")
-        .args(["-L", "--fail", "--silent", "--show-error", "--max-time", "120", "-o"])
-        .arg(&zip)
-        .arg(PACKAGE_URL)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !got || std::fs::metadata(&zip).map(|m| m.len() < 100_000).unwrap_or(true) {
-        return false;
-    }
-    let unpacked = Command::new("tar.exe")
-        .arg("-xf")
-        .arg(&zip)
-        .arg("-C")
-        .arg(&dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    let setup = dir.join(if cfg!(target_arch = "x86") { "VBCABLE_Setup.exe" } else { "VBCABLE_Setup_x64.exe" });
-    if !unpacked || !setup.exists() {
-        return false;
-    }
-    keep_default_devices();
-    run_as_admin(&setup)
-}
-
-/// VB-Audio's installer makes the cable the default sound device. A small background script notes
-/// the default playback and recording devices now and puts them back while that installer runs
-/// (and a few seconds after), so the person's headphones and microphone stay the ones in use.
-#[cfg(windows)]
-fn keep_default_devices() {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    const NO_WINDOW: u32 = 0x0800_0000;
-    const CODE: &str = r#"
+/// C# glue for the default sound devices, shared by both scripts.
+const CODE: &str = r#"
 using System; using System.Runtime.InteropServices;
 public static class Audio {
   [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -115,72 +80,215 @@ public static class Audio {
     int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string d, int v);
   }
   [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DB40C2BC9")] class PolicyConfigClient {}
-  public static string Get(int flow) {
+  public static string Get(int flow, int role) {
     var e = (IMMDeviceEnumerator)new MMDeviceEnumerator(); IMMDevice d;
-    if (e.GetDefaultAudioEndpoint(flow, 0, out d) != 0) return null;
+    if (e.GetDefaultAudioEndpoint(flow, role, out d) != 0) return null;
     string id; d.GetId(out id); return id;
   }
-  public static void Set(string id) {
+  public static void Set(string id, int role) {
     var p = (IPolicyConfig)new PolicyConfigClient();
-    for (int r = 0; r < 3; r++) p.SetDefaultEndpoint(id, r);
+    p.SetDefaultEndpoint(id, role);
   }
 }
 "#;
-    const LOOP: &str = r#"
-$prev = @([Audio]::Get(0), [Audio]::Get(1))
-$until = (Get-Date).AddMinutes(10); $seen = $false; $gone = $null
-while ((Get-Date) -lt $until) {
-  Start-Sleep -Milliseconds 1500
-  $running = Get-Process -Name 'VBCABLE_Setup*' -ErrorAction SilentlyContinue
-  if ($running) { $seen = $true; $gone = $null }
-  elseif ($seen) { if (-not $gone) { $gone = Get-Date } elseif (((Get-Date) - $gone).TotalSeconds -gt 25) { break } }
-  if ($seen) {
-    for ($f = 0; $f -lt 2; $f++) {
-      $now = [Audio]::Get($f)
-      if ($prev[$f] -and $now -and $now -ne $prev[$f]) { try { [Audio]::Set($prev[$f]) } catch {} }
+
+/// PowerShell pieces used by both scripts: finding the cable and moving the defaults around.
+const COMMON: &str = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+function Find-Cable {
+  $root = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture'
+  foreach ($k in Get-ChildItem $root) {
+    if ((Get-ItemProperty $k.PSPath).DeviceState -ne 1) { continue }
+    $name = (Get-ItemProperty ($k.PSPath + '\Properties')).'{a45c254e-df1c-4efd-8020-67d146a850e0},2'
+    if ($name -like 'CABLE Output*') { return '{0.0.1.00000000}.' + $k.PSChildName }
+  }
+  return $null
+}
+function Use-Cable($id) {
+  foreach ($r in 0, 1, 2) { try { [Audio]::Set($id, $r) } catch {} }
+}
+function Restore-Render($ids) {
+  for ($r = 0; $r -lt 3; $r++) {
+    if ($ids[$r]) {
+      $now = [Audio]::Get(0, $r)
+      if ($now -ne $ids[$r]) { try { [Audio]::Set($ids[$r], $r) } catch {} }
     }
   }
 }
 "#;
-    let script = format!("Add-Type -TypeDefinition @'\n{}\n'@\n{}", CODE.trim(), LOOP.trim()).replace("\n", "\r\n");
-    // PowerShell takes the script as base64 of UTF-16, so no quoting can go wrong.
-    let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-    let _ = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", &crate::util::b64(&utf16)])
+
+/// Runs the installer and sets the devices; writes `result.txt` (ok, restart or failed).
+const MAIN: &str = r#"
+$Setup = $args[0]
+$Exe = $args[1]
+$dir = $PSScriptRoot
+$result = Join-Path $dir 'result.txt'
+$prev = @(0, 1, 2 | ForEach-Object { [Audio]::Get(0, $_) })
+Set-Content -Path (Join-Path $dir 'render.txt') -Value ($prev -join '|')
+try {
+  Start-Process -FilePath $Setup -ArgumentList '-i', '-h' -Verb RunAs -WorkingDirectory $dir -ErrorAction Stop | Out-Null
+} catch {
+  Set-Content -Path $result -Value 'failed'
+  exit
+}
+Start-Sleep -Seconds 2
+$deadline = (Get-Date).AddMinutes(5)
+while ((Get-Date) -lt $deadline -and (Get-Process -Name 'VBCABLE_Setup*')) {
+  Restore-Render $prev
+  Start-Sleep -Milliseconds 700
+}
+$found = $null
+for ($i = 0; $i -lt 30; $i++) {
+  Restore-Render $prev
+  $found = Find-Cable
+  if ($found) { break }
+  Start-Sleep -Seconds 1
+}
+if ($found) {
+  Start-Sleep -Seconds 1
+  Use-Cable $found
+  Start-Sleep -Seconds 2
+  Restore-Render $prev
+  Set-Content -Path $result -Value 'ok'
+} else {
+  $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+  New-Item -Path $k -Force | Out-Null
+  Set-ItemProperty -Path $k -Name 'MaterialMicCable' -Value ('powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $dir 'finish.ps1') + '"')
+  if ($Exe) { Set-ItemProperty -Path $k -Name 'MaterialMicOpen' -Value ('"' + $Exe + '"') }
+  Set-Content -Path $result -Value 'restart'
+}
+"#;
+
+/// Runs at the next sign-in after a restart: waits for the cable, makes it the microphone, puts the
+/// playback device back and removes its own files.
+const FINISH: &str = r#"
+$dir = $PSScriptRoot
+$ids = @(((Get-Content -Path (Join-Path $dir 'render.txt') -Raw)).Trim() -split '\|')
+$until = (Get-Date).AddMinutes(3)
+$found = $null
+while ((Get-Date) -lt $until) {
+  $found = Find-Cable
+  if ($found) { break }
+  Start-Sleep -Seconds 3
+}
+if ($found) {
+  Start-Sleep -Seconds 2
+  Use-Cable $found
+  Start-Sleep -Seconds 3
+  Restore-Render $ids
+}
+Remove-Item -Path $dir -Recurse -Force
+"#;
+
+/// Where the files of an install live (they stay after a restart is needed, until the last script ends).
+fn work_dir() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|p| std::path::PathBuf::from(p).join("MaterialMic"))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("cable")
+}
+
+/// The two scripts as text: the C# glue, the helper functions and the part that is different.
+fn script(body: &str) -> String {
+    format!("Add-Type -TypeDefinition @'\n{}\n'@\n{}\n{}", CODE.trim(), COMMON.trim(), body.trim())
+}
+
+/// Downloads, installs, and sets the devices. `exe` is the program to open after a restart.
+/// Blocks until it is done (it may wait for the person to answer Windows' prompts).
+#[cfg(windows)]
+pub fn install(exe: &Path) -> Outcome {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const NO_WINDOW: u32 = 0x0800_0000;
+
+    let dir = work_dir();
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return Outcome::Failed;
+    }
+    let zip = dir.join("pack.zip");
+    // curl.exe and tar.exe come with Windows 10 and 11, so nothing extra is needed.
+    let got = Command::new("curl.exe")
+        .args(["-L", "--fail", "--silent", "--show-error", "--max-time", "120", "-o"])
+        .arg(&zip)
+        .arg(PACKAGE_URL)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(NO_WINDOW)
-        .spawn();
-}
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !got || std::fs::metadata(&zip).map(|m| m.len() < 100_000).unwrap_or(true) {
+        return Outcome::Failed;
+    }
+    let unpacked = Command::new("tar.exe")
+        .arg("-xf")
+        .arg(&zip)
+        .arg("-C")
+        .arg(&dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let setup = dir.join(if cfg!(target_arch = "x86") { "VBCABLE_Setup.exe" } else { "VBCABLE_Setup_x64.exe" });
+    if !unpacked || !setup.exists() {
+        return Outcome::Failed;
+    }
 
-/// Opens a program with the Windows permission prompt ("Run as administrator").
-#[cfg(windows)]
-fn run_as_admin(path: &std::path::Path) -> bool {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let wide = |s: &std::ffi::OsStr| {
-        use std::os::windows::ffi::OsStrExt;
-        s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>()
+    // PowerShell 5 reads a script without a byte order mark as ANSI, which would break accented paths.
+    let write = |name: &str, body: &str| {
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(script(body).as_bytes());
+        std::fs::write(dir.join(name), bytes).is_ok()
     };
-    let verb = wide(std::ffi::OsStr::new("runas"));
-    let file = wide(path.as_os_str());
-    let folder = path.parent().map(|p| wide(p.as_os_str()));
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            file.as_ptr(),
-            std::ptr::null(),
-            folder.as_ref().map_or(std::ptr::null(), |f| f.as_ptr()),
-            SW_SHOWNORMAL,
-        )
+    if !write("cable.ps1", MAIN) || !write("finish.ps1", FINISH) {
+        return Outcome::Failed;
+    }
+    let ran = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(dir.join("cable.ps1"))
+        .arg(&setup)
+        .arg(exe)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .status()
+        .is_ok();
+    let said = std::fs::read_to_string(dir.join("result.txt")).unwrap_or_default();
+    let outcome = match said.trim_start_matches('\u{feff}').trim() {
+        "ok" if ran => Outcome::Ready,
+        "restart" if ran => Outcome::Restart,
+        _ => Outcome::Failed,
     };
-    // ShellExecute returns a value above 32 when it worked.
-    result as usize > 32
+    if outcome != Outcome::Restart {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    outcome
 }
 
 #[cfg(not(windows))]
-fn run() -> bool {
-    false
+pub fn install(_exe: &Path) -> Outcome {
+    Outcome::Failed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_are_whole() {
+        for body in [MAIN, FINISH] {
+            let s = script(body);
+            // The here-string closes at the start of a line, and both scripts use the shared helpers.
+            assert!(s.contains("\n'@\n"));
+            assert!(s.contains("function Find-Cable") && s.contains("[Audio]::Set"));
+            assert_eq!(s.matches('{').count(), s.matches('}').count(), "braces match");
+            assert_eq!(s.matches('(').count(), s.matches(')').count(), "parentheses match");
+        }
+    }
 }

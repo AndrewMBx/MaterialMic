@@ -343,8 +343,8 @@ pub fn pick_folder(start: &Path) -> Option<PathBuf> {
 /// What the installation reports while it runs: how far it is (0 to 1) and what it is doing.
 pub type Report<'a> = &'a dyn Fn(f32, Step);
 
-/// Installs or updates for the current person. Returns whether VB-Audio's installer was opened.
-pub fn install(options: &Options, report: Report) -> Result<bool, String> {
+/// Installs or updates for the current person. Returns how the VB-CABLE install went (if it was asked).
+pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcome, String> {
     let (stub, payload) = parts()?;
     let dir = install_dir();
     let exe = dir.join(EXE_NAME);
@@ -403,20 +403,14 @@ pub fn install(options: &Options, report: Report) -> Result<bool, String> {
         }
     }
 
-    let mut opened = false;
+    let mut cable = crate::cable::Outcome::None;
     if options.cable {
         report(0.88, Step::Cable);
-        crate::cable::start();
-        // The package is downloaded first; then VB-Audio's own installer opens (and asks Windows).
-        let mut waited = 0;
-        while crate::cable::state() == crate::cable::DOWNLOADING && waited < 1500 {
-            std::thread::sleep(Duration::from_millis(100));
-            waited += 1;
-        }
-        opened = crate::cable::state() == crate::cable::INSTALLER_OPEN;
+        // Downloads, installs quietly, makes the cable the microphone and keeps the playback device.
+        cable = crate::cable::install(&exe);
     }
     report(1.0, Step::Registering);
-    Ok(opened)
+    Ok(cable)
 }
 
 /// Starts the installed receiver.

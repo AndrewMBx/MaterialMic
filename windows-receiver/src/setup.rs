@@ -6,6 +6,7 @@
 //! folder as `Uninstall.exe`) removes the receiver. The receiver itself is appended to the setup
 //! file (see [`split_payload`]).
 
+use crate::cable::Outcome;
 use crate::gfx::{with_alpha, Align, Canvas, Color, Rect, Weight};
 use crate::theme::Palette;
 
@@ -137,6 +138,8 @@ pub enum Cmd {
     Retry,
     /// Ask the person for the install folder.
     PickFolder,
+    /// Restart the PC (VB-CABLE needs it) and close the window.
+    Restart,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -183,8 +186,8 @@ pub struct Setup {
     /// 0 to 1, as reported by the worker.
     pub progress: f32,
     pub step: Option<Step>,
-    /// The VB-CABLE installer was opened: say what is left to do.
-    pub cable_opened: bool,
+    /// How the VB-CABLE install went (said on the last page).
+    pub cable_result: crate::cable::Outcome,
     /// Where the app is (or will be) installed, as shown to the person.
     pub dir: String,
     /// A shortcut on the desktop / "Start with Windows" (offered on a first install only).
@@ -213,6 +216,9 @@ pub struct Setup {
     page_t: f32,
     last_page: u8,
     confetti: Vec<Piece>,
+    /// The confetti is drawn by the caller in a layer of its own (see [`Setup::confetti_picture`]), so it
+    /// can fly out of the window; the card then does not draw it.
+    pub external_confetti: bool,
     /// How many quarter turns the logo was asked to make (a click on it).
     logo_turns: f32,
     /// Where the pointer was last (on the card).
@@ -259,7 +265,7 @@ impl Setup {
             wipe: false,
             progress: 0.0,
             step: None,
-            cable_opened: false,
+            cable_result: crate::cable::Outcome::None,
             dir: String::new(),
             desktop: false,
             autostart: false,
@@ -279,6 +285,7 @@ impl Setup {
             page_t: 0.0,
             last_page: 255,
             confetti: Vec::new(),
+            external_confetti: false,
             logo_turns: 0.0,
             pos: (0.0, 0.0),
             inside: false,
@@ -391,10 +398,22 @@ impl Setup {
             (Page::Welcome, Kind::Uninstall) => {
                 self.t("O app e os atalhos serão removidos deste PC.", "The app and its shortcuts will be removed from this PC.").into()
             }
-            (Page::Done, _) if self.cable_opened && !self.removing() => self
+            (Page::Done, _) if !self.removing() && self.cable_result == Outcome::Ready => self
                 .t(
-                    "Conclua o instalador do VB-CABLE e reinicie o PC se o Windows pedir.",
-                    "Finish the VB-CABLE installer and restart the PC if Windows asks.",
+                    "VB-CABLE instalado: o microfone padrão do Windows agora é o cabo, e a saída de áudio continua a de antes.",
+                    "VB-CABLE is installed: the default microphone of Windows is the cable now, and the audio output stays the one it was.",
+                )
+                .into(),
+            (Page::Done, _) if !self.removing() && self.cable_result == Outcome::Restart => self
+                .t(
+                    "Reinicie o PC para o VB-CABLE aparecer. Depois disso o Material Mic abre sozinho e termina de configurar o microfone.",
+                    "Restart the PC for VB-CABLE to show up. After that Material Mic opens by itself and finishes setting up the microphone.",
+                )
+                .into(),
+            (Page::Done, _) if !self.removing() && self.cable_result == Outcome::Failed => self
+                .t(
+                    "Não foi possível instalar o VB-CABLE agora. Dá para tentar de novo pelo app.",
+                    "VB-CABLE could not be installed now. It can be tried again from the app.",
                 )
                 .into(),
             (Page::Failed(_), _) => self
@@ -559,6 +578,7 @@ impl Setup {
 
     fn activate(&mut self, id: Id) -> Cmd {
         match id {
+            Id::Secondary if self.restart_offered() => Cmd::Restart,
             Id::Close | Id::Secondary => self.close_cmd(),
             Id::Primary => match self.page {
                 Page::Welcome => Cmd::Start,
@@ -609,6 +629,11 @@ impl Setup {
                 Cmd::None
             }
         }
+    }
+
+    /// The last page offers to restart the PC now (VB-CABLE needs it to show up).
+    fn restart_offered(&self) -> bool {
+        self.page == Page::Done && self.cable_result == Outcome::Restart && !self.removing()
     }
 
     /// Back to the first page (after a failure).
@@ -836,7 +861,8 @@ impl Setup {
             p.angle += p.spin * dt;
         }
         let card_h = self.card.1;
-        self.confetti.retain(|p| p.life < 1.9 && p.y < card_h + MARGIN);
+        let floor = if self.external_confetti { 4000.0 } else { card_h + MARGIN };
+        self.confetti.retain(|p| p.life < 1.9 && p.y < floor);
         if !self.confetti.is_empty() {
             moving = true;
         }
@@ -993,7 +1019,9 @@ impl Setup {
                         self.t("Abra o Material Mic pelo Menu Iniciar", "Open Material Mic from the Start menu")
                     },
                     self.t("No celular: Procurar meu PC ou ler o QR", "On the phone: Find my PC or scan the QR"),
-                    if self.cable || !self.cable_offer {
+                    if self.cable_result == Outcome::Restart {
+                        self.t("Reinicie o PC: o app abre sozinho depois", "Restart the PC: the app opens by itself after")
+                    } else if self.cable || !self.cable_offer {
                         self.t("Nos apps, use CABLE Output de microfone", "In your apps, pick CABLE Output as the mic")
                     } else {
                         self.t("Falta o VB-CABLE para virar microfone", "Still needs VB-CABLE to work as a mic")
@@ -1037,6 +1065,7 @@ impl Setup {
         let second = match self.page {
             Page::Welcome => Some(self.t("Cancelar", "Cancel")),
             Page::Failed(_) => Some(self.t("Fechar", "Close")),
+            Page::Done if self.restart_offered() => Some(self.t("Reiniciar agora", "Restart now")),
             _ => None,
         };
         if let Some(label) = second {
@@ -1072,7 +1101,7 @@ impl Setup {
 
         // Confetti on top of everything.
         let tones = [pal.primary, pal.logo[0], pal.logo[1], pal.logo[2], pal.secondary_container];
-        for p in &self.confetti {
+        for p in self.confetti.iter().filter(|_| !self.external_confetti) {
             // Pieces fly out of the card; they fade out before the edge of the window cuts them.
             let (win_w, win_h) = (cv.width() as f32 / cv.scale, cv.height() as f32 / cv.scale);
             let (gx, gy) = (p.x + base.0, p.y + base.1);
@@ -1086,6 +1115,34 @@ impl Setup {
         let hand = self.hover.is_some() && !(self.hover == Some(Id::Close) && !self.can_close());
         // Only what moves asks for more pictures: nothing at rest, and the bar while it works.
         Frame { animating: moving || working, hand, tick: true }
+    }
+
+    /// The confetti as a picture of its own, for a transparent layer over the desktop: the pieces
+    /// fly out of the window and fade by themselves, so nothing is cut at an edge. Returns where the
+    /// picture's top left corner is (in the card area, in points) and the picture; None when there is
+    /// no confetti to show.
+    pub fn confetti_picture(&self, pal: &Palette, scale: f32) -> Option<(f32, f32, Canvas)> {
+        let fade = |p: &Piece| (1.0 - (p.life - 1.2).max(0.0) / 0.7).clamp(0.0, 1.0);
+        let shown: Vec<&Piece> = self.confetti.iter().filter(|p| fade(p) > 0.01).collect();
+        if shown.is_empty() {
+            return None;
+        }
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for p in &shown {
+            let r = p.size * 1.35 + 2.0;
+            x0 = x0.min(p.x - r);
+            y0 = y0.min(p.y - r);
+            x1 = x1.max(p.x + r);
+            y1 = y1.max(p.y + r);
+        }
+        let (x0, y0) = (x0.floor(), y0.floor());
+        let (w, h) = ((x1 - x0).ceil().min(4000.0), (y1 - y0).ceil().min(4000.0));
+        let mut cv = Canvas::new((w * scale).ceil() as u32, (h * scale).ceil() as u32, scale)?;
+        let tones = [pal.primary, pal.logo[0], pal.logo[1], pal.logo[2], pal.secondary_container];
+        for p in shown {
+            cv.fill_flower(p.x - x0, p.y - y0, p.size, p.lobes, 0.22, p.angle, with_alpha(tones[p.tone % tones.len()], (fade(p) * 255.0) as u8));
+        }
+        Some((self.origin.0 + x0, self.origin.1 + y0, cv))
     }
 
     // ----- content -----------------------------------------------------------------------------

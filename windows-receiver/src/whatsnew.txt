@@ -1,3 +1,3 @@
-Tab, Espaço e Enter funcionam nos switches e botões | Tab, Space and Enter work on the switches and buttons
-Escolher a pasta, atalho na Área de Trabalho e Iniciar com o Windows | Pick the folder, desktop shortcut and Start with Windows
-Atualização oferece abrir o app de novo se ele estava aberto | Updates offer to open the app again if it was open
+VB-CABLE instala sozinho: o microfone padrão vira o cabo e a saída de áudio continua a de antes | VB-CABLE installs by itself: the default mic becomes the cable and the audio output stays as it was
+Se precisar reiniciar, o Material Mic abre sozinho depois e termina de configurar | If a restart is needed, Material Mic opens by itself afterwards and finishes setting up
+Confetes do instalador saem da janela e somem sem corte | Installer confetti flies out of the window and fades without cuts

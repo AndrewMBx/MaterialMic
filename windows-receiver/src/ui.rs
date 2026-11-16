@@ -2212,7 +2212,7 @@ impl Frame<'_> {
             let cable = crate::cable::state();
             let message = match cable {
                 crate::cable::DOWNLOADING => self.s.cable_downloading,
-                crate::cable::INSTALLER_OPEN => self.s.cable_installer,
+                crate::cable::RESTART => self.s.cable_installer,
                 _ => self.s.cable_missing,
             };
             let lines = self.cv.wrap(message, left.w - 112.0, 12.0, Weight::Regular);
