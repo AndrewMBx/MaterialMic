@@ -70,16 +70,8 @@ pub fn start_menu_link() -> PathBuf {
     programs_dir().join("Material Mic.lnk")
 }
 
-/// The second Start menu entry that opens the uninstaller at once (Windows' own "Uninstall" in the
-/// right-click menu goes to the Settings page instead).
-fn uninstall_link() -> PathBuf {
-    let mut buffer = [0u16; 85];
-    let len = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(buffer.as_mut_ptr(), buffer.len() as i32) };
-    let portuguese = len > 2 && String::from_utf16_lossy(&buffer[..2]).eq_ignore_ascii_case("pt");
-    programs_dir().join(if portuguese { "Desinstalar Material Mic.lnk" } else { "Uninstall Material Mic.lnk" })
-}
-
-/// Both spellings, to remove whichever exists.
+/// The "Desinstalar" entries that versions 0.0.80 to 0.0.87 added to the Start menu (both spellings): they
+/// are not made any more, and an update removes them.
 fn uninstall_links() -> [PathBuf; 2] {
     [programs_dir().join("Desinstalar Material Mic.lnk"), programs_dir().join("Uninstall Material Mic.lnk")]
 }
@@ -240,14 +232,13 @@ fn write_link_to(link: &Path, target: &Path, args: &str, icon: &Path) -> bool {
     run_hidden("powershell.exe", &["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
 }
 
-/// The two Start menu entries: the app, and the one that removes it.
+/// The Start menu entry of the app (removing it is done from "Installed apps").
 fn write_links(dir: &Path) -> bool {
     let icon = dir.join(ICON_NAME);
     let ok = write_link_to(&start_menu_link(), &dir.join(EXE_NAME), "", &icon);
     for old in uninstall_links() {
         let _ = std::fs::remove_file(old);
     }
-    write_link_to(&uninstall_link(), &dir.join(UNINSTALL_NAME), "/uninstall", &icon);
     ok
 }
 

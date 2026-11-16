@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.105] - 2026-11-16
+
+### Windows (0.0.88)
+- The extra "Desinstalar Material Mic" entry in the Start menu is gone (an update removes it). Removing
+  the app is done from Windows' "Installed apps", as for any classic program.
+
 ## [0.0.104] - 2026-11-16
 
 ### Windows (0.0.87)
