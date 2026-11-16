@@ -360,7 +360,7 @@ pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcom
     // The old installer's files are not needed any more.
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
-            if e.file_name().to_string_lossy().to_lowercase().starts_with("unins") {
+            if crate::setup::is_old_installer_file(&e.file_name().to_string_lossy()) {
                 let _ = std::fs::remove_file(e.path());
             }
         }

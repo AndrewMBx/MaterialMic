@@ -480,3 +480,13 @@ fn a_pending_restart_is_said_and_offered() {
     draw(&mut t, &mut cv, false);
     assert!(t.hit_rect("secondary").is_none());
 }
+
+#[test]
+fn our_uninstaller_is_not_taken_for_an_old_installer_file() {
+    use materialmic::setup::is_old_installer_file;
+    assert!(is_old_installer_file("unins000.exe"));
+    assert!(is_old_installer_file("UNINS000.DAT"));
+    assert!(!is_old_installer_file("Uninstall.exe"));
+    assert!(!is_old_installer_file("uninstall.exe"));
+    assert!(!is_old_installer_file("MaterialMic-Receiver.exe"));
+}

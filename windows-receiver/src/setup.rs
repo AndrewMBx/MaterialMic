@@ -76,6 +76,13 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     std::cmp::Ordering::Equal
 }
 
+/// A file of the Inno Setup installer that older versions used ("unins000.exe", "unins000.dat"). Our own
+/// "Uninstall.exe" also starts with "unins", so it must not be taken for one.
+pub fn is_old_installer_file(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.len() > 8 && n.starts_with("unins") && n.as_bytes()[5..8].iter().all(|b| b.is_ascii_digit()) && (n.ends_with(".exe") || n.ends_with(".dat") || n.ends_with(".msg"))
+}
+
 /// What is installed, said as the window needs it.
 pub fn kind_for(installed: Option<&str>, this: &str) -> Kind {
     match installed {

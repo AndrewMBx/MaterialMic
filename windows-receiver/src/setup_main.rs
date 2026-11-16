@@ -26,7 +26,7 @@ mod win {
     use std::ptr::{null, null_mut};
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE as WinSize, WPARAM};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE as WinSize, WPARAM};
     use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
     use windows_sys::Win32::Graphics::Gdi::{
         BeginPaint, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint, GetDC, ReleaseDC, ScreenToClient, SelectObject, BITMAPINFO,
@@ -36,7 +36,7 @@ mod win {
     use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, SetProcessDpiAwarenessContext};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TRACKMOUSEEVENT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW, GetSystemMetrics, KillTimer, LoadCursorW, LoadIconW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW, GetSystemMetrics, GetWindowRect, KillTimer, LoadCursorW, LoadIconW,
         PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetForegroundWindow, SetTimer, ShowWindow, TranslateMessage, UpdateLayeredWindow,
         MSG, WNDCLASSEXW,
     };
@@ -455,6 +455,14 @@ mod win {
                 let c1 = 1.5;
                 1.0 + (c1 + 1.0) * (open - 1.0).powi(3) + c1 * (open - 1.0).powi(2)
             };
+            // The person can drag the window: where it is now is where the confetti layer is placed
+            // from (while it opens or closes, the program itself moves it, so it is left alone).
+            if open >= 1.0 && a.closing.is_none() {
+                let mut r: RECT = std::mem::zeroed();
+                if GetWindowRect(a.hwnd, &mut r) != 0 {
+                    a.origin = (r.left, r.top);
+                }
+            }
             let mut alpha = (open * 1.8).clamp(0.0, 1.0);
             let mut slide = (1.0 - back) * 36.0;
             let mut leaving = false;

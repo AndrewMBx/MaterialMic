@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.103] - 2026-11-16
+
+### Windows (0.0.86)
+- **Uninstall fixed:** the installer cleaned up the old Inno Setup files by name ("unins...") and by
+  mistake deleted its own `Uninstall.exe` right after writing it, so "Installed apps" found nothing to
+  run. Only the real old files are removed now. Running the new setup again (it offers "Reinstalar")
+  puts `Uninstall.exe` back.
+- **Confetti** follows the window when it is dragged.
+
 ## [0.0.102] - 2026-11-16
 
 ### Windows (0.0.85)
