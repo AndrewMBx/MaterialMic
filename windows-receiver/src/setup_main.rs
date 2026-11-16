@@ -324,7 +324,7 @@ mod win {
                 begin_close(hwnd);
             }
             Cmd::PickFolder => {
-                let Some((start, shared)) = with_app(|a| (a.setup.dir.clone(), a.shared.clone())) else { return };
+                let Some((start, shared, lang_pt)) = with_app(|a| (a.setup.dir.clone(), a.shared.clone(), a.setup.lang == Lang::Pt)) else { return };
                 {
                     let mut sh = shared.lock().unwrap_or_else(|p| p.into_inner());
                     if sh.picking {
@@ -336,7 +336,8 @@ mod win {
                 std::thread::spawn(move || {
                     // Starts in the folder above "Material Mic".
                     let start = std::path::Path::new(&start).parent().map(|p| p.to_path_buf()).unwrap_or_default();
-                    let picked = setup_os::pick_folder(&start);
+                    let (title, ok) = if lang_pt { ("Escolha onde instalar", "Escolher") } else { ("Choose where to install", "Choose") };
+                    let picked = setup_os::pick_folder(&start, target, title, ok);
                     {
                         let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
                         sh.picking = false;

@@ -971,7 +971,7 @@ impl Setup {
                 } else {
                     if self.cable_offer {
                         self.with_rise(cv, base, 0.22);
-                        let (a, b) = (self.t("Instalar o VB-CABLE", "Install VB-CABLE"), self.t("Para outros apps usarem o celular como microfone", "Lets other apps use the phone as a microphone"));
+                        let (a, b) = (self.t("Instalar o VB-CABLE (recomendado)", "Install VB-CABLE (recommended)"), self.t("Para outros apps usarem o celular como microfone", "Lets other apps use the phone as a microphone"));
                         self.switch(cv, pal, Id::Cable, Rect::new(x, oy, cw, 44.0), a, Some(b));
                         oy += 50.0;
                     }
@@ -1171,7 +1171,7 @@ impl Setup {
             (Step::Registering, if self.existing() { self.t("Atualizar o registro no Windows", "Update the Windows registration") } else { self.t("Registrar no Windows", "Register with Windows") }),
         ];
         if self.cable {
-            v.push((Step::Cable, self.t("Instalar o VB-CABLE", "Install VB-CABLE")));
+            v.push((Step::Cable, self.t("Instalar o VB-CABLE (recomendado)", "Install VB-CABLE (recommended)")));
         }
         v
     }

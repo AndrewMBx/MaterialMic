@@ -55,6 +55,12 @@ pub fn start() {
     });
 }
 
+/// A small log next to the program's other files, for finding out what happened if the devices end up wrong.
+const LOG: &str = r#"
+$logFile = Join-Path $env:LOCALAPPDATA 'MaterialMic\cable.log'
+function Log($m) { try { Add-Content -Path $logFile -Value ((Get-Date -Format 's') + ' ' + $m) } catch {} }
+"#;
+
 /// C# glue for the default sound devices, shared by both scripts.
 const CODE: &str = r#"
 using System; using System.Runtime.InteropServices;
@@ -94,7 +100,7 @@ public static class Audio {
 
 /// PowerShell pieces used by both scripts: finding the cable and moving the defaults around.
 const COMMON: &str = r#"
-$ErrorActionPreference = 'SilentlyContinue'
+if (-not ('Audio' -as [type])) { Log 'the sound helper did not compile' }
 function Find-Cable {
   $root = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture'
   foreach ($k in Get-ChildItem $root) {
@@ -105,15 +111,29 @@ function Find-Cable {
   return $null
 }
 function Use-Cable($id) {
-  foreach ($r in 0, 1, 2) { try { [Audio]::Set($id, $r) } catch {} }
+  foreach ($r in 0, 1, 2) {
+    try { [Audio]::Set($id, $r) } catch { Log ('could not set the microphone: ' + $_.Exception.Message) }
+  }
 }
 function Restore-Render($ids) {
   for ($r = 0; $r -lt 3; $r++) {
     if ($ids[$r]) {
       $now = [Audio]::Get(0, $r)
-      if ($now -ne $ids[$r]) { try { [Audio]::Set($ids[$r], $r) } catch {} }
+      if ($now -ne $ids[$r]) {
+        Log ('playback role ' + $r + ' moved to ' + $now + ', putting ' + $ids[$r] + ' back')
+        try { [Audio]::Set($ids[$r], $r) } catch { Log ('could not put the playback device back: ' + $_.Exception.Message) }
+      }
     }
   }
+}
+"#;
+
+/// Keeps the playback device where it was for a while: Windows may move it to the cable some time
+/// after the driver shows up.
+const GUARD: &str = r#"
+function Guard-Render($ids, $seconds) {
+  $until = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $until) { Restore-Render $ids; Start-Sleep -Milliseconds 500 }
 }
 "#;
 
@@ -124,6 +144,7 @@ $Exe = $args[1]
 $dir = $PSScriptRoot
 $result = Join-Path $dir 'result.txt'
 $prev = @(0, 1, 2 | ForEach-Object { [Audio]::Get(0, $_) })
+Log ('playback before: ' + ($prev -join ' | '))
 Set-Content -Path (Join-Path $dir 'render.txt') -Value ($prev -join '|')
 try {
   Start-Process -FilePath $Setup -ArgumentList '-i', '-h' -Verb RunAs -WorkingDirectory $dir -ErrorAction Stop | Out-Null
@@ -146,11 +167,13 @@ for ($i = 0; $i -lt 30; $i++) {
 }
 if ($found) {
   Start-Sleep -Seconds 1
+  Log ('cable found: ' + $found)
   Use-Cable $found
-  Start-Sleep -Seconds 2
-  Restore-Render $prev
   Set-Content -Path $result -Value 'ok'
+  Guard-Render $prev 60
+  Remove-Item -Path $dir -Recurse -Force
 } else {
+  Log 'cable not found: restart needed'
   $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
   New-Item -Path $k -Force | Out-Null
   Set-ItemProperty -Path $k -Name 'MaterialMicCable' -Value ('powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $dir 'finish.ps1') + '"')
@@ -174,8 +197,8 @@ while ((Get-Date) -lt $until) {
 if ($found) {
   Start-Sleep -Seconds 2
   Use-Cable $found
-  Start-Sleep -Seconds 3
-  Restore-Render $ids
+  Log ('cable found after the restart: ' + $found)
+  Guard-Render $ids 40
 }
 Remove-Item -Path $dir -Recurse -Force
 "#;
@@ -190,7 +213,14 @@ fn work_dir() -> std::path::PathBuf {
 
 /// The two scripts as text: the C# glue, the helper functions and the part that is different.
 fn script(body: &str) -> String {
-    format!("Add-Type -TypeDefinition @'\n{}\n'@\n{}\n{}", CODE.trim(), COMMON.trim(), body.trim())
+    format!(
+        "$ErrorActionPreference = 'SilentlyContinue'\n{}\nAdd-Type -TypeDefinition @'\n{}\n'@\n{}\n{}\n{}",
+        LOG.trim(),
+        CODE.trim(),
+        COMMON.trim(),
+        GUARD.trim(),
+        body.trim()
+    )
 }
 
 /// Downloads, installs, and sets the devices. `exe` is the program to open after a restart.
@@ -248,7 +278,7 @@ pub fn install(exe: &Path) -> Outcome {
     if !write("cable.ps1", MAIN) || !write("finish.ps1", FINISH) {
         return Outcome::Failed;
     }
-    let ran = Command::new("powershell.exe")
+    let child = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(dir.join("cable.ps1"))
         .arg(&setup)
@@ -257,15 +287,35 @@ pub fn install(exe: &Path) -> Outcome {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(NO_WINDOW)
-        .status()
-        .is_ok();
-    let said = std::fs::read_to_string(dir.join("result.txt")).unwrap_or_default();
+        .spawn();
+    let Ok(mut child) = child else {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Outcome::Failed;
+    };
+    // The script says how it went as soon as it knows; it may keep the playback device in place a
+    // while longer after that (and then cleans up after itself).
+    let result = dir.join("result.txt");
+    let mut said = String::new();
+    let mut exited = false;
+    for _ in 0..(8 * 60 * 4) {
+        said = std::fs::read_to_string(&result).unwrap_or_default();
+        if !said.trim().is_empty() {
+            break;
+        }
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            exited = true;
+            said = std::fs::read_to_string(&result).unwrap_or_default();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
     let outcome = match said.trim_start_matches('\u{feff}').trim() {
-        "ok" if ran => Outcome::Ready,
-        "restart" if ran => Outcome::Restart,
+        "ok" => Outcome::Ready,
+        "restart" => Outcome::Restart,
         _ => Outcome::Failed,
     };
-    if outcome != Outcome::Restart {
+    if outcome == Outcome::Failed || (outcome == Outcome::Ready && exited) {
+        let _ = child.kill();
         let _ = std::fs::remove_dir_all(&dir);
     }
     outcome

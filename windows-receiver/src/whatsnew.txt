@@ -1,3 +1,3 @@
-Desinstalar funciona de novo (Aplicativos instalados e menu Iniciar) | Uninstall works again (Installed apps and the Start menu)
-Os confetes acompanham a janela quando você a arrasta | The confetti follows the window when you drag it
-VB-CABLE instala sozinho: o microfone padrão vira o cabo e a saída de áudio continua a de antes | VB-CABLE installs by itself: the default mic becomes the cable and the audio output stays as it was
+Escolher a pasta de instalação agora usa o diálogo moderno do Windows | Choosing the install folder now uses the modern Windows dialog
+A saída de áudio de antes volta (e é vigiada) depois de instalar o VB-CABLE | The previous audio output is put back (and watched) after installing VB-CABLE
+Desinstalar funciona (Aplicativos instalados e menu Iniciar) | Uninstall works (Installed apps and the Start menu)

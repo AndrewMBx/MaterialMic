@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.104] - 2026-11-16
+
+### Windows (0.0.87)
+- **Folder picker:** the install folder is chosen with the modern Windows dialog (address bar, quick
+  access, search) instead of the old tree; it opens in front of the installer.
+- **Playback device after VB-CABLE:** Windows can move the default output to the cable a while after the
+  driver shows up. The previous device is now put back and watched for 60 s (and for 40 s after a
+  restart), and what happens is written to `%LOCALAPPDATA%\MaterialMic\cable.log`.
+- The VB-CABLE switch of the installer says "recomendado".
+
 ## [0.0.103] - 2026-11-16
 
 ### Windows (0.0.86)

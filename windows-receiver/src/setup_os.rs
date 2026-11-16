@@ -323,8 +323,103 @@ fn sync_autostart(on: bool, exe: &Path) {
     }
 }
 
-/// Asks the person for a folder (Windows' own dialog, through PowerShell). None if they cancel.
-pub fn pick_folder(start: &Path) -> Option<PathBuf> {
+/// The modern folder dialog (the one Explorer uses: address bar, quick access, search), through a
+/// small PowerShell script. Prints the folder; nothing if cancelled; ERR if the dialog could not open.
+const PICKER: &str = r#"
+param([string]$Start, [string]$Owner, [string]$Title, [string]$Ok)
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Picker {
+  [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItem {
+    void BindToHandler(IntPtr p, ref Guid b, ref Guid r, out IntPtr o);
+    void GetParent(out IShellItem s);
+    void GetDisplayName(uint n, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+    void GetAttributes(uint m, out uint a);
+    void Compare(IShellItem o, uint h, out int r);
+  }
+  [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IFileOpenDialog {
+    [PreserveSig] int Show(IntPtr owner);
+    void SetFileTypes(uint n, IntPtr t);
+    void SetFileTypeIndex(uint i);
+    void GetFileTypeIndex(out uint i);
+    void Advise(IntPtr e, out uint c);
+    void Unadvise(uint c);
+    void SetOptions(uint o);
+    void GetOptions(out uint o);
+    void SetDefaultFolder(IShellItem s);
+    void SetFolder(IShellItem s);
+    void GetFolder(out IShellItem s);
+    void GetCurrentSelection(out IShellItem s);
+    void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string n);
+    void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string n);
+    void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string t);
+    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string t);
+    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string t);
+    void GetResult(out IShellItem s);
+  }
+  [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")] class FileOpenDialog {}
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+  static extern void SHCreateItemFromParsingName(string path, IntPtr bind, ref Guid riid, out IShellItem item);
+  public static string Pick(string start, long owner, string title, string ok) {
+    var d = (IFileOpenDialog)new FileOpenDialog();
+    uint o; d.GetOptions(out o);
+    d.SetOptions(o | 0x20 | 0x40 | 0x800);
+    d.SetTitle(title); d.SetOkButtonLabel(ok);
+    try {
+      var g = new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"); IShellItem f;
+      SHCreateItemFromParsingName(start, IntPtr.Zero, ref g, out f);
+      d.SetFolder(f);
+    } catch {}
+    int hr = d.Show(new IntPtr(owner));
+    if (hr != 0) return null;
+    IShellItem r; d.GetResult(out r);
+    string p; r.GetDisplayName(0x80058000, out p);
+    return p;
+  }
+}
+'@
+try {
+  $p = [Picker]::Pick($Start, [long]$Owner, $Title, $Ok)
+  if ($p) { Write-Output $p }
+} catch { Write-Output 'ERR' }
+"#;
+
+/// Asks the person for a folder. None if they cancel. `owner` is the window that stays behind the
+/// dialog (so it opens in front of it, not hidden).
+pub fn pick_folder(start: &Path, owner: isize, title: &str, ok: &str) -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join("MaterialMic-picker");
+    let _ = std::fs::create_dir_all(&dir);
+    let file = dir.join("pick.ps1");
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(PICKER.trim().as_bytes());
+    if std::fs::write(&file, bytes).is_ok() {
+        let out = Command::new("powershell.exe")
+            .args(["-STA", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&file)
+            .arg(start)
+            .arg(owner.to_string())
+            .arg(title)
+            .arg(ok)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(NO_WINDOW)
+            .output();
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Ok(out) = out {
+            let text = String::from_utf8_lossy(&out.stdout).trim().trim_start_matches('\u{feff}').to_string();
+            if text != "ERR" {
+                return (!text.is_empty()).then(|| PathBuf::from(text));
+            }
+        }
+    }
+    pick_folder_old(start)
+}
+
+/// The old tree dialog: only if the modern one cannot open.
+fn pick_folder_old(start: &Path) -> Option<PathBuf> {
     let script = format!(
         "Add-Type -AssemblyName System.Windows.Forms;$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.ShowNewFolderButton=$true;$d.SelectedPath='{}';if($d.ShowDialog() -eq 'OK'){{[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;Write-Output $d.SelectedPath}}",
         quote(&start.display().to_string())
