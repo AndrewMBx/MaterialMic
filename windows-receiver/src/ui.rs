@@ -20,7 +20,7 @@ pub const DEFAULT_SIZE: (f32, f32) = (720.0, 568.0);
 /// Height of the title bar that the window draws itself.
 pub const TITLE_H: f32 = 52.0;
 /// A row of the list of phones, how many show before it scrolls, and how long a forgotten phone can be brought back.
-const PHONE_ROW_H: f32 = 64.0;
+const PHONE_ROW_H: f32 = 72.0;
 const PHONE_ROWS_MAX: usize = 5;
 const FORGET_UNDO_MS: u64 = 5000;
 /// The arrows of dropdowns turn with a spring: (stiffness, damping ratio); a little overshoot.
@@ -2624,7 +2624,7 @@ impl Frame<'_> {
         phones.sort_by_key(|(pid, name)| rank(pid, name));
         let count = phones.len();
         let shown_rows = count.min(PHONE_ROWS_MAX);
-        let h = if count == 0 { 300.0 } else { 88.0 + shown_rows as f32 * PHONE_ROW_H + 20.0 };
+        let h = if count == 0 { 300.0 } else { 76.0 + shown_rows as f32 * PHONE_ROW_H + 16.0 };
         let r = self.dialog_frame(440.0, h);
         self.text(self.s.phones_title, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
 
@@ -2652,7 +2652,7 @@ impl Frame<'_> {
             }
         } else {
             // From six phones on the list scrolls.
-            let area = Rect::new(r.x + 12.0, r.y + 72.0, r.w - 24.0, shown_rows as f32 * PHONE_ROW_H + 8.0);
+            let area = Rect::new(r.x + 16.0, r.y + 76.0, r.w - 32.0, shown_rows as f32 * PHONE_ROW_H);
             let max_scroll = (count as f32 * PHONE_ROW_H - shown_rows as f32 * PHONE_ROW_H).max(0.0);
             let (mx, my) = self.input.mouse;
             if area.contains(mx, my) && self.input.wheel != 0.0 && max_scroll > 0.0 {
@@ -2662,7 +2662,7 @@ impl Frame<'_> {
             let scroll = self.anim(id("phones-scroll"), self.ui.phones_scroll_to);
             self.cv.set_clip(Some(area));
             for (i, (pid, name)) in phones.iter().enumerate() {
-                let row = Rect::new(area.x, area.y + 4.0 + i as f32 * PHONE_ROW_H - scroll, area.w, PHONE_ROW_H - 4.0);
+                let row = Rect::new(area.x, area.y + i as f32 * PHONE_ROW_H - scroll, area.w, PHONE_ROW_H - 8.0);
                 if row.bottom() < area.y || row.y > area.bottom() {
                     continue;
                 }
@@ -2679,7 +2679,8 @@ impl Frame<'_> {
         }
     }
 
-    /// One row of the list of phones.
+    /// One row of the list of phones: a card with the phone, how it is, and (for one that is near)
+    /// a "Connect" pill; the cross at the end forgets it.
     fn phone_row(&mut self, i: usize, row: Rect, pid: &str, name: &str, here: bool, near: bool, area: Rect) {
         let p = self.pal;
         let wid = id(&format!("phone-row{i}"));
@@ -2687,14 +2688,14 @@ impl Frame<'_> {
         if undoing {
             let since = self.ui.forgetting.as_ref().map(|f| f.1).unwrap_or(0);
             let left = 1.0 - (self.input.now_ms.saturating_sub(since) as f32 / FORGET_UNDO_MS as f32).clamp(0.0, 1.0);
-            self.cv.fill_rrect(row, 20.0, with_alpha(p.error_container, 150));
-            let shown = self.cv.fit(self.s.forgotten, row.w - 150.0, 14.0, Weight::Semi);
-            self.text(&shown, row.x + 20.0, row.cy(), 14.0, Weight::Semi, p.on_error_container, Align::Left);
+            self.cv.fill_rrect(row, 24.0, p.error_container);
+            let shown = self.cv.fit(self.s.forgotten, row.w - 150.0, 14.5, Weight::Semi);
+            self.text(&shown, row.x + 22.0, row.cy() - 4.0, 14.5, Weight::Semi, p.on_error_container, Align::Left);
             // The time left to undo, as a thin line along the bottom.
-            let bar = Rect::new(row.x + 20.0, row.bottom() - 6.0, (row.w - 40.0) * left, 2.0);
-            self.cv.fill_rrect(bar, 1.0, with_alpha(p.on_error_container, 120));
+            let bar = Rect::new(row.x + 22.0, row.bottom() - 12.0, (row.w - 44.0) * left, 3.0);
+            self.cv.fill_rrect(bar, 1.5, with_alpha(p.on_error_container, 140));
             let undo = Rect::new(row.right() - 12.0 - 96.0, row.cy() - 18.0, 96.0, 36.0);
-            if self.text_button(&format!("phone-undo{i}"), undo, self.s.undo) {
+            if self.button(&format!("phone-undo{i}"), undo, self.s.undo, true) {
                 self.ui.forgetting = None;
             }
             return;
@@ -2705,30 +2706,42 @@ impl Frame<'_> {
         let over_forget = self.hover(forget);
         let glow = self.anim(wid ^ 2, (hover && !over_forget) as u8 as f32);
         let press = self.anim(wid ^ 1, (hover && !over_forget && self.pressed(wid)) as u8 as f32);
-        let r2 = Rect::new(row.x + 1.0 * press, row.y + 1.0 * press, row.w - 2.0 * press, row.h - 2.0 * press);
-        self.cv.fill_rrect(r2, 20.0, with_alpha(p.on_surface, (22.0 * glow) as u8));
-        let avatar = Rect::new(row.x + 10.0, row.cy() - 20.0, 40.0, 40.0);
-        let ring = here || near;
-        self.cv.fill_rrect(avatar, 20.0, if ring { p.primary } else { p.secondary_container });
-        self.cv.icon_phone_small(avatar.cx(), avatar.cy(), 26.0, if ring { p.on_primary } else { p.on_secondary_container });
-        let shown = self.cv.fit(name, row.w - 60.0 - 56.0, 14.5, Weight::Semi);
-        self.text(&shown, row.x + 62.0, row.cy() - 9.0, 14.5, Weight::Semi, p.on_surface, Align::Left);
-        let (sub, color) = if here {
-            (self.s.connected, p.primary)
-        } else if near {
-            (self.s.phone_nearby, p.primary)
+        let r2 = Rect::new(row.x + 1.5 * press, row.y + 1.0 * press, row.w - 3.0 * press, row.h - 2.0 * press);
+        // A card for each: tinted for the phone that is connected, and a little for the ones near.
+        let (bg, fg, sub_color) = if here {
+            (p.primary_container, p.on_primary_container, p.on_primary_container)
         } else {
-            (self.s.paired, p.on_surface_variant)
+            (lerp(p.card_high, p.on_surface, if p.dark { 0.07 } else { 0.05 }), p.on_surface, if near { p.primary } else { p.on_surface_variant })
         };
-        self.text(sub, row.x + 62.0, row.cy() + 10.0, 12.0, Weight::Regular, color, Align::Left);
+        self.cv.fill_rrect(r2, 24.0, bg);
+        self.cv.fill_rrect(r2, 24.0, with_alpha(fg, (22.0 * glow) as u8));
+        let avatar = Rect::new(row.x + 12.0, row.cy() - 22.0, 44.0, 44.0);
+        let on = here || near;
+        self.cv.fill_rrect(avatar, 22.0, if on { p.primary } else { p.secondary_container });
+        self.cv.icon_phone_small(avatar.cx(), avatar.cy(), 28.0, if on { p.on_primary } else { p.on_secondary_container });
+        let want_pill = near && !here;
+        let room = row.w - 12.0 - 44.0 - 14.0 - 10.0 - 36.0 - 8.0 - if want_pill { 96.0 } else { 0.0 };
+        let shown = self.cv.fit(name, room, 15.0, Weight::Semi);
+        self.text(&shown, row.x + 70.0, row.cy() - 9.0, 15.0, Weight::Semi, fg, Align::Left);
+        let sub = if here { self.s.connected } else if near { self.s.phone_nearby } else { self.s.paired };
+        self.text(sub, row.x + 70.0, row.cy() + 11.0, 12.5, Weight::Regular, sub_color, Align::Left);
+
+        // The pill that says a click here connects.
+        if want_pill {
+            let pill = Rect::new(forget.x - 8.0 - 88.0, row.cy() - 17.0, 88.0, 34.0);
+            let grow = 1.0 + 0.04 * glow - 0.06 * press;
+            let pill = Rect::new(pill.cx() - pill.w * grow / 2.0, pill.cy() - pill.h * grow / 2.0, pill.w * grow, pill.h * grow);
+            self.cv.fill_rrect(pill, pill.h / 2.0, p.primary);
+            self.text(self.s.connect_button, pill.cx(), pill.cy(), 13.5, Weight::Semi, p.on_primary, Align::Center);
+        }
 
         // The cross: forgets the phone (with a few seconds to undo).
         let fid = id(&format!("phone-forget{i}"));
         let (fh, fclicked) = self.click_area(fid, forget, true);
         let fglow = self.anim(fid ^ 2, fh as u8 as f32);
         let fpress = self.anim(fid ^ 1, (fh && self.pressed(fid)) as u8 as f32);
-        self.cv.fill_circle(forget.cx(), forget.cy(), 16.0 * (1.0 - 0.1 * fpress), with_alpha(p.error, (36.0 * fglow) as u8));
-        self.cv.icon_x(forget.cx(), forget.cy(), 14.0, lerp(p.on_surface_variant, p.error, fglow));
+        self.cv.fill_circle(forget.cx(), forget.cy(), 17.0 * (1.0 - 0.1 * fpress), with_alpha(p.error, (40.0 * fglow) as u8));
+        self.cv.icon_x(forget.cx(), forget.cy(), 15.0, lerp(with_alpha(fg, 170), p.error, fglow));
         if fh && area.contains(self.input.mouse.0, self.input.mouse.1) {
             self.tip(fid, forget, self.s.forget);
         }

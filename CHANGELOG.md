@@ -12,7 +12,7 @@ The project uses `0.0.x` versions until the first usable release (`0.1.0`).
   do this now, and all of them close with the cross, a click outside or Escape (the pairing question only
   with its buttons). Dropdowns and notices use the same curve with a smaller move (8 px).
 - **The arrows of dropdowns turn with a little spring** (also the one beside "Celulares" in the title bar).
-- **New list of phones:** "Celulares" with a "+" to pair; each row shows the phone and "Conectado", "Perto,
+- **New list of phones:** "Celulares" with a "+" to pair; each phone is a card (tinted when connected, with a "Conectar" pill when near) that shows the phone and "Conectado", "Perto,
   pronto" or "Pareado"; a click on a phone that is near connects it. The phone that is connected comes first,
   then those that are near, then the most used. The cross forgets a phone, with five seconds to undo.
   Without phones there is a small picture and a "Parear um celular" button; from six phones it scrolls.

@@ -181,14 +181,14 @@ fn dragging_the_volume_slider_asks_for_the_new_volume() {
 /// Where a row of the list of phones is (its middle), for a list of `n` phones in the default window.
 fn phone_row_at(n: usize, i: usize) -> (f32, f32) {
     let rows = n.min(5) as f32;
-    let h = 88.0 + rows * 64.0 + 20.0;
+    let h = 76.0 + rows * 72.0 + 16.0;
     let top = ((DEFAULT_SIZE.1 - h) / 2.0).max(52.0 + 6.0);
-    ((DEFAULT_SIZE.0 - 440.0) / 2.0 + 12.0 + 200.0, top + 72.0 + 4.0 + i as f32 * 64.0 + 30.0)
+    ((DEFAULT_SIZE.0 - 440.0) / 2.0 + 16.0 + 140.0, top + 76.0 + i as f32 * 72.0 + 32.0)
 }
 
 fn forget_cross_at(n: usize, i: usize) -> (f32, f32) {
     let row = phone_row_at(n, i);
-    ((DEFAULT_SIZE.0 + 440.0) / 2.0 - 12.0 - 10.0 - 18.0, row.1)
+    ((DEFAULT_SIZE.0 + 440.0) / 2.0 - 16.0 - 10.0 - 18.0, row.1)
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn a_phone_is_forgotten_after_a_few_seconds_unless_it_is_brought_back() {
     screen.out(1200);
     save(&screen, "phones_undo");
     // Undo brings it back.
-    let undo = (phone_row_at(2, 0).0 + 130.0, phone_row_at(2, 0).1);
+    let undo = (forget_cross_at(2, 0).0 - 40.0, phone_row_at(2, 0).1);
     assert!(screen.click(undo).is_empty());
     for _ in 0..40 {
         assert!(screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() }).is_empty());
@@ -268,6 +268,18 @@ fn a_phone_that_is_near_connects_with_a_click_on_its_row_and_one_that_is_away_do
 }
 
 #[test]
+fn the_list_shows_the_connected_phone_first_in_the_dark_theme() {
+    let mut snap = demo_snapshot();
+    let name = snap.phone_name.clone();
+    snap.phones = vec![("id1".into(), "Galaxy".into()), ("id2".into(), name), ("id3".into(), "Pixel".into())];
+    snap.nearby = vec!["id3".into()];
+    let mut screen = Screen::sized(snap, DEFAULT_SIZE, true);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    save(&screen, "phones_connected_dark");
+}
+
+#[test]
 fn the_list_of_phones_has_a_plus_to_pair_and_an_empty_state_with_one_too() {
     let mut snap = demo_snapshot();
     snap.phone = None;
@@ -275,7 +287,7 @@ fn the_list_of_phones_has_a_plus_to_pair_and_an_empty_state_with_one_too() {
     let mut screen = Screen::new(snap.clone());
     screen.ui.open_phones_for_tests();
     settle(&mut screen);
-    let plus = ((DEFAULT_SIZE.0 + 440.0) / 2.0 - 16.0 - 36.0 - 8.0 - 18.0, ((DEFAULT_SIZE.1 - 172.0) / 2.0).max(58.0) + 34.0);
+    let plus = ((DEFAULT_SIZE.0 + 440.0) / 2.0 - 16.0 - 36.0 - 8.0 - 18.0, ((DEFAULT_SIZE.1 - 164.0) / 2.0).max(58.0) + 34.0);
     let actions = screen.click(plus);
     assert!(actions.contains(&Action::QrOpen), "got {actions:?}");
 
