@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.107] - 2026-11-16
+
+### Windows (0.0.90) and Android (0.0.56)
+- **Saved settings (presets) are no longer lost:** the phone keeps a copy of the settings saved on the PC
+  (equalizer, gate, compressor, all). When the PC has none of its own (removed together with its
+  settings, or a new PC), they come back from the phone at the first link; after that the PC's are sent
+  to the phone whenever they change. On the phone the copy, the audio settings and the looks are part of
+  Android's backup, so they also come back after a reinstall (pairing keys are never backed up). The PC
+  keeps them when it is removed, unless "Apagar também as configurações" is chosen.
+- **Installer:** VB-CABLE is the first step and runs next to the others (it takes the longest); its row
+  ticks as soon as it ends and the page says when it is the only thing left.
+- A try-out for big, slowly turning background shapes in the installer's left panel (not shown yet).
+
 ## [0.0.106] - 2026-11-16
 
 ### Windows (0.0.89)

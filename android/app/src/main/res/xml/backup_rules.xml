@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: only the settings and looks come back after a reinstall. The pairing keys never leave the phone. -->
+<full-backup-content>
+    <include domain="sharedpref" path="mic_settings.xml" />
+    <include domain="sharedpref" path="appearance.xml" />
+</full-backup-content>

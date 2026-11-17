@@ -120,7 +120,21 @@ pub enum Step {
     Shortcuts,
     Registering,
     Cable,
+    /// The VB-CABLE install (which runs next to the others) has ended.
+    CableDone,
     Removing,
+}
+
+/// A big soft shape behind the logo of the left panel: where it is (in the panel, in points), how big,
+/// how many lobes, how deep, how much of the accent it has (0 to 1) and how fast it turns (radians a second).
+#[derive(Clone, Copy, Debug)]
+pub struct Giant {
+    pub at: (f32, f32),
+    pub radius: f32,
+    pub lobes: u32,
+    pub depth: f32,
+    pub tone: f32,
+    pub speed: f32,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -209,6 +223,11 @@ pub struct Setup {
     pub shortcut_exists: bool,
     /// The furthest step reached so far (never goes back, even if the worker repeats one).
     reached: usize,
+    /// The VB-CABLE install, which runs next to the other steps, has ended.
+    pub cable_done: bool,
+    /// Big shapes behind the logo, turning slowly (a try-out; none by default).
+    #[doc(hidden)]
+    pub giants: Vec<Giant>,
     shown: f32,
     clock: f32,
     hits: Vec<(Id, Rect)>,
@@ -281,6 +300,8 @@ impl Setup {
             kbd: false,
             shortcut_exists: false,
             reached: 0,
+            cable_done: false,
+            giants: Vec::new(),
             shown: 0.0,
             clock: 0.0,
             hits: Vec::new(),
@@ -365,7 +386,11 @@ impl Setup {
                 Some(Step::Copying) => self.t("Arrumando os arquivos no lugar", "Putting the files in place").into(),
                 Some(Step::Shortcuts) if self.shortcut_exists => self.t("Atualizando o atalho do Menu Iniciar", "Updating the Start menu shortcut").into(),
                 Some(Step::Shortcuts) => self.t("Criando o atalho no Menu Iniciar", "Creating the Start menu shortcut").into(),
+                Some(Step::Registering) if self.cable && !self.cable_done && self.progress >= 0.9 => {
+                    self.t("Só falta o VB-CABLE terminar", "Only VB-CABLE is left to finish").into()
+                }
                 Some(Step::Registering) => self.t("Avisando o Windows", "Letting Windows know").into(),
+                Some(Step::CableDone) => self.t("Avisando o Windows", "Letting Windows know").into(),
                 Some(Step::Cable) => self.t("Preparando o cabo virtual", "Getting the virtual cable ready").into(),
                 Some(Step::Removing) => self.t("Recolhendo tudo", "Tidying everything up").into(),
                 None => self.t("Começando…", "Getting started…").into(),
@@ -453,6 +478,7 @@ impl Setup {
         self.shown = 0.0;
         self.step = None;
         self.reached = 0;
+        self.cable_done = false;
     }
 
     pub fn done(&mut self) {
@@ -852,7 +878,8 @@ impl Setup {
         }
         // The steps' ticks pop when a step is done.
         if let Some(list) = Some(self.steps()) {
-            self.reached = self.reached.max(self.step.and_then(|s| list.iter().position(|(k, _)| *k == s)).unwrap_or(0));
+            let others: Vec<Step> = list.iter().map(|(k, _)| *k).filter(|k| *k != Step::Cable).collect();
+            self.reached = self.reached.max(self.step.and_then(|s| others.iter().position(|k| *k == s)).unwrap_or(0));
             for i in 0..list.len() {
                 let done = (self.row_state(i) == 2) as u8 as f32;
                 self.spring(3000 + i as u32, done, 480.0, 0.38, dt, &mut moving);
@@ -1161,7 +1188,12 @@ impl Setup {
         if self.removing() {
             return vec![(Step::Closing, close), (Step::Removing, self.t("Remover arquivos e atalhos", "Remove files and shortcuts"))];
         }
-        let mut v = vec![
+        // VB-CABLE is the slowest, so it starts first and runs next to the others.
+        let mut v = Vec::new();
+        if self.cable {
+            v.push((Step::Cable, self.t("Instalar o VB-CABLE (recomendado)", "Install VB-CABLE (recommended)")));
+        }
+        v.extend([
             (Step::Closing, close),
             (Step::Copying, if self.existing() { self.t("Atualizar os arquivos", "Update the files") } else { self.t("Copiar os arquivos", "Copy the files") }),
             (
@@ -1169,18 +1201,32 @@ impl Setup {
                 if self.shortcut_exists { self.t("Atualizar o atalho do Menu Iniciar", "Update the Start menu shortcut") } else { self.t("Criar o atalho no Menu Iniciar", "Create the Start menu shortcut") },
             ),
             (Step::Registering, if self.existing() { self.t("Atualizar o registro no Windows", "Update the Windows registration") } else { self.t("Registrar no Windows", "Register with Windows") }),
-        ];
-        if self.cable {
-            v.push((Step::Cable, self.t("Instalar o VB-CABLE (recomendado)", "Install VB-CABLE (recommended)")));
-        }
+        ]);
         v
     }
 
     /// 0 waiting, 1 in progress, 2 done.
     fn row_state(&self, i: usize) -> u8 {
-        if self.page == Page::Done || i < self.reached {
+        let list = self.steps();
+        if self.page == Page::Done {
+            return 2;
+        }
+        let working = self.page == Page::Working;
+        if list.get(i).map(|(k, _)| *k) == Some(Step::Cable) {
+            // It has its own clock: it runs from the start and ends when it ends.
+            return if self.cable_done {
+                2
+            } else if working {
+                1
+            } else {
+                0
+            };
+        }
+        // The other steps go one after the other.
+        let k = i - list.iter().take(i).filter(|(s, _)| *s == Step::Cable).count();
+        if k < self.reached {
             2
-        } else if i == self.reached && self.page == Page::Working {
+        } else if k == self.reached && working {
             1
         } else {
             0
@@ -1320,6 +1366,14 @@ impl Setup {
         };
         let bottom = panel.bottom();
         let working = self.page == Page::Working;
+        if !self.giants.is_empty() {
+            // Only inside the panel: what goes past its edge is cut with the panel's own corners.
+            cv.set_clip_round(Some((panel, 18.0)));
+            for g in &self.giants {
+                cv.fill_flower(panel.x + g.at.0, panel.y + g.at.1, g.radius, g.lobes, g.depth, self.clock * g.speed, tone(g.tone));
+            }
+            cv.set_clip_round(None);
+        }
         // While the work goes on the shapes also drift and breathe.
         let drift = if working { self.clock } else { 0.0 };
         let breathe = |k: f32| if working { (self.clock * 1.2 + k).sin() } else { 0.0 };

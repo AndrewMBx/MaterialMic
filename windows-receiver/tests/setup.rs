@@ -490,3 +490,57 @@ fn our_uninstaller_is_not_taken_for_an_old_installer_file() {
     assert!(!is_old_installer_file("uninstall.exe"));
     assert!(!is_old_installer_file("MaterialMic-Receiver.exe"));
 }
+
+#[test]
+fn the_cable_step_runs_next_to_the_others() {
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.90", true);
+    assert!(s.cable, "offered and on when the cable is not there");
+    for _ in 0..10 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    s.working();
+    s.step = Some(Step::Shortcuts);
+    s.progress = 0.6;
+    for _ in 0..40 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    save(&cv, "cable_parallel");
+    // The cable is first in the list and still going while the others have moved on.
+    s.step = Some(Step::Registering);
+    s.progress = 0.95;
+    for _ in 0..40 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    assert!(s.subtitle_for_test().contains("VB-CABLE"), "the last wait is said: {}", s.subtitle_for_test());
+    s.cable_done = true;
+    for _ in 0..40 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    assert!(!s.subtitle_for_test().contains("VB-CABLE"));
+}
+
+/// Try-out pictures of a big shape behind the logo (only written when MM_PREVIEW is set).
+#[test]
+fn giant_shape_concepts() {
+    use materialmic::setup::Giant;
+    let g = |x: f32, y: f32, r: f32, lobes: u32, depth: f32, tone: f32, speed: f32| Giant { at: (x, y), radius: r, lobes, depth, tone, speed };
+    let concepts: Vec<(&str, Vec<Giant>)> = vec![
+        ("a_canto_inferior", vec![g(30.0, 330.0, 190.0, 8, 0.12, 0.14, 0.07)]),
+        ("b_atras_do_logo", vec![g(100.0, 112.0, 150.0, 9, 0.10, 0.12, 0.06)]),
+        ("c_enorme_central", vec![g(100.0, 170.0, 270.0, 6, 0.10, 0.10, 0.05)]),
+        ("d_canto_superior", vec![g(200.0, 10.0, 230.0, 5, 0.16, 0.14, -0.06)]),
+        ("e_duas_camadas", vec![g(100.0, 300.0, 240.0, 10, 0.08, 0.10, 0.05), g(10.0, 40.0, 130.0, 5, 0.18, 0.16, -0.08)]),
+        ("f_cookie_gigante", vec![g(110.0, 260.0, 300.0, 7, 0.18, 0.12, 0.04)]),
+    ];
+    for dark in [false, true] {
+        for (name, giants) in &concepts {
+            let mut cv = canvas();
+            let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.90", true);
+            s.giants = giants.clone();
+            draw(&mut s, &mut cv, dark);
+            save(&cv, &format!("giant_{}_{}", if dark { "escuro" } else { "claro" }, name));
+        }
+    }
+}

@@ -136,6 +136,16 @@ object PcFx {
         out = send
         val first = synchronized(this) { saved }
         send(if (first) _state.value.toJson().put("t", "fx_all") else JSONObject().put("t", "fx_get"))
+        // The settings the person saved on the PC are kept here too: a PC that lost its own takes them back.
+        val copy = store?.loadPresets()?.let { text -> try { JSONObject(text) } catch (e: Exception) { null } }
+        send(JSONObject().put("t", "fx_presets").put("saved", copy ?: JSONObject.NULL))
+    }
+
+    /** The PC's saved settings (`{"t":"fx_presets",…}`): kept as they came, to give back if the PC loses them. */
+    @Synchronized
+    fun savePresets(m: JSONObject) {
+        val saved = m.optJSONObject("saved") ?: return
+        store?.savePresets(saved.toString())
     }
 
     fun detach() {

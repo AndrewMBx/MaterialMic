@@ -147,6 +147,10 @@ pub struct Saved {
 }
 
 impl Saved {
+    pub fn is_empty(&self) -> bool {
+        self.eq.is_empty() && self.gate.is_empty() && self.comp.is_empty() && self.all.is_empty()
+    }
+
     pub fn count(&self, part: Part) -> usize {
         match part {
             Part::Eq => self.eq.len(),

@@ -435,6 +435,26 @@ pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcom
     let dir = install_dir();
     let exe = dir.join(EXE_NAME);
 
+    // VB-CABLE takes the longest (download, Windows' questions, the driver), so it starts first and goes
+    // on next to the other steps; its end is told as soon as it comes.
+    let cable_end: std::sync::Arc<Mutex<Option<crate::cable::Outcome>>> = std::sync::Arc::new(Mutex::new(None));
+    if options.cable {
+        let (end, exe) = (cable_end.clone(), exe.clone());
+        std::thread::spawn(move || {
+            // Downloads, installs quietly, makes the cable the microphone and keeps the playback device.
+            let outcome = crate::cable::install(&exe);
+            *end.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
+        });
+    }
+    let told = std::cell::Cell::new(false);
+    let report = |p: f32, s: Step| {
+        report(p, s);
+        if options.cable && !told.get() && cable_end.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            told.set(true);
+            report(p, Step::CableDone);
+        }
+    };
+
     report(0.05, Step::Closing);
     stop_receiver();
 
@@ -489,11 +509,18 @@ pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcom
         }
     }
 
+    // Whatever is left of the cable: wait for it (the bar rests at the end).
     let mut cable = crate::cable::Outcome::None;
     if options.cable {
-        report(0.88, Step::Cable);
-        // Downloads, installs quietly, makes the cable the microphone and keeps the playback device.
-        cable = crate::cable::install(&exe);
+        report(0.92, Step::Registering);
+        loop {
+            if let Some(outcome) = *cable_end.lock().unwrap_or_else(|e| e.into_inner()) {
+                cable = outcome;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        report(0.98, Step::Registering);
     }
     report(1.0, Step::Registering);
     Ok(cable)

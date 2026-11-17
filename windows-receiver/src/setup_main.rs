@@ -85,6 +85,8 @@ mod win {
         step: Option<Step>,
         result: Option<Result<materialmic::cable::Outcome, String>>,
         folder: Option<String>,
+        /// The VB-CABLE install has ended (it runs next to the others).
+        cable_done: bool,
         /// The folder dialog is open.
         picking: bool,
     }
@@ -370,8 +372,12 @@ mod win {
                     let tell = |p: f32, s: Step| {
                         {
                             let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
-                            sh.progress = p;
-                            sh.step = Some(s);
+                            if s == Step::CableDone {
+                                sh.cable_done = true;
+                            } else {
+                                sh.progress = p;
+                                sh.step = Some(s);
+                            }
                         }
                         unsafe { PostMessageW(target as HWND, WM_APP, 0, 0) };
                     };
@@ -562,6 +568,7 @@ mod win {
                     let sh = a.shared.lock().unwrap_or_else(|p| p.into_inner());
                     a.setup.progress = sh.progress;
                     a.setup.step = sh.step;
+                    a.setup.cable_done = sh.cable_done;
                     match &sh.result {
                         Some(Ok(cable)) => {
                             a.setup.cable_result = *cable;

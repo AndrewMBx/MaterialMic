@@ -52,6 +52,13 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_FX, text).apply()
     }
 
+    /** A copy of the settings saved on the PC (names and values, as the PC sent them); null if none yet. */
+    fun loadPresets(): String? = prefs.getString(KEY_PRESETS, null)
+
+    fun savePresets(text: String) {
+        prefs.edit().putString(KEY_PRESETS, text).apply()
+    }
+
     /** Whether the first-run steps were shown (or skipped). */
     fun loadOnboarded(): Boolean = prefs.getBoolean(KEY_ONBOARDED, false)
 
@@ -69,6 +76,7 @@ class SettingsStore(context: Context) {
     private companion object {
         const val FILE = "mic_settings"
         const val KEY_FX = "pc_fx"
+        const val KEY_PRESETS = "pc_presets"
         const val KEY_ONBOARDED = "onboarded"
         const val KEY_DEVICE = "device_id"
         const val KEY_SOURCE = "source"

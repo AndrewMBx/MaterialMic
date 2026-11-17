@@ -515,6 +515,11 @@ impl Server {
         let mut told_fx = Value::Null;
         // The phone has said it keeps the settings of the treatment (new phones do, in `fx_all` or `fx_get`).
         let mut phone_fx = false;
+        // The phone keeps a copy of the settings the person saved: the first time in a link it says what it
+        // has (a PC that lost its own takes them back); after that the PC's are sent whenever they change.
+        let mut presets_since: Option<Instant> = None;
+        let mut presets_synced = false;
+        let mut told_saved = Value::Null;
         let mut link_told = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         let mut told_at = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         loop {
@@ -543,6 +548,20 @@ impl Server {
                     told_fx = now;
                 }
             }
+            if phone_fx {
+                let since = *presets_since.get_or_insert_with(Instant::now);
+                // A phone that does not know this message never answers: after a moment the PC goes on alone.
+                if !presets_synced && since.elapsed() > Duration::from_secs(2) {
+                    presets_synced = true;
+                }
+                if presets_synced {
+                    let now = serde_json::to_value(&self.store.fx_handle().read().unwrap().saved).unwrap_or(Value::Null);
+                    if now != told_saved {
+                        write_json(conn, Some(seal), &json!({"t":"fx_presets","saved":now.clone()}))?;
+                        told_saved = now;
+                    }
+                }
+            }
             while let Ok(fields) = sets.try_recv() {
                 if fields.get("bye").is_some() {
                     write_json(conn, Some(seal), &json!({"t":"bye","why":"user"}))?;
@@ -566,6 +585,16 @@ impl Server {
                             let _ = self.store.edit_fx(|fx| crate::phonefx::apply_all(fx, &msg));
                         }
                         Some("fx_get") => phone_fx = true,
+                        Some("fx_presets") => {
+                            phone_fx = true;
+                            if !presets_synced {
+                                presets_synced = true;
+                                let theirs = msg["saved"].clone();
+                                let _ = self.store.edit_fx(|fx| {
+                                    crate::phonefx::adopt_saved(fx, &theirs);
+                                });
+                            }
+                        }
                         Some("fx_set") => {
                             phone_fx = true;
                             if let Some(change) = crate::phonefx::change(&msg) {

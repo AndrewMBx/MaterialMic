@@ -456,6 +456,7 @@ class LinkClient(
                         when (message.optString("t")) {
                             "set" -> onSet(message)
                             "fx" -> PcFx.update(message)
+                            "fx_presets" -> PcFx.savePresets(message)
                             "link" -> LinkInfoStatus.update(message)
                             "bye" -> {
                                 fail("bye from the PC")

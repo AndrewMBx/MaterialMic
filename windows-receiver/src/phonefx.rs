@@ -115,6 +115,18 @@ pub fn change(msg: &Value) -> Option<FxSet> {
     })
 }
 
+/// The phone keeps a copy of the settings the person saved (`{"t":"fx_presets","saved":…}`), so they
+/// survive when this program is removed together with its settings. Returns true if they were taken
+/// back: only when this PC has none of its own (the PC's are the ones that are edited).
+pub fn adopt_saved(fx: &mut Fx, theirs: &Value) -> bool {
+    let Ok(saved) = serde_json::from_value::<crate::fx::Saved>(theirs.clone()) else { return false };
+    if !fx.saved.is_empty() || saved.is_empty() {
+        return false;
+    }
+    fx.saved = saved;
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,5 +182,26 @@ mod tests {
         assert_eq!(change(&json!({"k":"eq","i":4,"v":99})), Some(FxSet::Eq(4, 12.0)));
         assert_eq!(change(&json!({"k":"eq","i":5,"v":1})), None);
         assert_eq!(set("strength", json!(f64::NAN)), None);
+    }
+
+    #[test]
+    fn a_pc_without_saved_settings_takes_the_phones_copy_but_never_overwrites_its_own() {
+        let mut mine = Fx::default();
+        mine.saved.eq.push(crate::fx::Named { name: "Minha voz".into(), set: crate::fx::eq_presets()[0].clone() });
+        let copy = serde_json::to_value(&mine.saved).unwrap();
+
+        let mut fresh = Fx::default();
+        assert!(adopt_saved(&mut fresh, &copy));
+        assert_eq!(fresh.saved, mine.saved);
+
+        let mut other = Fx::default();
+        other.saved.gate.push(crate::fx::Named { name: "Sala".into(), set: crate::fx::gate_presets()[0].clone() });
+        let before = other.saved.clone();
+        assert!(!adopt_saved(&mut other, &copy), "the PC's own are kept");
+        assert_eq!(other.saved, before);
+
+        let mut empty = Fx::default();
+        assert!(!adopt_saved(&mut empty, &serde_json::to_value(crate::fx::Saved::default()).unwrap()));
+        assert!(!adopt_saved(&mut empty, &Value::Null));
     }
 }

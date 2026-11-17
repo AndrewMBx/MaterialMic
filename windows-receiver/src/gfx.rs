@@ -215,6 +215,20 @@ impl Canvas {
         });
     }
 
+    /// Like [`Canvas::set_clip`], with rounded corners, and in the same coordinates as the drawing (the offset is
+    /// applied): shapes drawn while it is set stay inside a rounded panel.
+    pub fn set_clip_round(&mut self, clip: Option<(Rect, f32)>) {
+        self.clip = clip.map(|(r, _)| r);
+        let scale = self.scale;
+        self.mask = clip.and_then(|(r, radius)| {
+            let mut mask = Mask::new(self.pm.width(), self.pm.height())?;
+            let scaled = Rect::new((r.x + self.offset.0) * scale, (r.y + self.offset.1) * scale, (r.w * scale).max(0.01), (r.h * scale).max(0.01));
+            let path = Self::rrect_path(scaled, [radius * scale; 4])?;
+            mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+            Some(mask)
+        });
+    }
+
     /// True while a frame is only being measured (nothing is drawn).
     pub fn is_dry(&self) -> bool {
         self.dry
