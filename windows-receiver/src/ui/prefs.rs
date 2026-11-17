@@ -36,22 +36,7 @@ impl Frame<'_> {
             return;
         }
         let open = self.ui.prefs_open;
-        // The dialog fades and rises in, and does the same backwards when it closes.
-        let t = self.anim_with(id("prefs-open"), open as u8 as f32, 260.0);
-        if !open && t < 0.01 {
-            return;
-        }
-        let was_modal = self.modal;
-        if !open {
-            // Going away: nothing in it answers any more.
-            self.modal = true;
-        }
-        self.cv.set_alpha(t.clamp(0.0, 1.0));
-        self.cv.set_offset(0.0, (1.0 - t) * 18.0);
-        self.prefs_body();
-        self.cv.set_alpha(1.0);
-        self.cv.set_offset(0.0, 0.0);
-        self.modal = was_modal;
+        self.dialog_anim("prefs-open", open, |f| f.prefs_body());
     }
 
     fn prefs_body(&mut self) {
@@ -581,7 +566,7 @@ impl Frame<'_> {
             let label = self.cv.fit(action_label(s, &item.action), act.w - 50.0, 13.0, Weight::Regular);
             self.text(&label, act.x + 16.0, act.cy(), 13.0, Weight::Regular, with_alpha(p.on_secondary_container, a), Align::Left);
             let is_open = matches!(&self.ui.popup, Some(pop) if pop.kind == PopKind::ShortcutAction(i));
-            let turn = self.anim(id(&format!("sc-arrow{i}")), is_open as u8 as f32);
+            let turn = self.spring_with(id(&format!("sc-arrow{i}")), is_open as u8 as f32, super::CHEVRON.0, super::CHEVRON.1);
             self.cv.icon_chevron_turn(act.right() - 20.0, act.cy(), 14.0, with_alpha(p.on_secondary_container, a), turn);
             if clicked {
                 let items: Vec<(String, String)> =

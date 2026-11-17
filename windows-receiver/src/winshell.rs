@@ -1230,7 +1230,8 @@ fn paint_menu(sh: &mut Shell) {
             let size = SIZE { cx: w as i32, cy: h as i32 };
             let source = POINT { x: 0, y: 0 };
             let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (eased * 255.0) as u8, AlphaFormat: 1 };
-            let at = POINT { x: win.origin.0, y: win.origin.1 + ((1.0 - eased) * 10.0 * win.scale) as i32 };
+            let base = if win.input.maximized { work_origin(win.hwnd).unwrap_or(win.origin) } else { win.origin };
+            let at = POINT { x: base.0, y: base.1 + ((1.0 - eased) * 10.0 * win.scale) as i32 };
             UpdateLayeredWindow(win.hwnd, screen, &at, &size, memory, &source, 0, &blend, 2);
             SelectObject(memory, old);
         }
@@ -1775,6 +1776,15 @@ const WINDOW_RADIUS: f32 = 22.0;
 const WINDOW_OPEN_SECS: f32 = 0.2;
 const WINDOW_CLOSE_SECS: f32 = 0.14;
 
+/// Where the client area of a maximized window starts on the screen: the work area's corner.
+fn work_origin(hwnd: HWND) -> Option<(i32, i32)> {
+    unsafe {
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        (GetMonitorInfoW(MonitorFromWindow(hwnd, 2), &mut info) != 0).then(|| (info.rcWork.left, info.rcWork.top))
+    }
+}
+
 /// Draws the experimental main window and hands the picture to Windows with per-pixel
 /// transparency: rounded corners, and a fade and slide of its own when it opens and closes.
 fn paint_layered(sh: &mut Shell) {
@@ -1832,10 +1842,15 @@ fn paint_layered(sh: &mut Shell) {
         px.swap(0, 2);
     }
     let hwnd = win.hwnd;
-    let at = if eased < 0.999 {
-        Some(POINT { x: win.origin.0, y: win.origin.1 + ((1.0 - eased) * 12.0 * scale) as i32 })
-    } else {
-        None
+    // Maximized, Windows puts the window's own rectangle past the screen by the width of its frame
+    // (the client area is pulled back in): the picture goes where the client area is, the work
+    // area of the screen, not where the window's corner is (which cut the top and left off and left
+    // a strip at the right and bottom).
+    let work_at = if maximized { work_origin(win.hwnd) } else { None };
+    let at = match work_at {
+        Some((x, y)) => Some(POINT { x, y: y + if eased < 0.999 { ((1.0 - eased) * 12.0 * scale) as i32 } else { 0 } }),
+        None if eased < 0.999 => Some(POINT { x: win.origin.0, y: win.origin.1 + ((1.0 - eased) * 12.0 * scale) as i32 }),
+        None => None,
     };
     let ok = unsafe {
         let screen = GetDC(null_mut());
@@ -2122,14 +2137,22 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_NCCALCSIZE => {
             if wparam != 0 && IsZoomed(hwnd) != 0 {
                 let params = &mut *(lparam as *mut NCCALCSIZE_PARAMS);
-                let dpi = GetDpiForWindow(hwnd).max(96);
-                let fx = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-                let fy = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
                 let r = &mut params.rgrc[0];
-                r.left += fx;
-                r.right -= fx;
-                r.top += fy;
-                r.bottom -= fy;
+                // The whole work area of the screen the window is on, whatever the frame's width is.
+                let centre = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+                let mut info: MONITORINFO = std::mem::zeroed();
+                info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                if GetMonitorInfoW(MonitorFromPoint(centre, 2), &mut info) != 0 {
+                    *r = info.rcWork;
+                } else {
+                    let dpi = GetDpiForWindow(hwnd).max(96);
+                    let fx = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    let fy = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    r.left += fx;
+                    r.right -= fx;
+                    r.top += fy;
+                    r.bottom -= fy;
+                }
             }
             0
         }

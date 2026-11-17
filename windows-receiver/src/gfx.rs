@@ -518,9 +518,10 @@ impl Canvas {
         }
     }
 
-    /// The chevron turned `t` (0 to 1) of a half turn, pointing down at 0 and up at 1.
+    /// The chevron turned `t` (0 to 1) of a half turn, pointing down at 0 and up at 1 (a spring may
+    /// carry it a little past either end).
     pub fn icon_chevron_turn(&mut self, cx: f32, cy: f32, s: f32, c: Color, t: f32) {
-        let (sin, cos) = (t.clamp(0.0, 1.0) * std::f32::consts::PI).sin_cos();
+        let (sin, cos) = (t.clamp(-0.2, 1.2) * std::f32::consts::PI).sin_cos();
         let turn = |x: f32, y: f32| (cx + x * cos - y * sin, cy + x * sin + y * cos);
         let mut pb = PathBuilder::new();
         let a = turn(-0.3 * s, -0.12 * s + 0.03 * s);

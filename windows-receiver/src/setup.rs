@@ -135,6 +135,8 @@ pub struct Giant {
     pub depth: f32,
     pub tone: f32,
     pub speed: f32,
+    /// `at.1` is measured from the bottom of the panel instead of the top.
+    pub from_bottom: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -225,7 +227,7 @@ pub struct Setup {
     reached: usize,
     /// The VB-CABLE install, which runs next to the other steps, has ended.
     pub cable_done: bool,
-    /// Big shapes behind the logo, turning slowly (a try-out; none by default).
+    /// Big shapes behind the logo, turning slowly.
     #[doc(hidden)]
     pub giants: Vec<Giant>,
     shown: f32,
@@ -301,7 +303,12 @@ impl Setup {
             shortcut_exists: false,
             reached: 0,
             cable_done: false,
-            giants: Vec::new(),
+            // One from the top right corner and a stronger, smaller one from the bottom left; both turn
+            // very slowly (a turn in one to two minutes) and are cut by the panel's rounded corners.
+            giants: vec![
+                Giant { at: (200.0, 10.0), radius: 230.0, lobes: 5, depth: 0.16, tone: 0.14, speed: -0.06, from_bottom: false },
+                Giant { at: (55.0, 86.0), radius: 150.0, lobes: 7, depth: 0.14, tone: 0.36, speed: 0.08, from_bottom: true },
+            ],
             shown: 0.0,
             clock: 0.0,
             hits: Vec::new(),
@@ -1370,7 +1377,8 @@ impl Setup {
             // Only inside the panel: what goes past its edge is cut with the panel's own corners.
             cv.set_clip_round(Some((panel, 18.0)));
             for g in &self.giants {
-                cv.fill_flower(panel.x + g.at.0, panel.y + g.at.1, g.radius, g.lobes, g.depth, self.clock * g.speed, tone(g.tone));
+                let y = if g.from_bottom { panel.bottom() - g.at.1 } else { panel.y + g.at.1 };
+                cv.fill_flower(panel.x + g.at.0, y, g.radius, g.lobes, g.depth, self.clock * g.speed, tone(g.tone));
             }
             cv.set_clip_round(None);
         }

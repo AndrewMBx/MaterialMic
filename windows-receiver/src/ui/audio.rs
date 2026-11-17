@@ -136,7 +136,7 @@ impl Frame<'_> {
         let pill = self.pill(key, r, open || current.is_some(), true);
         let fg = self.pill_fg(pill.t);
         self.text(&label, pill.rect.x + 14.0, pill.rect.cy(), 13.0, Weight::Semi, fg, Align::Left);
-        let turn = self.anim(id(key) ^ 2, open as u8 as f32);
+        let turn = self.spring_with(id(key) ^ 2, open as u8 as f32, super::CHEVRON.0, super::CHEVRON.1);
         self.cv.icon_chevron_turn(pill.rect.right() - 18.0, pill.rect.cy(), 14.0, fg, turn);
         self.tip(id(&format!("{key}-tip")), r, t.tip_presets);
         if pill.clicked {

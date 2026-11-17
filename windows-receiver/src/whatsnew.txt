@@ -1,3 +1,3 @@
-Os presets salvos ganham cópia no celular e voltam se o PC os perder | Saved presets get a copy on the phone and come back if the PC loses them
-O VB-CABLE instala primeiro e junto com o resto, bem mais rápido | VB-CABLE installs first and alongside the rest, much faster
-O instalador oferece o VB-CABLE quando o app o pediria | The installer offers VB-CABLE whenever the app would ask for it
+Janelas e avisos aparecem sempre do mesmo jeito, e o fundo escuro não se mexe mais | Dialogs and notices all appear the same way, and the dimming no longer moves
+Lista de celulares nova: toque para conectar, esquecer com desfazer | New list of phones: tap to connect, forget with undo
+Janela maximizada preenche a tela e as setinhas dos menus giram | The maximized window fills the screen and menu arrows turn

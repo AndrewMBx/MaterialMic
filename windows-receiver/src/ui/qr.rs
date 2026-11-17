@@ -50,9 +50,11 @@ impl Frame<'_> {
     /// "Add device": the code on the left and the two ways to use it (or to do it without it) on the
     /// right. A phone that starts the other way brings up its own dialog with the digits.
     pub(super) fn qr_dialog(&mut self) {
-        if !self.ui.qr_open || self.snap.pairing.is_some() {
-            return;
-        }
+        let open = self.ui.qr_open && self.snap.pairing.is_none();
+        self.dialog_anim("qr-open", open, |f| f.qr_body());
+    }
+
+    fn qr_body(&mut self) {
         let p = self.pal;
         let (sw, _) = self.size;
         let r = self.dialog_frame((sw - 24.0).min(696.0), 440.0);
@@ -82,7 +84,8 @@ impl Frame<'_> {
         self.phones_found(x + 54.0, end + 4.0, w - 54.0, r.bottom() - 24.0 - 44.0 - 8.0);
 
         let close = Rect::new(r.right() - 24.0 - 116.0, r.bottom() - 24.0 - 44.0, 116.0, 44.0);
-        if self.button("close-qr", close, self.s.close, false) {
+        let outside = self.pressed_outside(r);
+        if self.button("close-qr", close, self.s.close, false) || outside {
             self.out.actions.push(Action::QrClose);
             self.ui.qr_open = false;
         }

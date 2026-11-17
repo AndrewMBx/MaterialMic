@@ -178,19 +178,177 @@ fn dragging_the_volume_slider_asks_for_the_new_volume() {
     }
 }
 
+/// Where a row of the list of phones is (its middle), for a list of `n` phones in the default window.
+fn phone_row_at(n: usize, i: usize) -> (f32, f32) {
+    let rows = n.min(5) as f32;
+    let h = 88.0 + rows * 64.0 + 20.0;
+    let top = ((DEFAULT_SIZE.1 - h) / 2.0).max(52.0 + 6.0);
+    ((DEFAULT_SIZE.0 - 440.0) / 2.0 + 12.0 + 200.0, top + 72.0 + 4.0 + i as f32 * 64.0 + 30.0)
+}
+
+fn forget_cross_at(n: usize, i: usize) -> (f32, f32) {
+    let row = phone_row_at(n, i);
+    ((DEFAULT_SIZE.0 + 440.0) / 2.0 - 12.0 - 10.0 - 18.0, row.1)
+}
+
 #[test]
 fn the_phones_dialog_opens_and_closes_and_nothing_behind_it_reacts() {
     let mut snap = demo_snapshot();
     snap.phones = vec![("id1".into(), "Galaxy".into())];
     let mut screen = Screen::new(snap);
     assert!(screen.click((460.0, 26.0)).is_empty(), "the button only opens the dialog");
+    settle(&mut screen);
     // The mute button is covered by the dialog's dim layer now.
     assert!(screen.click((62.0, 106.0)).is_empty());
-    let forget = screen.click((DEFAULT_SIZE.0 / 2.0 + 120.0, DEFAULT_SIZE.1 / 2.0 - 8.0));
-    assert!(matches!(forget.as_slice(), [Action::Forget(id)] if id == "id1"), "got {forget:?}");
     // Escape closes the dialog; then the mute button works again.
     screen.frame(Input { escape: true, ..Input::default() });
+    settle(&mut screen);
     assert_eq!(screen.click((62.0, 106.0)), vec![Action::Mute(true)]);
+}
+
+#[test]
+fn a_phone_is_forgotten_after_a_few_seconds_unless_it_is_brought_back() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.phones = vec![("id1".into(), "Galaxy".into()), ("id2".into(), "Pixel".into())];
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    save(&screen, "phones_two");
+    // The cross turns the row into an offer to undo; nothing is forgotten yet.
+    let first = screen.click(forget_cross_at(2, 0));
+    assert!(first.is_empty(), "got {first:?}");
+    screen.out(1200);
+    save(&screen, "phones_undo");
+    // Undo brings it back.
+    let undo = (phone_row_at(2, 0).0 + 130.0, phone_row_at(2, 0).1);
+    assert!(screen.click(undo).is_empty());
+    for _ in 0..40 {
+        assert!(screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() }).is_empty());
+    }
+    // Again, and this time nobody undoes it: five seconds later it is forgotten.
+    screen.click(forget_cross_at(2, 0));
+    let mut forgotten = Vec::new();
+    for _ in 0..40 {
+        forgotten.extend(screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() }));
+    }
+    assert!(forgotten.contains(&Action::Forget("id1".into())), "got {forgotten:?}");
+    assert!(!forgotten.contains(&Action::Forget("id2".into())));
+}
+
+#[test]
+fn closing_the_list_right_after_forgetting_forgets_for_real() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.phones = vec![("id1".into(), "Galaxy".into())];
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    screen.click(forget_cross_at(1, 0));
+    let mut out = screen.frame(Input { escape: true, mouse: (5.0, 300.0), ..Input::default() });
+    out.extend(screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() }));
+    assert!(out.contains(&Action::Forget("id1".into())), "got {out:?}");
+}
+
+#[test]
+fn a_phone_that_is_near_connects_with_a_click_on_its_row_and_one_that_is_away_does_not() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.phones = vec![("id1".into(), "Galaxy".into()), ("id2".into(), "Pixel".into())];
+    snap.nearby = vec!["id2".into()];
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    // The one that is near goes first, whatever the order they are kept in.
+    let first = screen.click(phone_row_at(2, 0));
+    assert_eq!(first, vec![Action::Connect("id2".into())]);
+    let second = screen.click(phone_row_at(2, 1));
+    assert!(second.is_empty(), "got {second:?}");
+    save(&screen, "phones_near");
+}
+
+#[test]
+fn the_list_of_phones_has_a_plus_to_pair_and_an_empty_state_with_one_too() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.phones = vec![("id1".into(), "Galaxy".into())];
+    let mut screen = Screen::new(snap.clone());
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    let plus = ((DEFAULT_SIZE.0 + 440.0) / 2.0 - 16.0 - 36.0 - 8.0 - 18.0, ((DEFAULT_SIZE.1 - 172.0) / 2.0).max(58.0) + 34.0);
+    let actions = screen.click(plus);
+    assert!(actions.contains(&Action::QrOpen), "got {actions:?}");
+
+    snap.phones.clear();
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    save(&screen, "phones_empty");
+    let top = ((DEFAULT_SIZE.1 - 300.0) / 2.0).max(58.0);
+    let actions = screen.click((DEFAULT_SIZE.0 / 2.0, top + 246.0));
+    assert!(actions.contains(&Action::QrOpen), "got {actions:?}");
+}
+
+#[test]
+fn a_long_list_of_phones_scrolls() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.phones = (0..8).map(|i| (format!("id{i}"), format!("Phone {i}"))).collect();
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    save(&screen, "phones_long");
+    for _ in 0..8 {
+        screen.frame(Input { mouse: phone_row_at(8, 1), wheel: -1.0, ..Input::default() });
+    }
+    settle(&mut screen);
+    save(&screen, "phones_long_scrolled");
+}
+
+#[test]
+fn the_dialogs_dim_the_whole_window_while_they_rise_instead_of_dragging_the_dimming_along() {
+    // The dimming's top edge is 9 px lower in the middle of the 18 px rise, if it moves with the panel.
+    let mut screen = Screen::sized(demo_snapshot(), DEFAULT_SIZE, true);
+    settle(&mut screen);
+    let px = |screen: &Screen| {
+        let c = screen.cv.pixmap();
+        let i = (c.width() as usize * 3 + 300) * 4;
+        c.data()[i] as u32 + c.data()[i + 1] as u32 + c.data()[i + 2] as u32
+    };
+    let before = px(&screen);
+    screen.ui.open_phones_for_tests();
+    screen.out(60);
+    let mid = px(&screen);
+    assert!(mid < before, "the top rows are already dimmed in the middle of the animation: {mid} vs {before}");
+    for dialog in 0..3 {
+        let mut screen = Screen::sized(demo_snapshot(), DEFAULT_SIZE, dialog == 1);
+        settle(&mut screen);
+        match dialog {
+            0 => screen.ui.open_phones_for_tests(),
+            1 => screen.ui.open_qr_for_tests(),
+            _ => {}
+        }
+        screen.out(70);
+        save(&screen, &format!("dialog_rising_{dialog}"));
+    }
+}
+
+#[test]
+fn the_pairing_question_fades_out_when_answered_instead_of_vanishing() {
+    let mut screen = Screen::new(demo_snapshot());
+    screen.snap.pairing = Some(("Galaxy S20".into(), "123456".into()));
+    settle(&mut screen);
+    save(&screen, "pairing_dialog");
+    let pixels = |screen: &Screen| screen.cv.pixmap().data().to_vec();
+    let open = pixels(&screen);
+    screen.snap.pairing = None;
+    screen.out(60);
+    let fading = pixels(&screen);
+    assert_ne!(open, fading);
+    // Still dimmed a moment after it was answered, and clean once it is gone.
+    settle(&mut screen);
+    let gone = pixels(&screen);
+    assert_ne!(fading, gone);
 }
 
 #[test]
@@ -232,6 +390,22 @@ fn a_dropdown_lists_the_microphones_and_picks_one() {
     // Items appear right below the field: Automatic, then the three demo microphones.
     let picked = screen.click((150.0, 424.0));
     assert_eq!(picked, vec![Action::Mic(Some(1))]);
+}
+
+#[test]
+fn a_dropdown_fades_in_rising_and_its_arrow_turns() {
+    let mut screen = Screen::new(demo_snapshot());
+    screen.click((150.0, 326.0));
+    screen.out(70);
+    save(&screen, "dropdown_rising");
+    settle(&mut screen);
+    save(&screen, "dropdown_open");
+    // Closed again: the menu fades out and the arrow turns back.
+    screen.click((20.0, 300.0));
+    screen.out(70);
+    save(&screen, "dropdown_closing");
+    settle(&mut screen);
+    save(&screen, "dropdown_closed");
 }
 
 #[test]

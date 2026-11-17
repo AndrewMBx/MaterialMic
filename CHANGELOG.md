@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.108] - 2026-11-17
+
+### Windows (0.0.91)
+- **Pop-ups all come and go the same way:** the dimming behind a dialog fades in without moving (it was
+  being dragged along with the panel), and the panel fades and rises 18 px in about a quarter of a second,
+  the same backwards when it closes. Preferences, the list of phones, "Add device" and the pairing question
+  do this now, and all of them close with the cross, a click outside or Escape (the pairing question only
+  with its buttons). Dropdowns and notices use the same curve with a smaller move (8 px).
+- **The arrows of dropdowns turn with a little spring** (also the one beside "Celulares" in the title bar).
+- **New list of phones:** "Celulares" with a "+" to pair; each row shows the phone and "Conectado", "Perto,
+  pronto" or "Pareado"; a click on a phone that is near connects it. The phone that is connected comes first,
+  then those that are near, then the most used. The cross forgets a phone, with five seconds to undo.
+  Without phones there is a small picture and a "Parear um celular" button; from six phones it scrolls.
+- **Maximized window:** the picture is placed on the screen's work area (it was moved up and left by the
+  width of the window frame, losing the top margin and leaving a strip on the right and bottom).
+
+### Installer
+- Big, slowly turning shapes behind the logo of the left panel (one from the top right, a stronger,
+  smaller one from the bottom left).
+
 ## [0.0.107] - 2026-11-16
 
 ### Windows (0.0.90) and Android (0.0.56)
