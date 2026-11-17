@@ -1158,6 +1158,15 @@ impl Setup {
         Frame { animating: moving || working, hand, tick: true }
     }
 
+    /// The window was dragged by (`dx`, `dy`) points: the confetti that is already in the air belongs to
+    /// the desktop, not to the window, so it stays where it was on the screen.
+    pub fn window_moved(&mut self, dx: f32, dy: f32) {
+        for p in &mut self.confetti {
+            p.x -= dx;
+            p.y -= dy;
+        }
+    }
+
     /// The confetti as a picture of its own, for a transparent layer over the desktop: the pieces
     /// fly out of the window and fade by themselves, so nothing is cut at an edge. Returns where the
     /// picture's top left corner is (in the card area, in points) and the picture; None when there is

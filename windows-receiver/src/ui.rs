@@ -57,6 +57,10 @@ pub struct Input {
     /// Wheel notches; positive is up.
     pub wheel: f32,
     pub escape: bool,
+    /// Tab (1) or Shift+Tab (-1) was pressed this frame: the keyboard focus moves.
+    pub tab: i8,
+    /// Enter or Space was pressed this frame: the widget with the keyboard focus is activated.
+    pub activate: bool,
     pub now_ms: u64,
     /// Seconds since the previous frame.
     pub dt: f32,
@@ -205,6 +209,9 @@ pub struct Ui {
     /// A menu that was just closed, fading out: (menu, where it was).
     popup_out: Option<(Popup, Rect)>,
     phones_open: bool,
+    /// The widget with the keyboard focus, and whether its ring shows (only after the keyboard was used).
+    focus: Option<u32>,
+    focus_ring: bool,
     /// The last pairing question shown (kept while its dialog fades away), and the phone being
     /// forgotten (with when it was asked): it is really forgotten a few seconds later, unless undone.
     last_pairing: Option<(String, String)>,
@@ -406,6 +413,8 @@ impl Ui {
             popup: None,
             popup_out: None,
             phones_open: false,
+            focus: None,
+            focus_ring: false,
             last_pairing: None,
             phones_scroll_to: 0.0,
             forgetting: None,
@@ -637,6 +646,7 @@ impl Ui {
             out: FrameOut::default(),
             size,
             pasted: false,
+            focusables: Vec::new(),
         };
         if menu {
             f.menu_run();
@@ -668,6 +678,8 @@ struct Frame<'a> {
     size: (f32, f32),
     /// The picture under the dialog came from `Ui::frozen` (so it is not drawn again).
     pasted: bool,
+    /// What the keyboard can reach this frame, in the order it is drawn.
+    focusables: Vec<(u32, Rect)>,
 }
 
 fn smooth(t: f32) -> f32 {
@@ -827,8 +839,47 @@ impl Frame<'_> {
                 self.ui.active = Some(wid);
             }
         }
-        let clicked = hover && self.input.released && self.active_start == Some(wid);
-        (hover, clicked)
+        let mut clicked = hover && self.input.released && self.active_start == Some(wid);
+        // The keyboard: what can be reached with Tab, and Enter or Space on the one that has the focus.
+        let mut focused = false;
+        if enabled && !self.modal {
+            self.focusables.push((wid, r));
+            if self.ui.focus == Some(wid) {
+                focused = self.ui.focus_ring;
+                clicked |= self.input.activate;
+            }
+        }
+        (hover || focused, clicked)
+    }
+
+    /// Tab and Shift+Tab move the keyboard focus through what was drawn; the focused widget gets a ring.
+    fn keyboard_focus(&mut self) {
+        if self.input.pressed {
+            // The mouse takes over again.
+            self.ui.focus = None;
+            self.ui.focus_ring = false;
+        }
+        let list = std::mem::take(&mut self.focusables);
+        if self.input.tab != 0 && !list.is_empty() {
+            let at = self.ui.focus.and_then(|f| list.iter().position(|(id, _)| *id == f));
+            let n = list.len();
+            let next = match (at, self.input.tab > 0) {
+                (Some(i), true) => (i + 1) % n,
+                (Some(i), false) => (i + n - 1) % n,
+                (None, true) => 0,
+                (None, false) => n - 1,
+            };
+            self.ui.focus = Some(list[next].0);
+            self.ui.focus_ring = true;
+            self.out.animating = true;
+        }
+        if !self.ui.focus_ring {
+            return;
+        }
+        let Some((_, r)) = list.iter().find(|(id, _)| Some(*id) == self.ui.focus) else { return };
+        let r = Rect::new(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0);
+        let radius = (r.w.min(r.h) / 2.0).min(26.0);
+        self.cv.stroke_rrect(r, radius, 2.5, self.pal.primary);
     }
 
     fn anim(&mut self, wid: u32, target: f32) -> f32 {
@@ -1509,6 +1560,7 @@ impl Frame<'_> {
         self.window_controls();
         self.tooltip_layer();
         self.toast_layer();
+        self.keyboard_focus();
 
         if self.input.escape {
             if self.snap.pairing.is_some() {

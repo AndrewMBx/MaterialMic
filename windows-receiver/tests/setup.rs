@@ -520,3 +520,27 @@ fn the_cable_step_runs_next_to_the_others() {
     }
     assert!(!s.subtitle_for_test().contains("VB-CABLE"));
 }
+
+#[test]
+fn confetti_in_the_air_stays_on_the_screen_when_the_window_is_dragged() {
+    use materialmic::cable::Outcome;
+    let pal = theme::palette(None, false);
+    let mut cv = canvas();
+    let mut s = Setup::new(Lang::Pt, Kind::Install, "0.0.85", false);
+    s.external_confetti = true;
+    for _ in 0..10 {
+        s.frame(&mut cv, &pal, 0.05);
+    }
+    s.working();
+    s.cable_result = Outcome::None;
+    s.done();
+    for _ in 0..36 {
+        s.frame(&mut cv, &pal, 0.03);
+    }
+    let (x0, y0, _) = s.confetti_picture(&pal, 1.0).expect("the pieces are in the air");
+    // The window is dragged 50 right and 20 up: on the screen the pieces must not move, so in the
+    // window's own terms the picture's place moves the other way.
+    s.window_moved(50.0, -20.0);
+    let (x1, y1, _) = s.confetti_picture(&pal, 1.0).expect("still there");
+    assert!((x1 - (x0 - 50.0)).abs() < 0.01 && (y1 - (y0 + 20.0)).abs() < 0.01, "({x0},{y0}) -> ({x1},{y1})");
+}

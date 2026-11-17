@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.109] - 2026-11-17
+
+### Windows (0.0.92)
+- **Keyboard:** Tab and Shift+Tab move through the buttons, switches and lists, with a ring around the one that
+  has the focus; Enter or Space does what a click would. Nothing behind an open dialog can be reached, and a
+  click of the mouse takes the ring away.
+- **Reduced motion also follows Windows:** with "Animation effects" off in the Windows settings the app's
+  animations jump to their end (as with the app's own option).
+
+### Installer
+- **Confetti already in the air stays where it is on the screen** when the window is dragged (it was
+  following the window).
+
 ## [0.0.108] - 2026-11-17
 
 ### Windows (0.0.91)

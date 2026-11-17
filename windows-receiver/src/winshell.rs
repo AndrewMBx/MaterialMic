@@ -1117,7 +1117,7 @@ fn show_menu() {
         };
         with_shell(|sh| {
             let mut menu = menu;
-            menu.input.reduce_motion = !sh.snap.prefs.animations;
+            menu.input.reduce_motion = !sh.snap.prefs.animations || !system_animations();
             sh.menu = Some(menu);
             paint_menu(sh);
         });
@@ -1460,7 +1460,7 @@ fn show_window() {
             sh.thumbs.window_created();
             kick_beacon(sh);
             let mut win = win;
-            win.input.reduce_motion = !sh.snap.prefs.animations;
+            win.input.reduce_motion = !sh.snap.prefs.animations || !system_animations();
             win.input.rounded = win.layered;
             sh.win = Some(win);
         });
@@ -1533,6 +1533,8 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     win.input.redo = false;
     win.input.wheel = 0.0;
     win.input.escape = false;
+    win.input.tab = 0;
+    win.input.activate = false;
     win.input.key = None;
     win.input.typed.clear();
     let redraw = out.hot != win.hot || out.busy || out.animating || !out.actions.is_empty();
@@ -1775,6 +1777,14 @@ unsafe fn push_layered_square(win: &mut Win, x: i32, y: i32, side: i32) -> bool 
 const WINDOW_RADIUS: f32 = 22.0;
 const WINDOW_OPEN_SECS: f32 = 0.2;
 const WINDOW_CLOSE_SECS: f32 = 0.14;
+
+/// Whether Windows has animations on (Settings > Accessibility > Visual effects > Animation effects).
+fn system_animations() -> bool {
+    let mut on: i32 = 1;
+    // SPI_GETCLIENTAREAANIMATION
+    let ok = unsafe { SystemParametersInfoW(0x1042, 0, &mut on as *mut i32 as *mut _, 0) };
+    ok == 0 || on != 0
+}
 
 /// Where the client area of a maximized window starts on the screen: the work area's corner.
 fn work_origin(hwnd: HWND) -> Option<(i32, i32)> {
@@ -2060,7 +2070,8 @@ fn poll(sh: &mut Shell) {
     } else if sh.win.as_ref().map(|w| w.layered != want_layered).unwrap_or(false) {
         unsafe { PostMessageW(sh.tray, WM_REOPEN_WINDOW, 0, 0) };
     }
-    let reduce = !sh.snap.prefs.animations;
+    // Off in the app's own preferences, or in Windows ("Show animations" in the accessibility settings).
+    let reduce = !sh.snap.prefs.animations || !system_animations();
     if let Some(win) = sh.win.as_mut() {
         win.input.reduce_motion = reduce;
     }
@@ -2358,6 +2369,20 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     let mods = modifiers_now();
                     with_shell(|sh| pump(sh, false, |i| i.key = Some((mods, vk))));
                 }
+                return 0;
+            }
+            // Tab (Shift+Tab backwards) moves the keyboard focus, Enter or Space activates it.
+            if matches!(vk, 0x09 | 0x0D | 0x20) && modifiers_now() & 0b1011 == 0 {
+                let back = modifiers_now() & 0b100 != 0;
+                with_shell(|sh| {
+                    pump(sh, false, |i| {
+                        if vk == 0x09 {
+                            i.tab = if back { -1 } else { 1 };
+                        } else {
+                            i.activate = true;
+                        }
+                    })
+                });
                 return 0;
             }
             if msg == WM_SYSKEYDOWN {

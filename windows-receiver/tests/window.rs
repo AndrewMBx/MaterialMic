@@ -1184,3 +1184,51 @@ fn phones_found_on_the_network_are_listed_and_can_be_invited() {
     settle(&mut screen);
     save(&screen, "qr_phones_asking");
 }
+
+#[test]
+fn tab_moves_a_focus_ring_and_enter_activates_what_has_it() {
+    let mut screen = Screen::new(demo_snapshot());
+    settle(&mut screen);
+    let pixels = |screen: &Screen| screen.cv.pixmap().data().to_vec();
+    let plain = pixels(&screen);
+    let mut actions = Vec::new();
+    // Tab through the first few things: every step draws a ring somewhere else.
+    let mut seen = vec![plain.clone()];
+    for _ in 0..4 {
+        screen.frame(Input { tab: 1, mouse: (5.0, 300.0), ..Input::default() });
+        settle(&mut screen);
+        let now = pixels(&screen);
+        assert!(!seen.contains(&now), "the focus ring did not move");
+        seen.push(now);
+    }
+    save(&screen, "focus_ring");
+    // Shift+Tab moves the ring back: not where it was.
+    screen.frame(Input { tab: -1, mouse: (5.0, 300.0), ..Input::default() });
+    settle(&mut screen);
+    assert_ne!(pixels(&screen), seen[4]);
+    // Enter does what a click on that widget does (something happens).
+    let pixels_before = pixels(&screen);
+    actions.extend(screen.frame(Input { activate: true, mouse: (5.0, 300.0), ..Input::default() }));
+    settle(&mut screen);
+    let after = pixels(&screen);
+    assert!(!actions.is_empty() || after != pixels_before, "Enter did nothing");
+    // A click of the mouse takes the ring away.
+    screen.click((5.0, 300.0));
+    settle(&mut screen);
+}
+
+#[test]
+fn nothing_behind_a_dialog_gets_the_keyboard_focus() {
+    let mut snap = demo_snapshot();
+    snap.phones = vec![("id1".into(), "Galaxy".into())];
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    // Many Tabs and an Enter: the mute button behind the dialog must not be pressed by it.
+    let mut all = Vec::new();
+    for _ in 0..3 {
+        all.extend(screen.frame(Input { tab: 1, mouse: (5.0, 300.0), ..Input::default() }));
+        all.extend(screen.frame(Input { activate: true, mouse: (5.0, 300.0), ..Input::default() }));
+    }
+    assert!(!all.iter().any(|a| matches!(a, Action::Mute(_))), "got {all:?}");
+}

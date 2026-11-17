@@ -467,6 +467,11 @@ mod win {
             if open >= 1.0 && a.closing.is_none() {
                 let mut r: RECT = std::mem::zeroed();
                 if GetWindowRect(a.hwnd, &mut r) != 0 {
+                    let (dx, dy) = ((r.left - a.origin.0) as f32 / scale, (r.top - a.origin.1) as f32 / scale);
+                    if dx != 0.0 || dy != 0.0 {
+                        // The confetti already in the air stays on the screen, the window leaves it.
+                        a.setup.window_moved(dx, dy);
+                    }
                     a.origin = (r.left, r.top);
                 }
             }

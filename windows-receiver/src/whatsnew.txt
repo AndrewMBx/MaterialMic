@@ -1,3 +1,3 @@
-Janelas e avisos aparecem sempre do mesmo jeito, e o fundo escuro não se mexe mais | Dialogs and notices all appear the same way, and the dimming no longer moves
-Lista de celulares nova: toque para conectar, esquecer com desfazer | New list of phones: tap to connect, forget with undo
-Janela maximizada preenche a tela e as setinhas dos menus giram | The maximized window fills the screen and menu arrows turn
+Navegue pelo teclado: Tab, Shift+Tab e Enter/Espaço, com anel de foco | Navigate with the keyboard: Tab, Shift+Tab and Enter/Space, with a focus ring
+Animações seguem a configuração do Windows | Animations follow the Windows setting
+Janelas e avisos aparecem sempre do mesmo jeito, e a lista de celulares foi refeita | Dialogs and notices all appear the same way, and the phones list was redone
