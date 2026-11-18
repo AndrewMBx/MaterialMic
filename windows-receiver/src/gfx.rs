@@ -642,6 +642,13 @@ impl Canvas {
         self.line(cx - 0.2 * s, cy + 0.12 * s, cx + 0.2 * s, cy + 0.12 * s, 0.09 * s, c);
     }
 
+    /// A pencil (rename): a slanted bar with a point, and a line under it.
+    pub fn icon_edit(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        self.line(cx + 0.24 * s, cy - 0.24 * s, cx - 0.14 * s, cy + 0.14 * s, 0.17 * s, c);
+        self.line(cx - 0.14 * s, cy + 0.14 * s, cx - 0.26 * s, cy + 0.26 * s, 0.07 * s, c);
+        self.line(cx - 0.06 * s, cy + 0.3 * s, cx + 0.3 * s, cy + 0.3 * s, 0.07 * s, c);
+    }
+
     /// A plain "x" (close).
     pub fn icon_x(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let d = 0.27 * s;

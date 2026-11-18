@@ -1247,3 +1247,63 @@ fn the_connection_page_checks_what_a_phone_needs() {
         save(&screen, name);
     }
 }
+
+/// Opens the whole treatment's presets menu and clicks the saved setting's row at `dx` from the button's center.
+fn click_saved_row(screen: &mut Screen, dx: f32) -> Vec<Action> {
+    use materialmic::fx::Part;
+    let at = screen.ui.preset_button_for_tests(Part::All);
+    assert!(screen.click(at).is_empty());
+    settle(screen);
+    save(screen, "presets_saved_row");
+    let y = at.1 + 14.0 + 4.0 + 8.0 + 20.0 + 4.0 * 40.0;
+    let got = screen.click((at.0 + dx, y));
+    settle(screen);
+    got
+}
+
+#[test]
+fn a_saved_setting_is_renamed_with_the_pencil_in_its_row() {
+    use materialmic::fx::{FxSet, Named, Part};
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.saved.all.push(Named { name: "1".into(), set: snap.prefs.fx.all_set() });
+    let mut screen = Screen::new(snap);
+    screen.ui.set_page_for_tests(1);
+    settle(&mut screen);
+    // Find the pencil: clicking along the row, the only place that asks for a rename.
+    let mut pencil = None;
+    for dx in (-60..120).step_by(4) {
+        let got = click_saved_row(&mut screen, dx as f32);
+        if got.iter().any(|a| matches!(a, Action::FxRename(..))) {
+            pencil = Some(dx as f32);
+            break;
+        }
+        if got.iter().any(|a| matches!(a, Action::Fx(FxSet::Delete(..)))) {
+            panic!("the cross was reached before the pencil at {dx}");
+        }
+    }
+    let dx = pencil.expect("a pencil in the saved row");
+    // The window to rename opens (it starts with the old name); Escape closes it with nothing changed.
+    save(&screen, "rename_dialog");
+    assert!(screen.frame(Input { escape: true, ..Input::default() }).is_empty());
+    settle(&mut screen);
+    // Again: type a name and press Enter.
+    click_saved_row(&mut screen, dx);
+    for _ in 0..6 {
+        screen.frame(Input { key: Some((0, 0x08)), ..Input::default() });
+    }
+    screen.frame(Input { typed: "Live".into(), ..Input::default() });
+    save(&screen, "rename_typed");
+    let got = screen.frame(Input { key: Some((0, 0x0D)), ..Input::default() });
+    assert_eq!(got, vec![Action::FxRename(Part::All, 0, "Live".into())]);
+    // The window goes away; a second Enter does nothing.
+    settle(&mut screen);
+    assert!(screen.frame(Input { key: Some((0, 0x0D)), ..Input::default() }).is_empty());
+    // Once more: Cancel and a click outside both close it without an action.
+    click_saved_row(&mut screen, dx);
+    assert!(screen.click((10.0, 300.0)).iter().all(|a| !matches!(a, Action::FxRename(..))));
+    settle(&mut screen);
+    let after = screen.frame(Input { key: Some((0, 0x0D)), ..Input::default() });
+    assert!(after.is_empty(), "closed for good: {after:?}");
+    settle(&mut screen);
+    save(&screen, "rename_after_close");
+}

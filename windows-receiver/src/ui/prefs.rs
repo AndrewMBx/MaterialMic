@@ -712,7 +712,7 @@ impl Frame<'_> {
 
     /// A filled field with its label inside, where the person can type. Returns the text when
     /// Enter is pressed or the person clicks elsewhere (and the text changed).
-    fn text_field(&mut self, name: &str, r: Rect, label: &str, value: &str) -> Option<String> {
+    pub(super) fn text_field(&mut self, name: &str, r: Rect, label: &str, value: &str) -> Option<String> {
         let p = self.pal;
         let wid = id(name);
         let (hover, clicked) = self.click_area(wid, r, true);

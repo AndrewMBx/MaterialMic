@@ -80,8 +80,13 @@ pub fn apply_all(fx: &mut Fx, msg: &Value) {
     if let Some(v) = msg["comp"].as_bool() {
         fx.comp_on = v;
     }
+    // The phone only knows the compressor as one amount. When that is the amount the PC's compressor
+    // already has, it is left alone: the settings made in the advanced page (or loaded with a saved
+    // setting) are more than that amount says, and telling them back would wipe them.
     if let Some(v) = num("comp_amt", 0.0, 1.0) {
-        fx.set_comp_amount(v);
+        if (v - fx.comp_amount()).abs() > 0.005 {
+            fx.set_comp_amount(v);
+        }
     }
 }
 
@@ -203,5 +208,23 @@ mod tests {
         let mut empty = Fx::default();
         assert!(!adopt_saved(&mut empty, &serde_json::to_value(crate::fx::Saved::default()).unwrap()));
         assert!(!adopt_saved(&mut empty, &Value::Null));
+    }
+    #[test]
+    fn the_phone_handing_over_its_summary_keeps_a_compressor_made_in_the_advanced_page() {
+        let mut fx = Fx { advanced: true, ..Fx::default() };
+        for c in [FxSet::CompOn(true), FxSet::CompThreshold(-30.0), FxSet::CompRatio(4.0), FxSet::CompAttack(20.0), FxSet::CompMakeup(Some(6.0))] {
+            fx.apply(c);
+        }
+        let before = fx.comp_set();
+        // The phone has what the PC told it, and hands it back when it connects.
+        let mut msg = view(&fx);
+        msg["t"] = json!("fx_all");
+        apply_all(&mut fx, &msg);
+        assert_eq!(fx.comp_set(), before);
+        assert!(fx.comp_on);
+        // A different amount from the phone still changes the compressor.
+        msg["comp_amt"] = json!(0.9);
+        apply_all(&mut fx, &msg);
+        assert!((fx.comp_amount() - 0.9).abs() < 0.01);
     }
 }

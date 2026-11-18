@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.112] - 2026-11-18
+
+### Windows (0.0.95)
+- **Saved presets can be renamed:** a pencil next to the cross in each saved row of the Presets menu opens a
+  small window with the name (Enter or "Salvar" keeps it, Escape or "Cancelar" closes it). Names are at most
+  24 letters; an empty name changes nothing.
+- **Fix: the compressor was lost from the whole-treatment preset.** Each time a phone connects it hands over
+  its summary of the treatment, which only knows the compressor as one amount; the PC rebuilt the compressor
+  from that amount (threshold, ratio, makeup), wiping what the preset (or the advanced page) had. The amount is
+  now applied only when it really differs from the PC's compressor.
+
 ## [0.0.111] - 2026-11-17
 
 ### Windows (0.0.94)

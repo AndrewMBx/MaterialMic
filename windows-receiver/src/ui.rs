@@ -81,6 +81,14 @@ pub struct Input {
     pub painting: bool,
 }
 
+/// The saved setting being renamed: which one, and the name as it is typed.
+#[derive(Clone, Debug)]
+struct Renaming {
+    part: crate::fx::Part,
+    index: usize,
+    text: String,
+}
+
 /// What the title bar's round buttons ask the window to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowCmd {
@@ -209,6 +217,10 @@ pub struct Ui {
     /// A menu that was just closed, fading out: (menu, where it was).
     popup_out: Option<(Popup, Rect)>,
     phones_open: bool,
+    /// A saved setting being renamed (its small window is open).
+    renaming: Option<Renaming>,
+    last_rename: Option<Renaming>,
+    rename_started: bool,
     /// This computer's private addresses (for the checks of the connection page) and when they were read.
     diag_ips: Vec<String>,
     diag_at: Option<u64>,
@@ -416,6 +428,9 @@ impl Ui {
             popup: None,
             popup_out: None,
             phones_open: false,
+            renaming: None,
+            last_rename: None,
+            rename_started: false,
             diag_ips: Vec::new(),
             diag_at: None,
             focus: None,
@@ -648,7 +663,7 @@ impl Ui {
             pal: self.pal,
             s: self.s,
             active_start: self.active,
-            modal: self.popup.is_some() || self.phones_open || self.prefs_open || self.qr_open || snap.pairing.is_some(),
+            modal: self.popup.is_some() || self.phones_open || self.prefs_open || self.qr_open || self.renaming.is_some() || snap.pairing.is_some(),
             ui: self,
             cv,
             input,
@@ -1565,6 +1580,7 @@ impl Frame<'_> {
         self.qr_dialog();
         self.modal = false;
         self.popup_layer();
+        self.rename_dialog();
         self.pairing_dialog();
         // The round window buttons stay usable (and on top) even with a dialog open.
         let _ = modal;
@@ -1576,6 +1592,9 @@ impl Frame<'_> {
         if self.input.escape {
             if self.snap.pairing.is_some() {
                 self.out.actions.push(Action::Pair(false));
+            } else if self.ui.renaming.is_some() {
+                self.ui.renaming = None;
+                self.ui.editing = None;
             } else if self.ui.qr_open {
                 self.ui.qr_open = false;
                 self.out.actions.push(Action::QrClose);
@@ -2436,16 +2455,25 @@ impl Frame<'_> {
                             // "r2" a ready-made one, "s0" one saved (its cross, at the right end, deletes it), "save".
                             let n = value[1..].parse::<usize>().unwrap_or(0);
                             let cross = mx > r.right() - 8.0 - 40.0;
+                            let pen = !cross && mx > r.right() - 8.0 - 76.0;
                             use crate::fx::FxSet;
                             // A whole setting arrives at once: what was held from the mouse is stale.
                             self.ui.holds.clear();
-                            Action::Fx(match value.as_str() {
-                                "save" => FxSet::Save(part),
-                                "reset" => FxSet::Reset,
-                                v if v.starts_with('s') && cross => FxSet::Delete(part, n),
-                                v if v.starts_with('s') => FxSet::Load(part, n),
-                                _ => FxSet::Ready(part, n),
-                            })
+                            if value.starts_with('s') && value != "save" && pen {
+                                // The pencil opens a small window to rename it (an empty name changes nothing).
+                                let name = self.snap.prefs.fx.saved.names(part).get(n).cloned().unwrap_or_default();
+                                self.ui.renaming = Some(Renaming { part, index: n, text: name });
+                                self.ui.editing = None;
+                                Action::FxRename(part, n, String::new())
+                            } else {
+                                Action::Fx(match value.as_str() {
+                                    "save" => FxSet::Save(part),
+                                    "reset" => FxSet::Reset,
+                                    v if v.starts_with('s') && cross => FxSet::Delete(part, n),
+                                    v if v.starts_with('s') => FxSet::Load(part, n),
+                                    _ => FxSet::Ready(part, n),
+                                })
+                            }
                         }
                     };
                     self.out.actions.push(action);
@@ -2518,11 +2546,19 @@ impl Frame<'_> {
                 self.overlay(item, 14.0, 20);
             }
             let color = if selected { p.on_secondary_container } else { p.on_surface };
-            let text = self.cv.fit(&pop.items[index].0, item.w - 50.0, 13.5, Weight::Regular);
+            let room = if pop.items[index].1.starts_with('s') && pop.items[index].1 != "save" { item.w - 90.0 } else { item.w - 50.0 };
+            let text = self.cv.fit(&pop.items[index].0, room, 13.5, Weight::Regular);
             self.text(&text, item.x + 14.0, item.cy(), 13.5, Weight::Regular, color, Align::Left);
             if pop.items[index].1.starts_with('s') && pop.items[index].1 != "save" {
                 // A saved setting has a cross to delete it.
                 let x = Rect::new(item.right() - 40.0, item.y, 40.0, item.h);
+                let pen = Rect::new(x.x - 36.0, item.y, 36.0, item.h);
+                let on_pen = hover && pen.contains(mx, my);
+                if on_pen {
+                    self.cv.fill_rrect(Rect::new(pen.cx() - 14.0, pen.cy() - 14.0, 28.0, 28.0), 14.0, with_alpha(p.primary, 40));
+                    self.tip(id("popup-rename"), pen, self.s.preset_rename);
+                }
+                self.cv.icon_edit(pen.cx(), pen.cy(), 15.0, if on_pen { p.primary } else { with_alpha(color, 150) });
                 let on_cross = hover && x.contains(mx, my);
                 if on_cross {
                     self.cv.fill_rrect(Rect::new(x.cx() - 14.0, x.cy() - 14.0, 28.0, 28.0), 14.0, with_alpha(p.error, 40));
@@ -2813,6 +2849,58 @@ impl Frame<'_> {
         }
         if clicked && !over_forget {
             self.out.actions.push(Action::Connect(pid.to_string()));
+        }
+    }
+
+    /// The small window that renames a saved setting: the name, "Cancel" and "Save" (Enter saves too).
+    fn rename_dialog(&mut self) {
+        let open = self.ui.renaming.is_some();
+        if let Some(r) = self.ui.renaming.clone() {
+            self.ui.last_rename = Some(r);
+        }
+        if self.ui.last_rename.is_none() {
+            return;
+        }
+        self.dialog_anim("rename-open", open, |f| f.rename_body());
+    }
+
+    fn rename_body(&mut self) {
+        let p = self.pal;
+        let Some(state) = self.ui.renaming.clone().or_else(|| self.ui.last_rename.clone()) else { return };
+        let r = self.dialog_frame(360.0, 214.0);
+        self.text(self.s.rename_title, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
+        let field = Rect::new(r.x + 24.0, r.y + 64.0, r.w - 48.0, 56.0);
+        // The field starts with the cursor in it, so the person can type at once.
+        if self.ui.renaming.is_some() && self.ui.editing.is_none() && !self.ui.rename_started {
+            self.ui.editing = Some(prefs::Edit { id: id("rename-preset"), text: state.text.clone(), caret: state.text.chars().count() });
+        }
+        self.ui.rename_started = self.ui.renaming.is_some();
+        let enter = self.input.key.map(|k| k.1) == Some(0x0D);
+        let typed = self.text_field("rename-preset", field, self.s.rename_label, &state.text);
+        let mut text = state.text.clone();
+        if let Some(t) = typed {
+            text = t;
+        } else if let Some(e) = self.ui.editing.as_ref().filter(|e| e.id == id("rename-preset")) {
+            text = e.text.clone();
+        }
+        if let Some(open) = self.ui.renaming.as_mut() {
+            open.text = text.clone();
+        }
+        let cancel = Rect::new(r.x + 24.0, r.bottom() - 24.0 - 44.0, 140.0, 44.0);
+        let save = Rect::new(r.right() - 24.0 - 140.0, cancel.y, 140.0, 44.0);
+        let mut done = false;
+        if self.button("rename-cancel", cancel, self.s.rename_cancel, false) || self.pressed_outside(r) {
+            self.ui.renaming = None;
+            self.ui.editing = None;
+        }
+        let entered = enter && !text.trim().is_empty() && self.ui.renaming.is_some();
+        if self.button("rename-save", save, self.s.rename_save, true) || entered {
+            done = true;
+        }
+        if done {
+            self.out.actions.push(Action::FxRename(state.part, state.index, text));
+            self.ui.renaming = None;
+            self.ui.editing = None;
         }
     }
 

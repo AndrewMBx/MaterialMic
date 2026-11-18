@@ -135,6 +135,7 @@ pub struct Named<T> {
 
 /// How many settings of each part can be saved, and how long a name can be.
 pub const MAX_SAVED: usize = 8;
+pub const MAX_NAME: usize = 24;
 
 /// The settings the person saved (they stay when everything else is set back).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -147,6 +148,20 @@ pub struct Saved {
 }
 
 impl Saved {
+    /// Gives a saved setting another name (at most `MAX_NAME` letters; an empty name changes nothing).
+    pub fn rename(&mut self, part: Part, i: usize, name: &str) {
+        let name: String = name.trim().chars().take(MAX_NAME).collect();
+        if name.is_empty() {
+            return;
+        }
+        match part {
+            Part::Eq => self.eq.get_mut(i).map(|n| n.name = name),
+            Part::Gate => self.gate.get_mut(i).map(|n| n.name = name),
+            Part::Comp => self.comp.get_mut(i).map(|n| n.name = name),
+            Part::All => self.all.get_mut(i).map(|n| n.name = name),
+        };
+    }
+
     pub fn is_empty(&self) -> bool {
         self.eq.is_empty() && self.gate.is_empty() && self.comp.is_empty() && self.all.is_empty()
     }
@@ -1439,6 +1454,53 @@ mod tests {
         let same = fx.gate_db;
         h.apply_at(&mut fx, FxSet::GateDb(same), ms(0));
         assert!(!h.undo(&mut fx));
+    }
+
+    #[test]
+    fn a_saved_setting_can_be_renamed() {
+        let mut fx = Fx::default();
+        fx.apply(FxSet::Save(Part::All));
+        fx.apply(FxSet::Save(Part::Comp));
+        fx.saved.rename(Part::All, 0, "  Live  ");
+        assert_eq!(fx.saved.all[0].name, "Live");
+        fx.saved.rename(Part::All, 0, "   ");
+        assert_eq!(fx.saved.all[0].name, "Live", "an empty name changes nothing");
+        fx.saved.rename(Part::All, 0, &"x".repeat(60));
+        assert_eq!(fx.saved.all[0].name.chars().count(), MAX_NAME);
+        fx.saved.rename(Part::Eq, 7, "none");
+        assert_eq!(fx.saved.comp[0].name, "1", "another part is not touched");
+        // The setting itself is the same after the rename, and the next saved one is numbered on.
+        assert_eq!(fx.current(Part::All), Some(Which::Saved(0)));
+    }
+
+    #[test]
+    fn the_whole_treatment_keeps_the_compressor() {
+        let mut fx = Fx { advanced: true, ..Fx::default() };
+        fx.apply(FxSet::CompOn(true));
+        fx.apply(FxSet::CompThreshold(-30.0));
+        fx.apply(FxSet::CompRatio(8.0));
+        fx.apply(FxSet::CompAttack(20.0));
+        fx.apply(FxSet::CompRelease(300.0));
+        fx.apply(FxSet::CompMakeup(Some(6.0)));
+        let mine = fx.comp_set();
+        fx.apply(FxSet::Save(Part::All));
+        assert_eq!(fx.saved.all[0].set.comp, mine);
+        assert!(fx.saved.all[0].set.comp_on);
+        // Through the settings file and back.
+        let json = serde_json::to_string(&fx).unwrap();
+        let mut back: Fx = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.saved.all[0].set.comp, mine);
+        // Change the compressor, then load the saved whole setting: the compressor is back.
+        back.apply(FxSet::CompOn(false));
+        back.apply(FxSet::CompAmount(0.9));
+        back.apply(FxSet::Load(Part::All, 0));
+        assert!(back.comp_on);
+        assert_eq!(back.comp_set(), mine);
+        // And through a ready-made one and back.
+        back.apply(FxSet::Ready(Part::All, 1));
+        back.apply(FxSet::Load(Part::All, 0));
+        assert_eq!(back.comp_set(), mine);
+        assert_eq!(back.current(Part::All), Some(Which::Saved(0)));
     }
 
     #[test]

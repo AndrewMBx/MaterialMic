@@ -268,6 +268,8 @@ pub enum Action {
     PcGain(bool),
     /// A change to the audio treatment (applied to what is there now).
     Fx(crate::fx::FxSet),
+    /// A saved setting gets another name.
+    FxRename(crate::fx::Part, usize, String),
     /// Ctrl+Z and Ctrl+Shift+Z on the audio page.
     FxUndo,
     FxRedo,
@@ -621,6 +623,9 @@ impl App {
             }
             Action::Fx(change) => {
                 let _ = self.server.store.change_fx(change);
+            }
+            Action::FxRename(part, i, name) => {
+                let _ = self.server.store.edit_fx(|fx| fx.saved.rename(part, i, &name));
             }
             Action::FxUndo => {
                 self.server.store.undo_fx();
