@@ -999,7 +999,7 @@ impl Setup {
                 }
                 if self.removing() {
                     self.with_rise(cv, base, 0.22);
-                    let (a, b) = (self.t("Apagar também as configurações", "Also delete the settings"), self.t("Remove os celulares pareados", "Removes the paired phones"));
+                    let (a, b) = (self.t("Apagar também as configurações", "Also delete the settings"), self.t("Presets salvos continuam guardados", "Saved presets are kept"));
                     self.switch(cv, pal, Id::Wipe, Rect::new(x, oy, cw, 48.0), a, Some(b));
                     bottom = oy + 48.0;
                 } else {

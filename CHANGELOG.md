@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.111] - 2026-11-17
+
+### Windows (0.0.94)
+- **Presets saved on the PC have a second copy outside the settings folder**
+  (`%LOCALAPPDATA%\MaterialMic\presets.json`), which the uninstaller never touches, even with "Apagar também as
+  configurações". With no presets of its own (after a reinstall that deleted the settings), the app takes them
+  back from that copy on start; deleting them on purpose is remembered too. The uninstall page now says that
+  saved presets are kept.
+
 ## [0.0.110] - 2026-11-17
 
 ### Windows (0.0.93)

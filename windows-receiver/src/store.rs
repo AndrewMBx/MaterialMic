@@ -212,6 +212,8 @@ pub struct Store {
     /// Phones the person picked in the "add device" window (id -> when): the PC already said yes to
     /// them, so when one of them asks to pair the PC does not ask again. Never saved.
     invited: Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    /// What the second copy of the saved settings (presets) holds, so it is only written when it changes.
+    backup_last: Mutex<Option<String>>,
 }
 
 /// How long a pick made on the PC stays good: time for the person to answer on the phone.
@@ -236,6 +238,13 @@ impl Store {
             Some(p) if p.exists() => serde_json::from_slice(&std::fs::read(p)?)?,
             _ => Data::default(),
         };
+        // The presets have a second copy outside the settings folder, so they survive an uninstall that
+        // also deletes the settings: with none of their own they come back from it.
+        if data.settings.fx.saved.is_empty() {
+            if let Some(saved) = path.as_deref().and_then(read_backup) {
+                data.settings.fx.saved = saved;
+            }
+        }
         // First run with shortcuts: the old mute shortcut becomes the first one.
         if !data.settings.shortcuts_ready {
             let (mods, key) = data.settings.mute_hotkey;
@@ -251,7 +260,7 @@ impl Store {
         }
         let pc_gain = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(data.settings.pc_gain));
         let fx = std::sync::Arc::new(std::sync::RwLock::new(data.settings.fx.clone().clamped()));
-        let store = Self { path, data: Mutex::new(data), pc_gain, fx, fx_history: Mutex::new(crate::fx::History::default()), qr: Mutex::new(None), invited: Mutex::new(Default::default()) };
+        let store = Self { path, data: Mutex::new(data), pc_gain, fx, fx_history: Mutex::new(crate::fx::History::default()), qr: Mutex::new(None), invited: Mutex::new(Default::default()), backup_last: Mutex::new(None) };
         store.save()?;
         Ok(store)
     }
@@ -441,10 +450,42 @@ impl Store {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            std::fs::write(path, serde_json::to_vec_pretty(&*self.data.lock().unwrap())?)?;
+            let (bytes, saved) = {
+                let data = self.data.lock().unwrap();
+                (serde_json::to_vec_pretty(&*data)?, serde_json::to_string(&data.settings.fx.saved)?)
+            };
+            std::fs::write(path, bytes)?;
+            // The second copy of the presets, written only when they changed (best effort).
+            let mut last = self.backup_last.lock().unwrap();
+            if last.as_deref() != Some(saved.as_str()) {
+                if let Some(copy) = backup_path(path) {
+                    if let Some(dir) = copy.parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                    if std::fs::write(&copy, &saved).is_ok() {
+                        *last = Some(saved);
+                    }
+                }
+            }
         }
         Ok(())
     }
+}
+
+/// Where the second copy of the presets is kept: `%LOCALAPPDATA%\MaterialMic\presets.json` on Windows
+/// (the uninstaller never touches it, even when it deletes the settings), beside the settings elsewhere.
+fn backup_path(settings: &std::path::Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+            return Some(PathBuf::from(base).join("MaterialMic").join("presets.json"));
+        }
+    }
+    Some(settings.with_file_name("presets-backup.json"))
+}
+
+fn read_backup(settings: &std::path::Path) -> Option<crate::fx::Saved> {
+    let text = std::fs::read(backup_path(settings)?).ok()?;
+    serde_json::from_slice(&text).ok()
 }
 
 /// `%APPDATA%\MaterialMic\receiver.json` on Windows, `~/.config/materialmic/receiver.json` elsewhere.
@@ -473,6 +514,39 @@ pub fn connection_log(message: &str) {
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = f.write_all(line.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+
+    #[test]
+    fn presets_come_back_from_their_second_copy_when_the_settings_are_gone() {
+        let dir = std::env::temp_dir().join(format!("mm-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("receiver.json");
+        {
+            let store = Store::open(Some(path.clone())).unwrap();
+            store
+                .update_settings(|s| {
+                    let set = s.fx.eq_set();
+                    s.fx.saved.eq.push(crate::fx::Named { name: "Voz".into(), set });
+                })
+                .unwrap();
+        }
+        // The settings are deleted (an uninstall that also deletes them): the presets are still there.
+        std::fs::remove_file(&path).unwrap();
+        let store = Store::open(Some(path.clone())).unwrap();
+        assert_eq!(store.settings().fx.saved.eq.len(), 1);
+        assert_eq!(store.settings().fx.saved.eq[0].name, "Voz");
+        // Deleting them on purpose is remembered too: they do not come back.
+        store.update_settings(|s| s.fx.saved.eq.clear()).unwrap();
+        drop(store);
+        std::fs::remove_file(&path).unwrap();
+        let store = Store::open(Some(path)).unwrap();
+        assert!(store.settings().fx.saved.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
