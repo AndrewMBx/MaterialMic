@@ -470,7 +470,47 @@ impl Frame<'_> {
         if let Some(name) = self.text_field("pc-name", Rect::new(c.x, y, c.w, 56.0), s.pc_name_label, &shown) {
             self.out.actions.push(Action::PcName(name));
         }
-        self.note(c, y + 56.0 + 16.0, s.pc_name_note);
+        let end = self.note(c, y + 56.0 + 16.0, s.pc_name_note);
+        self.connection_checks(c, end + 14.0);
+    }
+
+    /// Plain checks of what a phone needs to find this computer, each with a tick or a warning.
+    fn connection_checks(&mut self, c: Rect, y: f32) {
+        let p = self.pal;
+        let s = self.s;
+        // The addresses are read now and then, not at every frame.
+        let now = self.input.now_ms;
+        if self.ui.diag_at.is_none_or(|at| now.saturating_sub(at) > 4000) {
+            self.ui.diag_ips = crate::qrpair::local_ipv4s().iter().map(|a| a.to_string()).collect();
+            self.ui.diag_at = Some(now);
+        }
+        let y = self.divider(c, y);
+        let mut y = self.section(c, y, s.sec_diag);
+        let out = &self.snap.output;
+        let has_cable = out.devices.iter().any(|d| d.to_lowercase().contains("cable"));
+        let on_cable = out.current.to_lowercase().contains("cable");
+        let network = self.ui.diag_ips.first().cloned();
+        let rows: Vec<(&str, String, bool)> = vec![
+            (s.diag_network, network.clone().unwrap_or_else(|| s.diag_no_network.to_string()), network.is_some()),
+            (s.diag_phones, if self.snap.phones.is_empty() { s.diag_none.to_string() } else { self.snap.phones.len().to_string() }, !self.snap.phones.is_empty()),
+            (s.diag_phone, (if self.snap.phone.is_some() { s.diag_yes } else { s.diag_no }).to_string(), self.snap.phone.is_some()),
+            ("VB-CABLE", (if has_cable { s.diag_installed } else { s.diag_missing }).to_string(), has_cable),
+            (s.diag_output, if out.current.is_empty() { s.diag_none.to_string() } else { out.current.clone() }, on_cable && !out.error),
+        ];
+        for (label, value, good) in rows {
+            let dot = Rect::new(c.x, y + 3.0, 22.0, 22.0);
+            self.cv.fill_circle(dot.cx(), dot.cy(), 11.0, if good { p.primary_container } else { p.error_container });
+            if good {
+                self.cv.icon_check(dot.cx(), dot.cy(), 13.0, p.on_primary_container);
+            } else {
+                self.cv.icon_info(dot.cx(), dot.cy(), 13.0, p.on_error_container);
+            }
+            self.text(label, c.x + 34.0, y + 14.0, 13.5, Weight::Regular, p.on_surface, Align::Left);
+            let shown = self.cv.fit(&value, c.w * 0.5, 13.5, Weight::Semi);
+            self.text(&shown, c.right(), y + 14.0, 13.5, Weight::Semi, if good { p.on_surface } else { p.error }, Align::Right);
+            y += 30.0;
+        }
+        self.note(c, y + 10.0, s.diag_tip);
     }
 
     fn page_about(&mut self, c: Rect) {

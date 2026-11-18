@@ -209,6 +209,9 @@ pub struct Ui {
     /// A menu that was just closed, fading out: (menu, where it was).
     popup_out: Option<(Popup, Rect)>,
     phones_open: bool,
+    /// This computer's private addresses (for the checks of the connection page) and when they were read.
+    diag_ips: Vec<String>,
+    diag_at: Option<u64>,
     /// The widget with the keyboard focus, and whether its ring shows (only after the keyboard was used).
     focus: Option<u32>,
     focus_ring: bool,
@@ -413,6 +416,8 @@ impl Ui {
             popup: None,
             popup_out: None,
             phones_open: false,
+            diag_ips: Vec::new(),
+            diag_at: None,
             focus: None,
             focus_ring: false,
             last_pairing: None,
@@ -595,6 +600,12 @@ impl Ui {
     /// How many quarter turns the code's shapes have made so far.
     pub fn qr_turns_for_tests(&self) -> u32 {
         self.qr_turns.values().sum()
+    }
+
+    /// Opens the preferences on a page (0 system ... 4 connection), for the tests.
+    pub fn open_prefs_page_for_tests(&mut self, page: usize) {
+        self.prefs_open = true;
+        self.prefs_page = page;
     }
 
     pub fn open_phones_for_tests(&mut self) {

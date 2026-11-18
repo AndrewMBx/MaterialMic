@@ -1232,3 +1232,18 @@ fn nothing_behind_a_dialog_gets_the_keyboard_focus() {
     }
     assert!(!all.iter().any(|a| matches!(a, Action::Mute(_))), "got {all:?}");
 }
+
+#[test]
+fn the_connection_page_checks_what_a_phone_needs() {
+    for (dark, name) in [(false, "connection_light"), (true, "connection_dark")] {
+        let mut snap = demo_snapshot();
+        snap.phone = None;
+        snap.phones = vec![("id1".into(), "Galaxy".into())];
+        snap.output.devices = vec!["Speakers".into()];
+        snap.output.current = "Speakers (Realtek)".into();
+        let mut screen = Screen::sized(snap, DEFAULT_SIZE, dark);
+        screen.ui.open_prefs_page_for_tests(4);
+        settle(&mut screen);
+        save(&screen, name);
+    }
+}

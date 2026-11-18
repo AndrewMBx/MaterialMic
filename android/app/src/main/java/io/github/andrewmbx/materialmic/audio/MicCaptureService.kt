@@ -266,7 +266,10 @@ class MicCaptureService : Service() {
         startCapture()
     }
 
+    private val batteryWatch by lazy { BatteryWatch(this) { CaptureStatus.state.value.running } }
+
     override fun onDestroy() {
+        batteryWatch.stop()
         wakeListener?.stop()
         stopCapture()
         stopLink()
@@ -411,6 +414,7 @@ class MicCaptureService : Service() {
     /** Posts the notice again whenever mute, noise suppression or the connection changes. */
     private fun watchNotification() {
         if (notifyJob != null) return
+        batteryWatch.start()
         notifyJob = scope.launch {
             combine(
                 // Only mute shows in the notice; the volume moves many times a second while dragging.

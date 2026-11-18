@@ -1,3 +1,3 @@
+Preferências > Conexão tem um "Não conecta?" com a checagem do que o celular precisa | Preferences > Connection has a "Not connecting?" checklist of what the phone needs
 Navegue pelo teclado: Tab, Shift+Tab e Enter/Espaço, com anel de foco | Navigate with the keyboard: Tab, Shift+Tab and Enter/Space, with a focus ring
 Animações seguem a configuração do Windows | Animations follow the Windows setting
-Janelas e avisos aparecem sempre do mesmo jeito, e a lista de celulares foi refeita | Dialogs and notices all appear the same way, and the phones list was redone

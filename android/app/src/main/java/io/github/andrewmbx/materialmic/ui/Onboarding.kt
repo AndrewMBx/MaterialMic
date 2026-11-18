@@ -19,7 +19,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -92,8 +97,14 @@ internal fun Onboarding(
                 },
                 label = "onboardingStep",
             ) { page ->
+                // Centered when it fits; when it does not (a phone on its side) the page scrolls.
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                val minHeight = maxHeight
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = minHeight),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -185,6 +196,7 @@ internal fun Onboarding(
                         }
                     }
                 }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 16.dp)) {
                 repeat(last + 1) { i ->
@@ -247,7 +259,9 @@ private fun TurningShape() {
         animationSpec = infiniteRepeatable(tween(16_000, easing = LinearEasing), RepeatMode.Restart),
         label = "onboardingAngle",
     )
-    Box(Modifier.size(168.dp)) {
+    // Smaller when the screen is short (the phone on its side).
+    val short = LocalConfiguration.current.screenHeightDp < 480
+    Box(Modifier.size(if (short) 96.dp else 168.dp)) {
         LogoBlob(morph = 0f, angle = angle, color = MaterialTheme.colorScheme.primary)
     }
 }

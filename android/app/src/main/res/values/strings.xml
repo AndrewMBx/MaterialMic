@@ -18,6 +18,9 @@
     <string name="action_stop">Disconnect</string>
     <string name="error_capture">Could not capture audio. Check the microphone permission and that no other app is using the microphone.</string>
 
+    <string name="notice_hot">The phone is getting hot. Disconnecting or taking it out of the sun helps.</string>
+    <string name="notice_low_battery">Battery is low. Plugging in the phone keeps the microphone going.</string>
+
     <string name="section_microphone">Microphone</string>
     <string name="mic_auto">Automatic (recommended)</string>
     <string name="mic_auto_using">Using: %1$s</string>

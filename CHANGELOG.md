@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.110] - 2026-11-17
+
+### Windows (0.0.93)
+- **"Não conecta?" in Preferences > Connection:** a short checklist (private network, paired phones, phone
+  connected, VB-CABLE installed, output for the apps) with a tick or a warning for each, and the usual tip
+  about Wi-Fi and the firewall.
+
+### Android (0.0.57)
+- **Warnings while sending:** a notice when the phone gets hot (42 °C or more) and when the battery is low
+  (15% or less, not charging); each one shows once and again only after things went back to normal.
+- **Onboarding on its side:** the pages scroll when they do not fit (phone in landscape) and the logo gets smaller.
+
 ## [0.0.109] - 2026-11-17
 
 ### Windows (0.0.92)

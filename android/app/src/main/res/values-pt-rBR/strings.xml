@@ -18,6 +18,9 @@
     <string name="action_stop">Desconectar</string>
     <string name="error_capture">Não foi possível capturar o áudio. Confira a permissão do microfone e se nenhum outro app está usando o microfone.</string>
 
+    <string name="notice_hot">O celular está esquentando. Desconectar ou tirá-lo do sol ajuda.</string>
+    <string name="notice_low_battery">Bateria baixa. Ligar o celular na tomada mantém o microfone funcionando.</string>
+
     <string name="section_microphone">Microfone</string>
     <string name="mic_auto">Automático (recomendado)</string>
     <string name="mic_auto_using">Usando: %1$s</string>
