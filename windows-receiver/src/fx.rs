@@ -202,6 +202,8 @@ pub struct Fx {
     pub enabled: bool,
     /// How much of the suppressor's work is kept (1: all of it, 0: the sound as it came).
     pub strength: f32,
+    /// Experimental: DeepFilterNet3 does the cleaning instead of RNNoise (heavier on the processor).
+    pub deep: bool,
     pub high_pass: bool,
     /// Where the rumble filter starts (Hz).
     pub high_pass_hz: f32,
@@ -235,6 +237,7 @@ impl Default for Fx {
             advanced: false,
             enabled: true,
             strength: 1.0,
+            deep: false,
             high_pass: false,
             high_pass_hz: 90.0,
             eq_on: false,
@@ -267,6 +270,8 @@ pub enum FxSet {
     /// The whole treatment on or off. Turning it on with nothing set picks the first ready-made one.
     Enabled(bool),
     Strength(f32),
+    /// Strong isolation (DeepFilterNet3) on or off.
+    Deep(bool),
     HighPass(bool),
     HighPassHz(f32),
     EqOn(bool),
@@ -444,6 +449,7 @@ impl Fx {
                 }
             }
             FxSet::Strength(v) => self.strength = v,
+            FxSet::Deep(v) => self.deep = v,
             FxSet::HighPass(v) => self.high_pass = v,
             FxSet::HighPassHz(v) => self.high_pass_hz = v,
             FxSet::EqOn(v) => self.eq_on = v,
@@ -569,10 +575,11 @@ impl Fx {
                 _ => {}
             },
             FxSet::Clear => {
-                let (advanced, strength, saved) = (self.advanced, self.strength, std::mem::take(&mut self.saved));
+                let (advanced, strength, deep, saved) = (self.advanced, self.strength, self.deep, std::mem::take(&mut self.saved));
                 *self = Fx::default();
                 self.advanced = advanced;
                 self.strength = strength;
+                self.deep = deep;
                 self.saved = saved;
             }
             FxSet::Reset => {
@@ -675,10 +682,11 @@ impl Fx {
 
     /// Ready-made settings for a few common situations (the suppressor's strength is left alone).
     fn preset(&mut self, i: u8) {
-        let (advanced, strength, saved) = (self.advanced, self.strength, std::mem::take(&mut self.saved));
+        let (advanced, strength, deep, saved) = (self.advanced, self.strength, self.deep, std::mem::take(&mut self.saved));
         *self = Fx::default();
         self.advanced = advanced;
         self.strength = strength;
+        self.deep = deep;
         self.saved = saved;
         let gains: [f32; 5] = match i {
             0 => [-3.0, -2.0, 0.0, 3.0, 2.0],
@@ -1454,6 +1462,22 @@ mod tests {
         let same = fx.gate_db;
         h.apply_at(&mut fx, FxSet::GateDb(same), ms(0));
         assert!(!h.undo(&mut fx));
+    }
+
+    #[test]
+    fn strong_isolation_is_off_by_default_and_stays_through_ready_made_settings() {
+        let old: Fx = serde_json::from_str(r#"{"strength":0.5}"#).unwrap();
+        assert!(!old.deep, "settings from before have it off");
+        let mut fx = Fx::default();
+        assert!(!fx.deep);
+        fx.apply(FxSet::Deep(true));
+        assert!(fx.deep && fx.enabled);
+        fx.apply(FxSet::Ready(Part::All, 1));
+        assert!(fx.deep, "a ready-made setting leaves the engine as it was");
+        fx.apply(FxSet::Clear);
+        assert!(fx.deep);
+        let json = serde_json::to_string(&fx).unwrap();
+        assert!(serde_json::from_str::<Fx>(&json).unwrap().deep);
     }
 
     #[test]

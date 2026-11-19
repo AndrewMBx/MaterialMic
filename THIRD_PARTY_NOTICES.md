@@ -16,6 +16,18 @@ including the trained model.
 - J.-M. Valin, "A Hybrid DSP/Deep Learning Approach to Real-Time Full-Band Speech Enhancement",
   IEEE MMSP, 2018.
 
+## Noise suppression, experimental "strong isolation": DeepFilterNet3
+
+The optional **strong isolation** uses **DeepFilterNet3** by **Hendrik Schröter** and contributors,
+a low-complexity speech enhancement network based on deep filtering, running through
+[`deep-filter-rt`](https://crates.io/crates/deep-filter-rt) (the real-time inference of upstream's
+`libDF`, with the DeepFilterNet3 model embedded, by Thomas Heck) and [`tract`](https://github.com/sonos/tract)
+(Sonos, MIT or Apache-2.0).
+
+- DeepFilterNet: <https://github.com/Rikorose/DeepFilterNet>
+- License: MIT or Apache-2.0, for the code and the model weights.
+- H. Schröter et al., "DeepFilterNet: Perceptually Motivated Real-Time Speech Enhancement", Interspeech, 2023.
+
 ## Opus
 
 Audio is compressed with **Opus** (libopus; Xiph.Org, Skype/Microsoft, Broadcom, Mozilla and
@@ -32,7 +44,7 @@ Inter Project Authors, SIL Open Font License 1.1. License text:
 
 Used under their own licenses (MIT, Apache-2.0 or BSD): `tiny-skia` (software 2D drawing),
 `ab_glyph` (font outlines), `windows-sys` (Windows API), `cpal` (audio output), `mdns-sd`
-(device discovery), `audiopus`, `nnnoiseless`, `p256`, `hkdf`, `aes-gcm`, `serde`, `serde_json`,
+(device discovery), `audiopus`, `nnnoiseless`, `deep-filter-rt`, `tract`, `ndarray`, `p256`, `hkdf`, `aes-gcm`, `serde`, `serde_json`,
 `anyhow`, `rand`. Their full license texts are in their own repositories and in the crates
 downloaded by Cargo.
 

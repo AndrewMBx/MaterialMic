@@ -787,6 +787,7 @@ fn receive_audio(input: AudioInput) {
                 chain_set = wanted.clone();
                 chain.configure(&chain_set);
                 denoiser.set_strength(chain_set.strength);
+                denoiser.set_deep(chain_set.deep);
             }
         }
         let mut cleaned: Option<Vec<f32>> = None;

@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.113] - 2026-11-18
+
+### Windows (0.0.96)
+- **Experimental "Strong isolation"** (Audio > Advanced > Cleaning): a switch that swaps RNNoise for
+  DeepFilterNet3, which copes better with noise that changes (keys, TV, music). It is off by default, starts
+  within a moment (RNNoise works meanwhile), follows the cleaning-strength slider, and adds about 20 ms of delay.
+  In a release build on the dev machine it took about 3% of one core in mono (RNNoise: under 1%), twice that in
+  stereo; the model is inside the program, so the program grows by a few megabytes.
+- Third-party notices list DeepFilterNet3, `deep-filter-rt` and `tract`.
+
 ## [0.0.112] - 2026-11-18
 
 ### Windows (0.0.95)

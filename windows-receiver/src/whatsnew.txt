@@ -1,3 +1,3 @@
+Novo (experimental): Isolamento forte em Áudio > Avançado > Limpeza, separa melhor a voz de ruídos que mudam | New (experimental): Strong isolation in Audio > Advanced > Cleaning, separates the voice better from changing noise
 Dá para renomear os presets salvos, com o lápis no menu | Saved presets can be renamed with the pencil in the menu
 O compressor agora fica no preset do tratamento todo, mesmo depois de o celular conectar | The compressor now stays in the whole-treatment preset, even after the phone connects
-Presets salvos agora têm uma segunda cópia e voltam sozinhos depois de desinstalar | Saved presets now have a second copy and come back by themselves after an uninstall

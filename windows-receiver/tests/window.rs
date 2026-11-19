@@ -1307,3 +1307,28 @@ fn a_saved_setting_is_renamed_with_the_pencil_in_its_row() {
     settle(&mut screen);
     save(&screen, "rename_after_close");
 }
+
+#[test]
+fn strong_isolation_is_a_switch_on_the_advanced_cleaning_tab() {
+    use materialmic::fx::FxSet;
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.advanced = true;
+    let mut off = Screen::new(snap.clone());
+    off.ui.set_page_for_tests(1);
+    off.ui.set_audio_tab_for_tests(3);
+    settle(&mut off);
+    save(&off, "cleaning_deep_off");
+    let mut probe = Screen::new(snap.clone());
+    probe.ui.set_page_for_tests(1);
+    probe.ui.set_audio_tab_for_tests(3);
+    settle(&mut probe);
+    let got = probe.click((656.0, 352.0));
+    let found = got.iter().any(|a| matches!(a, Action::Fx(FxSet::Deep(true)))).then_some(());
+    assert!(found.is_some(), "the switch asks for the strong isolation");
+    snap.prefs.fx.deep = true;
+    let mut on = Screen::new(snap);
+    on.ui.set_page_for_tests(1);
+    on.ui.set_audio_tab_for_tests(3);
+    settle(&mut on);
+    save(&on, "cleaning_deep_on");
+}
