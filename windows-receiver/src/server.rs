@@ -220,6 +220,13 @@ pub fn clock_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// True if the other side closed the connection without sending anything (a quick "are you there?").
+fn closed_at_once(conn: &TcpStream) -> bool {
+    let _ = conn.set_read_timeout(Some(Duration::from_millis(300)));
+    let mut byte = [0u8; 1];
+    matches!(conn.peek(&mut byte), Ok(0))
+}
+
 pub struct Server {
     pub store: Arc<Store>,
     pub ui: Arc<dyn Ui>,
@@ -242,6 +249,10 @@ impl Server {
             let me = self.clone();
             thread::spawn(move || {
                 let peer = conn.peer_addr().map(|a| a.to_string()).unwrap_or_default();
+                // A phone looking for this PC may only touch the door and leave: not worth a log line.
+                if closed_at_once(&conn) {
+                    return;
+                }
                 if let Err(e) = me.handle(conn) {
                     let line = format!("Connection from {peer} ended: {e:#}");
                     crate::store::connection_log(&line);
@@ -407,6 +418,10 @@ impl Server {
 
         let phone_name = hello["name"].as_str().unwrap_or("phone").to_string();
         self.store.touch_phone(phone_id);
+        // Where the phone's "ready" listener can be reached, to wake it at once next time.
+        if let (Some(port), Ok(peer)) = (hello["wake"].as_u64().filter(|p| (1..=65535).contains(p)), conn.peer_addr()) {
+            self.store.set_phone_wake(phone_id, &std::net::SocketAddr::new(peer.ip(), port as u16).to_string());
+        }
         let prev = hello["prev"].as_str().unwrap_or("").to_string();
         let line = format!("{phone_name} connected (audio: {codec:?}, {channels} ch). Phone says the last link ended: {}", if prev.is_empty() { "-" } else { &prev });
         crate::store::connection_log(&line);
@@ -901,5 +916,27 @@ mod grace_tests {
         assert_eq!(c.shown().unwrap()["volume"], 2.0);
         c.new_state(json!({"volume": 1.0}));
         assert_eq!(c.shown().unwrap()["volume"], 1.0);
+    }
+}
+
+#[cfg(test)]
+mod door_tests {
+    use super::*;
+
+    #[test]
+    fn touching_the_door_and_leaving_is_not_a_connection() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        // A phone that only checks the PC is there.
+        drop(TcpStream::connect(address).unwrap());
+        let (quiet, _) = listener.accept().unwrap();
+        assert!(closed_at_once(&quiet));
+        // One that goes on to say something is a connection (even when it is slow to speak).
+        let mut talker = TcpStream::connect(address).unwrap();
+        let (busy, _) = listener.accept().unwrap();
+        assert!(!closed_at_once(&busy), "silent for a moment is not closed");
+        use std::io::Write;
+        talker.write_all(b"x").unwrap();
+        assert!(!closed_at_once(&busy));
     }
 }

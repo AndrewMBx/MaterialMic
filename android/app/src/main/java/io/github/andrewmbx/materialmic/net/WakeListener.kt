@@ -38,7 +38,14 @@ class WakeListener(
     @Synchronized
     fun start() {
         if (server != null) return
-        val socket = ServerSocket(0)
+        // The port of the first time again, if it is free: a PC that remembers it can call at once.
+        val wanted = store.wakePort().takeIf { it in 1024..65535 } ?: 0
+        val socket = try {
+            ServerSocket(wanted)
+        } catch (e: Exception) {
+            ServerSocket(0)
+        }
+        store.rememberWakePort(socket.localPort)
         server = socket
         multicast = context.applicationContext.getSystemService(WifiManager::class.java)
             ?.createMulticastLock("MaterialMic:ready")
@@ -210,6 +217,16 @@ class WakeListener(
         const val SERVICE_TYPE = "_materialmic-phone._tcp."
 
         private val instances = mutableSetOf<WakeListener>()
+
+        /**
+         * The port a PC can use to wake this phone, if a listener is running on it (0: none). It is
+         * told to the PC when connecting, so the PC does not have to search for the phone next time.
+         */
+        fun wakePortInUse(store: PairingStore): Int {
+            val wanted = store.wakePort()
+            if (wanted == 0) return 0
+            return synchronized(instances) { if (instances.any { it.server?.localPort == wanted }) wanted else 0 }
+        }
 
         /** The "add a PC" screen is open: announce it, and answer invitations. */
         @Volatile

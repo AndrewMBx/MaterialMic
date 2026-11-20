@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.114] - 2026-11-19
+
+### Windows (0.0.97)
+- **Faster reconnection after the receiver was closed:** it keeps its port between runs (it was a new
+  random one every time, so the phone's remembered address was always wrong after a restart and the phone
+  had to search the network). It also takes its announcement off the network when it quits.
+- **Faster "connect" from the PC:** the PC remembers where each phone's "ready" listener was reached
+  and asks there first, before the network search (which could take several seconds). The connection log
+  now says how long each step took ("Wake: ...").
+- **Fix: the sound sometimes did not come out of the virtual cable until the program was restarted.**
+  The output is now watched: when Windows reports an error on it, when the sound card stops asking for
+  sound for 3 seconds, or when the device that was asked for shows up after the program started, it is
+  opened again by itself (and noted in the connection log, "Audio output: ...").
+- A phone only checking that the PC is there no longer leaves a line in the connection log.
+
+### Android (0.0.58)
+- The "ready" listener keeps the same port (when it is free) and tells the PC about it when connecting.
+- While searching for the PC the phone also knocks, once a second, at the address where the PC was last
+  seen, so a PC that comes back is found within a second instead of after the network search.
+
 ## [0.0.113] - 2026-11-18
 
 ### Windows (0.0.96)

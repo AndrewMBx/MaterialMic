@@ -437,6 +437,7 @@ pub(crate) fn make_icon_rgba(size: u32, rgba: &[u8]) -> *mut core::ffi::c_void {
 
 /// Shows the tray icon and runs the message loop. Does not return.
 pub fn run(app: Arc<App>, show_now: bool) -> ! {
+    let for_goodbye = app.clone();
     // Older versions saved "plain window" for good when the rounded one failed once (a game was
     // enough); that is now only for the run it happened in, so the old mark is cleared.
     if app.server.store.settings().classic_window {
@@ -547,6 +548,7 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
         }
         remove_tray_icon(tray);
     }
+    for_goodbye.say_goodbye();
     std::process::exit(0)
 }
 

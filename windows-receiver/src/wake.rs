@@ -14,7 +14,7 @@ use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum WakeState {
@@ -136,7 +136,9 @@ impl Wake {
     }
 
     /// Asks a phone to connect, in the background. The phone must be ready (and paired).
-    pub fn connect(self: &Arc<Self>, phone_id: String, pairing_key: [u8; 32], pc_id: String) {
+    /// `known` is where the phone's listener was last reached: it is tried first, so waking does not
+    /// wait for the network search.
+    pub fn connect(self: &Arc<Self>, phone_id: String, pairing_key: [u8; 32], pc_id: String, known: Option<SocketAddr>) {
         {
             let mut state = self.state.lock().unwrap();
             if matches!(*state, WakeState::Trying(_)) {
@@ -146,7 +148,7 @@ impl Wake {
         }
         let me = self.clone();
         thread::spawn(move || {
-            let result = me.ask(&phone_id, &pairing_key, &pc_id);
+            let result = me.ask(&phone_id, &pairing_key, &pc_id, known);
             *me.state.lock().unwrap() = match result {
                 Ok(()) => WakeState::Idle,
                 Err(_) => WakeState::Failed(phone_id),
@@ -154,7 +156,20 @@ impl Wake {
         });
     }
 
-    fn ask(&self, phone_id: &str, pairing_key: &[u8], pc_id: &str) -> Result<()> {
+    fn ask(&self, phone_id: &str, pairing_key: &[u8], pc_id: &str, known: Option<SocketAddr>) -> Result<()> {
+        let started = Instant::now();
+        let log = |what: &str| crate::store::connection_log(&format!("Wake: {what} ({} ms)", started.elapsed().as_millis()));
+        // Where it was last reached first: a phone that is still "ready" answers at once, and one
+        // that is not refuses at once.
+        if let Some(address) = known {
+            match self.wake_at(address, Duration::from_millis(1200), phone_id, pairing_key, pc_id) {
+                Ok(()) => {
+                    log("asked the phone at its last address");
+                    return Ok(());
+                }
+                Err(e) => log(&format!("the last address did not work: {e}")),
+            }
+        }
         // A phone that was just switched on may need a moment to be seen.
         let mut address = None;
         for _ in 0..8 {
@@ -162,10 +177,27 @@ impl Wake {
             if address.is_some() {
                 break;
             }
-            thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_millis(250));
         }
-        let Some(address) = address else { bail!("phone not found") };
-        let mut conn = TcpStream::connect_timeout(&address, Duration::from_secs(3))?;
+        let Some(address) = address else {
+            log("the phone is not on the network search");
+            bail!("phone not found")
+        };
+        if Some(address) == known {
+            bail!("phone did not answer");
+        }
+        let result = self.wake_at(address, Duration::from_secs(3), phone_id, pairing_key, pc_id);
+        log(&match &result {
+            Ok(()) => "asked the phone found by the network search".to_string(),
+            Err(e) => format!("the phone found by the network search did not work: {e}"),
+        });
+        result
+    }
+
+    /// The signed request to call back, to the listener at `address`.
+    fn wake_at(&self, address: SocketAddr, connect_timeout: Duration, phone_id: &str, pairing_key: &[u8], pc_id: &str) -> Result<()> {
+        let mut conn = TcpStream::connect_timeout(&address, connect_timeout)?;
+        conn.set_nodelay(true)?;
         conn.set_read_timeout(Some(Duration::from_secs(4)))?;
         conn.set_write_timeout(Some(Duration::from_secs(4)))?;
         let challenge = read_json(&mut conn, None)?;
@@ -265,6 +297,53 @@ mod tests {
         assert!(!wake.send_invite("phone-2", "pc-id", "Meu PC").unwrap(), "a no is not an error");
         phone.join().unwrap();
         assert!(wake.send_invite("nobody", "pc-id", "Meu PC").is_err());
+    }
+
+    /// A phone that accepts a wake-up call: it sends a challenge and says yes to what it is sent.
+    fn fake_ready_phone() -> (SocketAddr, thread::JoinHandle<Value>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            write_json(&mut conn, None, &json!({"t":"challenge","n":b64(&[9u8; 16])})).unwrap();
+            let wake: Value = read_json(&mut conn, None).unwrap();
+            write_json(&mut conn, None, &json!({"t":"ok"})).unwrap();
+            wake
+        });
+        (address, handle)
+    }
+
+    #[test]
+    fn a_phone_is_woken_at_its_last_address_without_waiting_for_the_network_search() {
+        let (addr, phone) = fake_ready_phone();
+        let wake = Wake::default();
+        wake.set_control_port(4455);
+        let started = Instant::now();
+        // Nothing was found by the network search; the last address is enough.
+        wake.ask("phone-1", &[7u8; 32], "pc-id", Some(addr)).unwrap();
+        assert!(started.elapsed() < Duration::from_millis(900), "no waiting: {:?}", started.elapsed());
+        let sent = phone.join().unwrap();
+        assert_eq!((sent["t"].as_str(), sent["pc"].as_str(), sent["port"].as_u64()), (Some("wake"), Some("pc-id"), Some(4455)));
+        let expected = b64(&wake_mac(&[7u8; 32], &[9u8; 16], "pc-id", "phone-1", 4455));
+        assert_eq!(sent["mac"].as_str(), Some(expected.as_str()), "signed for this phone and this PC");
+    }
+
+    #[test]
+    fn a_last_address_that_is_gone_falls_back_to_the_network_search() {
+        // Nothing listens on the old address (refused at once); the search has the phone elsewhere.
+        let dead = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap()
+        };
+        let (addr, phone) = fake_ready_phone();
+        let wake = wake_seeing("phone-1", addr, false);
+        wake.ask("phone-1", &[7u8; 32], "pc-id", Some(dead)).unwrap();
+        phone.join().unwrap();
+        // Neither works: a failure, not a hang.
+        let wake = Wake::default();
+        let started = Instant::now();
+        assert!(wake.ask("phone-1", &[7u8; 32], "pc-id", Some(dead)).is_err());
+        assert!(started.elapsed() < Duration::from_secs(4));
     }
 
     #[test]

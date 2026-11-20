@@ -94,7 +94,9 @@ during that one moment is not caught by a comparison, so the PC's yes is what pr
 
 ### Session (every connection after pairing)
 
-1. phone → PC `{"t":"hello","v":1,"id":<phone id>,"n":b64(nA)}`
+1. phone → PC `{"t":"hello","v":1,"id":<phone id>,"n":b64(nA)}`; it may also carry `"wake":<port>`
+   (the port of its "ready" listener, when it is listening), which the PC keeps with the address
+   the connection came from, to wake the phone later without searching the network
 2. PC → phone `{"t":"welcome","id":<pc id>,"n":b64(nB)}`, or `{"t":"error","code":"unknown_device"}`
 3. Both derive keys from `prk = HKDF-Extract(salt = nA || nB, ikm = pairing_key)`, then
    `HKDF-Expand(prk, info, 32)` with these `info` strings:
@@ -176,6 +178,11 @@ mDNS: instance name = the phone id, port = a TCP port that only answers wake-up 
 3. If the PC is paired and the mac is right, the phone answers `{"t":"ok"}`, starts capturing and
    opens the normal control connection to the address the call came from, at `port`. Otherwise it
    answers `{"t":"error","code":"denied"}`.
+
+Both sides keep their port between runs (the PC in its settings, the phone in its preferences,
+when the port is free), so an address remembered from the last connection (`ip:port`) is usually
+still right after either program restarted. The PC tries the remembered address of the phone's
+listener first and falls back to the mDNS search; the phone does the same with the PC's.
 
 `bye` may carry `"why":"user"` when the person pressed Disconnect on the PC; the phone then stops
 and does not reconnect by itself. A plain `bye` (the PC is closing) lets the phone try again later.

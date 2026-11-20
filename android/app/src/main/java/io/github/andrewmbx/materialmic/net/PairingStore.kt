@@ -81,6 +81,18 @@ class PairingStore(context: Context) {
         prefs.edit().remove("addr_host_$id").remove("addr_port_$id").apply()
     }
 
+    /**
+     * The port the "ready" listener used the first time. It is used again afterwards, so a PC that
+     * remembers where this phone was can wake it without searching the network.
+     */
+    @Synchronized
+    fun wakePort(): Int = prefs.getInt("wake_port", 0)
+
+    @Synchronized
+    fun rememberWakePort(port: Int) {
+        if (prefs.getInt("wake_port", 0) == 0) prefs.edit().putInt("wake_port", port).apply()
+    }
+
     private fun edit(id: String, change: (JSONObject) -> Unit) {
         val array = JSONArray(prefs.getString(KEY_PCS, "[]"))
         for (i in 0 until array.length()) {

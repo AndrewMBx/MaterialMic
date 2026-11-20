@@ -326,6 +326,19 @@ pub struct Advertiser {
 }
 
 impl Advertiser {
+    /// Takes the announcement off the network when the program ends, so phones stop seeing a
+    /// computer that is gone (and do not try an old address first).
+    pub fn goodbye(&self) {
+        let fullname = format!("{}._materialmic._tcp.local.", self.id);
+        if let Ok(done) = self.daemon.unregister(&fullname) {
+            // The goodbye packets go out before this returns, or after a short wait.
+            let _ = done.recv_timeout(Duration::from_millis(400));
+        }
+        if let Ok(done) = self.daemon.shutdown() {
+            let _ = done.recv_timeout(Duration::from_millis(200));
+        }
+    }
+
     /// Announces the computer again under a new name.
     pub fn rename(&self, name: &str) {
         use mdns_sd::ServiceInfo;
@@ -560,7 +573,8 @@ impl App {
             Action::GetVbCable => crate::cable::start(),
             Action::Connect(id) => {
                 if let Some(key) = self.server.store.key_for(&id) {
-                    self.wake.connect(id, key, self.server.store.pc_id());
+                    let known = self.server.store.phone_wake(&id);
+                    self.wake.connect(id, key, self.server.store.pc_id(), known);
                 }
             }
             Action::Disconnect => {
@@ -688,6 +702,13 @@ impl App {
         let alive = self.server.store.qr.lock().unwrap().as_ref().map(|s| !s.expired()).unwrap_or(false);
         if shown && !alive {
             self.qr_open();
+        }
+    }
+
+    /// The program is ending: say goodbye on the network.
+    pub fn say_goodbye(&self) {
+        if let Some(ad) = self.advertiser.lock().unwrap().as_ref() {
+            ad.goodbye();
         }
     }
 

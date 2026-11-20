@@ -18,6 +18,10 @@ pub struct Phone {
     pub uses: u32,
     #[serde(default)]
     pub last_used: u64,
+    /// Where this phone's "ready" listener was last reachable ("ip:port"), told by the phone when
+    /// it connected: waking it can try this at once, without waiting for the network search.
+    #[serde(default)]
+    pub wake: String,
 }
 
 /// One keyboard or mouse shortcut: what it does and which keys trigger it.
@@ -94,6 +98,10 @@ pub struct Settings {
     pub shortcuts: Vec<Shortcut>,
     #[serde(default)]
     pub shortcuts_ready: bool,
+    /// The port the receiver listens on (0: not chosen yet). It is kept between runs so a phone
+    /// that remembers where this PC was finds it again at once after the program restarted.
+    #[serde(default)]
+    pub listen_port: u16,
     /// The close button (X) hides the window and the receiver goes on in the tray; off, it quits.
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
@@ -171,6 +179,7 @@ impl Default for Settings {
             mute_hotkey: DEFAULT_HOTKEY,
             shortcuts: Vec::new(),
             shortcuts_ready: false,
+            listen_port: 0,
             close_to_tray: true,
             pc_name: String::new(),
             theme: 0,
@@ -301,6 +310,38 @@ impl Store {
             }
         }
         let _ = self.save();
+    }
+
+    /// Notes where this phone's "ready" listener can be reached (`ip:port`).
+    pub fn set_phone_wake(&self, id: &str, wake: &str) {
+        {
+            let mut data = self.data.lock().unwrap();
+            match data.phones.iter_mut().find(|p| p.id == id) {
+                Some(phone) if phone.wake != wake => phone.wake = wake.to_string(),
+                _ => return,
+            }
+        }
+        let _ = self.save();
+    }
+
+    /// Where this phone's "ready" listener was last reachable, if known.
+    pub fn phone_wake(&self, id: &str) -> Option<std::net::SocketAddr> {
+        self.data.lock().unwrap().phones.iter().find(|p| p.id == id)?.wake.parse().ok()
+    }
+
+    /// Opens the listening socket on the port used last time, or on a free one (kept for next time).
+    pub fn listen(&self) -> std::io::Result<std::net::TcpListener> {
+        let wanted = self.settings().listen_port;
+        let listener = if wanted != 0 {
+            std::net::TcpListener::bind(("0.0.0.0", wanted)).or_else(|_| std::net::TcpListener::bind("0.0.0.0:0"))?
+        } else {
+            std::net::TcpListener::bind("0.0.0.0:0")?
+        };
+        let port = listener.local_addr()?.port();
+        if port != wanted {
+            let _ = self.update_settings(|s| s.listen_port = port);
+        }
+        Ok(listener)
     }
 
     /// A phone told us it has a new name.
@@ -440,7 +481,7 @@ impl Store {
         {
             let mut data = self.data.lock().unwrap();
             data.phones.retain(|p| p.id != id);
-            data.phones.push(Phone { id: id.into(), name: name.into(), key: hex(key), uses: 0, last_used: 0 });
+            data.phones.push(Phone { id: id.into(), name: name.into(), key: hex(key), uses: 0, last_used: 0, wake: String::new() });
         }
         self.save()
     }
@@ -572,5 +613,51 @@ mod send_tests {
         // The phone's own report takes over again.
         store.see_send_state(&json!({"echo": false, "noise": true}));
         assert_eq!(store.settings().send.shown().get("noise"), Some(&true));
+    }
+}
+
+#[cfg(test)]
+mod listen_tests {
+    use super::*;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("mm-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("receiver.json")
+    }
+
+    #[test]
+    fn the_receiver_listens_on_the_same_port_after_a_restart() {
+        let path = temp("listen");
+        let first = {
+            let store = Store::open(Some(path.clone())).unwrap();
+            store.listen().unwrap().local_addr().unwrap().port()
+        };
+        let store = Store::open(Some(path.clone())).unwrap();
+        assert_eq!(store.settings().listen_port, first, "kept in the settings");
+        let again = store.listen().unwrap();
+        assert_eq!(again.local_addr().unwrap().port(), first, "the phone's remembered address is still right");
+        // The port is taken by someone else: another one is used and kept instead.
+        let other = store.listen().unwrap();
+        let second = other.local_addr().unwrap().port();
+        assert_ne!(second, first);
+        assert_eq!(store.settings().listen_port, second);
+    }
+
+    #[test]
+    fn where_a_phone_can_be_woken_is_remembered() {
+        let path = temp("wake");
+        let key = [3u8; 32];
+        {
+            let store = Store::open(Some(path.clone())).unwrap();
+            store.add_phone("p1", "Galaxy", &key).unwrap();
+            assert_eq!(store.phone_wake("p1"), None);
+            store.set_phone_wake("p1", "192.168.0.7:49321");
+            store.set_phone_wake("nobody", "192.168.0.8:1");
+        }
+        let store = Store::open(Some(path)).unwrap();
+        assert_eq!(store.phone_wake("p1"), Some("192.168.0.7:49321".parse().unwrap()));
+        assert_eq!(store.phone_wake("nobody"), None);
+        assert_eq!(store.phone_wake("p1").map(|a| a.port()), Some(49321));
     }
 }

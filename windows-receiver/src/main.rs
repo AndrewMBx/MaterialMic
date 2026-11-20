@@ -12,7 +12,6 @@ use materialmic::server::{Controller, Server, Stats};
 use materialmic::store::{default_path, Store};
 use serde_json::json;
 use std::io::BufRead;
-use std::net::TcpListener;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -102,7 +101,7 @@ fn main() -> Result<()> {
             ui.show_fake("Galaxy S20 FE", "482913");
         }
     } else {
-        let listener = TcpListener::bind("0.0.0.0:0")?;
+        let listener = store.listen()?;
         let tcp_port = listener.local_addr()?.port();
         // Keep the announcement alive for as long as the program runs.
         let daemon = advertise(&server.display_name(), &store.pc_id(), tcp_port)?;

@@ -268,7 +268,19 @@ class LinkClient(
         }
     }
 
+    /** True if something accepts a connection at `address` (a quick knock; the PC takes it as nothing). */
+    private fun answers(address: InetSocketAddress): Boolean = try {
+        Lan.tcp().use { it.connect(address, KNOCK_MS) }
+        true
+    } catch (e: Exception) {
+        false
+    }
+
     private fun findPc(): InetSocketAddress? {
+        // Where the PC was the last time: the receiver keeps its port between runs, so after a restart
+        // it is usually still right, and knocking there is much faster than the network search.
+        val stored = store.lastAddress(pc.id)
+        var nextKnock = 0L
         val discovery = Discovery(context)
         discovery.start()
         // Android's search usually answers in a second or two; if not, ask the network ourselves too.
@@ -280,6 +292,11 @@ class LinkClient(
             while (!stopped && System.currentTimeMillis() < deadline) {
                 discovery.found.value[pc.id]?.let { return InetSocketAddress(it.host, it.port) }
                 probe.found?.let { return it }
+                val now = System.currentTimeMillis()
+                if (stored != null && now >= nextKnock) {
+                    nextKnock = now + KNOCK_EVERY_MS
+                    if (answers(stored)) return stored
+                }
                 if (!probing && System.currentTimeMillis() - begin > 1_500) {
                     probing = true
                     probe.start()
@@ -314,7 +331,11 @@ class LinkClient(
                 output,
                 JSONObject().put("t", "hello").put("v", 1)
                     .put("id", store.phoneId).put("name", store.phoneName).put("n", nPhone.toB64())
-                    .put("prev", (lastDrop + if (Diag.mic.isEmpty()) "" else " | " + Diag.mic).take(400)),
+                    .put("prev", (lastDrop + if (Diag.mic.isEmpty()) "" else " | " + Diag.mic).take(400))
+                    .also { hello ->
+                        // Where this phone can be woken from the PC (when it is listening for that).
+                        WakeListener.wakePortInUse(store).takeIf { it > 0 }?.let { hello.put("wake", it) }
+                    },
             )
             val welcome = Wire.read(input)
             check(welcome.optString("t") == "welcome") { welcome.optString("code", "error") }
@@ -547,6 +568,8 @@ class LinkClient(
         const val DISCOVERY_MS = 8_000L
         const val CONNECT_MS = 4_000
         const val REMEMBERED_CONNECT_MS = 1_500
+        const val KNOCK_MS = 400
+        const val KNOCK_EVERY_MS = 1_000L
         const val PING_MS = 3_000L
         const val DEAD_MS = 10_000L
         const val STALL_MS = 2_000L
