@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.116] - 2026-11-21
+
+### Windows (0.0.99)
+- **The receiver is light again:** strong isolation (DeepFilterNet3) added about 25 MB (its model and the
+  code that runs it) to everybody's receiver. The usual `MaterialMic-Receiver.exe` and
+  `MaterialMic-Setup.exe` are now built without it and the switch is not shown there. The same program
+  with strong isolation inside is published as `MaterialMic-Receiver-Strong.exe` and
+  `MaterialMic-Setup-Strong.exe` (the experiment can still be tested; installing either one updates the other).
+
 ## [0.0.115] - 2026-11-20
 
 ### Windows (0.0.98)

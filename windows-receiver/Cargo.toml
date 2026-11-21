@@ -1,6 +1,6 @@
 [package]
 name = "materialmic-receiver"
-version = "0.0.98"
+version = "0.0.99"
 edition = "2021"
 license = "Apache-2.0"
 description = "Material Mic receiver: plays the phone's microphone on a Windows output (for example VB-CABLE)."
@@ -18,9 +18,9 @@ name = "materialmic-setup"
 path = "src/setup_main.rs"
 
 [features]
-# Strong isolation (DeepFilterNet3). The receiver has it; the installer is built without it (`--no-default-features`),
-# so it does not carry the model and the code that runs it.
-default = ["deep"]
+# Strong isolation (DeepFilterNet3): about 25 MB of model and code. Only the "strong" build has it
+# (`--features deep`); the usual receiver and the installer are built without it.
+default = []
 deep = ["dep:deep-filter-rt", "dep:ndarray"]
 
 [dependencies]

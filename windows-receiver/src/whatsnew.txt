@@ -1,3 +1,3 @@
 Conecta bem mais rápido depois de fechar e abrir o app, e ao conectar pelo PC | Connects much faster after closing and reopening the app, and when connecting from the PC
 O áudio para o cabo virtual volta sozinho se parar de sair (não precisa mais reiniciar o app) | Audio to the virtual cable comes back by itself if it stops (no need to restart the app)
-Novo (experimental): Isolamento forte em Áudio > Avançado > Limpeza | New (experimental): Strong isolation in Audio > Advanced > Cleaning
+O receptor voltou a ser leve (o Isolamento forte ficou numa versão separada, "-Strong") | The receiver is light again (Strong isolation is now a separate "-Strong" version)

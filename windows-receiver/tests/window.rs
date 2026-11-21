@@ -1308,6 +1308,7 @@ fn a_saved_setting_is_renamed_with_the_pencil_in_its_row() {
     save(&screen, "rename_after_close");
 }
 
+#[cfg(feature = "deep")]
 #[test]
 fn strong_isolation_is_a_switch_on_the_advanced_cleaning_tab() {
     use materialmic::fx::FxSet;
@@ -1331,4 +1332,19 @@ fn strong_isolation_is_a_switch_on_the_advanced_cleaning_tab() {
     on.ui.set_audio_tab_for_tests(3);
     settle(&mut on);
     save(&on, "cleaning_deep_on");
+}
+
+#[cfg(not(feature = "deep"))]
+#[test]
+fn the_usual_build_has_no_strong_isolation_switch() {
+    use materialmic::fx::FxSet;
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.advanced = true;
+    let mut screen = Screen::new(snap);
+    screen.ui.set_page_for_tests(1);
+    screen.ui.set_audio_tab_for_tests(3);
+    settle(&mut screen);
+    save(&screen, "cleaning_without_deep");
+    let got = screen.click((656.0, 352.0));
+    assert!(got.iter().all(|a| !matches!(a, Action::Fx(FxSet::Deep(_)))), "nothing to switch");
 }

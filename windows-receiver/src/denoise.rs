@@ -11,6 +11,10 @@ use nnnoiseless::DenoiseState;
 use std::collections::VecDeque;
 use std::sync::mpsc;
 
+/// Whether this program has strong isolation inside it. It is a build option: with it the program is
+/// about 25 MB bigger (the model and the code that runs it), so the usual build leaves it out.
+pub const STRONG: bool = cfg!(feature = "deep");
+
 const BLOCK: usize = nnnoiseless::FRAME_SIZE; // 480 samples = 10 ms at 48 kHz
 
 /// What one channel's model is: DeepFilterNet3, or nothing when the program is built without it (the

@@ -25,7 +25,11 @@ jobs:
         with:
           workspaces: windows-receiver
       - name: Test
-        run: set -o pipefail; cargo test 2>&1 | tee test.log
+        run: |
+          set -o pipefail
+          cargo test 2>&1 | tee test.log
+          # The build with strong isolation: the tests about it (the whole run would take too long).
+          cargo test --features deep -- deep strong 2>&1 | tee -a test.log
       - name: Report test errors
         if: failure()
         run: |
@@ -46,9 +50,14 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo build --release --bin materialmic-receiver 2>&1 | tee build.log
-          # The installer is built without strong isolation (its 8 MB model and the code that runs it): it does not use them.
-          cargo build --release --bin materialmic-setup --no-default-features 2>&1 | tee -a build.log
+          mkdir -p target/dist target/installer
+          # The usual receiver and the installer: no strong isolation (about 25 MB of model and code).
+          cargo build --release --bin materialmic-receiver --bin materialmic-setup 2>&1 | tee build.log
+          cp target/release/materialmic-receiver.exe target/dist/MaterialMic-Receiver.exe
+          cp target/release/materialmic-setup.exe target/dist/setup-stub.exe
+          # The same receiver with strong isolation inside.
+          cargo build --release --bin materialmic-receiver --features deep 2>&1 | tee -a build.log
+          cp target/release/materialmic-receiver.exe target/dist/MaterialMic-Receiver-Strong.exe
       - name: Report build errors
         if: failure()
         shell: bash
@@ -58,17 +67,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: materialmic-receiver-windows
-          path: windows-receiver/target/release/materialmic-receiver.exe
+          path: windows-receiver/target/dist/MaterialMic-Receiver.exe
 
-      # The installer is the setup program with the receiver appended to it (see src/setup.rs).
-      - name: Build the installer
+      # An installer is the setup program with the receiver appended to it (see src/setup.rs).
+      - name: Build the installers
         id: installer
         continue-on-error: true
         shell: bash
         run: |
-          mkdir -p target/installer
-          cargo run --release --no-default-features --example pack_setup -- target/release/materialmic-setup.exe target/release/materialmic-receiver.exe target/installer/MaterialMic-Setup.exe
-          ls -l target/installer/
+          cargo build --release --example pack_setup 2>&1 | tail -3
+          cargo run --release --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver.exe target/installer/MaterialMic-Setup.exe
+          cargo run --release --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver-Strong.exe target/installer/MaterialMic-Setup-Strong.exe
+          ls -l target/dist target/installer
 
       - name: Publish the .exe to the windows-latest release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -77,11 +87,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
-          cp target/release/materialmic-receiver.exe MaterialMic-Receiver.exe
           gh release delete windows-latest --cleanup-tag --yes || true
-          files=(MaterialMic-Receiver.exe)
-          if [ -f target/installer/MaterialMic-Setup.exe ]; then files+=(target/installer/MaterialMic-Setup.exe); fi
+          files=(target/dist/MaterialMic-Receiver.exe target/dist/MaterialMic-Receiver-Strong.exe)
+          for f in target/installer/MaterialMic-Setup.exe target/installer/MaterialMic-Setup-Strong.exe; do
+            if [ -f "$f" ]; then files+=("$f"); fi
+          done
           gh release create windows-latest --prerelease \
             --title "Windows receiver ${version} (latest build)" \
-            --notes "Latest build of the Windows receiver. MaterialMic-Setup.exe installs it (Start menu, Installed apps); MaterialMic-Receiver.exe runs on its own." \
+            --notes "Latest build of the Windows receiver. MaterialMic-Setup.exe installs it (Start menu, Installed apps); MaterialMic-Receiver.exe runs on its own. The -Strong files are the same with the experimental strong isolation inside (about 25 MB bigger)." \
             "${files[@]}"

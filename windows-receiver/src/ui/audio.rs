@@ -1112,8 +1112,10 @@ impl Frame<'_> {
         let p = self.pal;
         let pad = 22.0;
         let lines_n = self.cv.wrap(t.supp_hint, panel.w - 2.0 * pad, 13.0, Weight::Regular).len().min(3) as f32;
-        let deep_lines = self.cv.wrap(t.deep_hint, panel.w - 2.0 * pad, 12.0, Weight::Regular).len().min(3) as f32;
-        let panel = Rect::new(panel.x, panel.y, panel.w, (18.0 + 36.0 + 14.0 + 19.0 * lines_n + 26.0 + 28.0 + 26.0 + 22.0 + 32.0 + 8.0 + 17.0 * deep_lines + 8.0).min(panel.h));
+        let strong = crate::denoise::STRONG;
+        let deep_lines = if strong { self.cv.wrap(t.deep_hint, panel.w - 2.0 * pad, 12.0, Weight::Regular).len().min(3) as f32 } else { 0.0 };
+        let deep_room = if strong { 22.0 + 32.0 + 8.0 + 17.0 * deep_lines } else { 0.0 };
+        let panel = Rect::new(panel.x, panel.y, panel.w, (18.0 + 36.0 + 14.0 + 19.0 * lines_n + 26.0 + 28.0 + 26.0 + deep_room + 8.0).min(panel.h));
         self.card(panel);
         let ic = Rect::new(panel.x + pad, panel.y + 18.0, 36.0, 36.0);
         self.cv.fill_rrect(ic, 13.0, p.primary_container);
@@ -1131,7 +1133,10 @@ impl Frame<'_> {
         }
         let shown = self.held(id("fx-strength-adv"), fx.strength);
         self.text(&format!("{}%", (shown * 100.0).round()), panel.right() - pad, sl.cy(), 16.0, Weight::Semi, p.primary, Align::Right);
-        // Strong isolation (experimental).
+        // Strong isolation (experimental): only in the build that has it.
+        if !strong {
+            return;
+        }
         let row = Rect::new(panel.x + pad, sl.bottom() + 22.0, panel.w - 2.0 * pad, 32.0);
         self.cv.line(row.x, row.y - 11.0, row.right(), row.y - 11.0, 1.0, with_alpha(p.outline, 90));
         if let Some(v) = self.switch_row("fx-deep", row, t.deep_title, fx.deep, true) {
