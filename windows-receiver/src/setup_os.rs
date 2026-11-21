@@ -198,7 +198,7 @@ fn parts() -> Result<(Vec<u8>, Vec<u8>), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let file = std::fs::read(&me).map_err(|e| e.to_string())?;
     if let Some((stub, payload)) = split_payload(&file) {
-        return Ok((stub.to_vec(), payload.to_vec()));
+        return Ok((stub.to_vec(), payload));
     }
     let dir = me.parent().map(|d| d.to_path_buf()).unwrap_or_default();
     for name in [EXE_NAME, "materialmic-receiver.exe"] {
@@ -492,7 +492,7 @@ pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcom
     reg::set_str(KEY, "URLInfoAbout", "https://github.com/AndrewMBx/MaterialMic");
     reg::set_dword(KEY, "NoModify", 1);
     reg::set_dword(KEY, "NoRepair", 1);
-    reg::set_dword(KEY, "EstimatedSize", ((payload.len() + stub.len()) / 512) as u32);
+    reg::set_dword(KEY, "EstimatedSize", ((payload.len() + stub.len()) / 1024) as u32);
     reg::delete_tree(OLD_KEY);
 
     // Optional extras: kept as they are unless the person chose (a path that moved is rewritten).

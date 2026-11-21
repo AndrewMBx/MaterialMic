@@ -44,7 +44,11 @@ jobs:
           workspaces: windows-receiver
       - name: Build
         shell: bash
-        run: set -o pipefail; cargo build --release 2>&1 | tee build.log
+        run: |
+          set -o pipefail
+          cargo build --release --bin materialmic-receiver 2>&1 | tee build.log
+          # The installer is built without strong isolation (its 8 MB model and the code that runs it): it does not use them.
+          cargo build --release --bin materialmic-setup --no-default-features 2>&1 | tee -a build.log
       - name: Report build errors
         if: failure()
         shell: bash
@@ -63,7 +67,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/installer
-          cargo run --release --example pack_setup -- target/release/materialmic-setup.exe target/release/materialmic-receiver.exe target/installer/MaterialMic-Setup.exe
+          cargo run --release --no-default-features --example pack_setup -- target/release/materialmic-setup.exe target/release/materialmic-receiver.exe target/installer/MaterialMic-Setup.exe
           ls -l target/installer/
 
       - name: Publish the .exe to the windows-latest release

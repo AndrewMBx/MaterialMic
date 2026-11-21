@@ -5,6 +5,7 @@
 //! The experimental "strong isolation" swaps RNNoise for DeepFilterNet3 (`deep-filter-rt`), which
 //! copes better with noise that changes (keys, music, a television) and costs more processor.
 
+#[cfg(feature = "deep")]
 use deep_filter_rt::tract::{DfParams, DfTract, RuntimeParams};
 use nnnoiseless::DenoiseState;
 use std::collections::VecDeque;
@@ -12,9 +13,16 @@ use std::sync::mpsc;
 
 const BLOCK: usize = nnnoiseless::FRAME_SIZE; // 480 samples = 10 ms at 48 kHz
 
+/// What one channel's model is: DeepFilterNet3, or nothing when the program is built without it (the
+/// installer has no use for it and does not carry its 8 MB model and the code that runs it).
+#[cfg(feature = "deep")]
+type Model = DfTract;
+#[cfg(not(feature = "deep"))]
+type Model = ();
+
 /// DeepFilterNet3, one model per channel, working in 10 ms blocks like RNNoise.
 struct Deep {
-    models: Vec<DfTract>,
+    models: Vec<Model>,
     input: Vec<Vec<f32>>,
     output: Vec<VecDeque<f32>>,
     /// The strength the models were last set for.
@@ -22,7 +30,7 @@ struct Deep {
 }
 
 impl Deep {
-    fn new(models: Vec<DfTract>) -> Self {
+    fn new(models: Vec<Model>) -> Self {
         let n = models.len();
         Self { models, input: vec![Vec::new(); n], output: vec![VecDeque::new(); n], set_for: -1.0 }
     }
@@ -33,6 +41,12 @@ impl Deep {
         if strength >= 0.999 { 100.0 } else { 60.0 * strength * strength }
     }
 
+    #[cfg(not(feature = "deep"))]
+    fn process(&mut self, samples: &[f32], _channels: usize, _strength: f32) -> Vec<f32> {
+        samples.to_vec()
+    }
+
+    #[cfg(feature = "deep")]
     fn process(&mut self, samples: &[f32], channels: usize, strength: f32) -> Vec<f32> {
         if (strength - self.set_for).abs() > 1e-4 {
             self.set_for = strength;
@@ -68,7 +82,15 @@ impl Deep {
 }
 
 /// Loads the models away from the audio thread: reading and preparing them takes a moment.
-fn load_deep(channels: usize) -> mpsc::Receiver<Option<Vec<DfTract>>> {
+#[cfg(not(feature = "deep"))]
+fn load_deep(_channels: usize) -> mpsc::Receiver<Option<Vec<Model>>> {
+    let (tx, rx) = mpsc::channel();
+    let _ = tx.send(None);
+    rx
+}
+
+#[cfg(feature = "deep")]
+fn load_deep(channels: usize) -> mpsc::Receiver<Option<Vec<Model>>> {
     let (tx, rx) = mpsc::channel();
     let _ = std::thread::Builder::new().name("deepfilter-load".into()).spawn(move || {
         let models: Option<Vec<DfTract>> = (0..channels)
@@ -83,7 +105,7 @@ pub struct Denoiser {
     /// Strong isolation asked for (DeepFilterNet3 instead of RNNoise).
     deep_wanted: bool,
     deep: Option<Deep>,
-    loading: Option<mpsc::Receiver<Option<Vec<DfTract>>>>,
+    loading: Option<mpsc::Receiver<Option<Vec<Model>>>>,
     /// The models could not be loaded: RNNoise stays.
     deep_failed: bool,
     states: [Box<DenoiseState<'static>>; 2],
@@ -249,7 +271,7 @@ mod lag {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "deep"))]
 mod deep {
     use super::*;
 

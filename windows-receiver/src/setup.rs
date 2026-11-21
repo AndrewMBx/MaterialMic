@@ -22,20 +22,23 @@ pub const MARGIN: f32 = 110.0;
 const LOGO_AT: (f32, f32) = (112.0, 124.0);
 
 /// The words at the end of a setup file that has the receiver appended to it.
-const MAGIC: &[u8; 8] = b"MMSETUP1";
+const MAGIC: &[u8; 8] = b"MMSETUP2";
 
-/// Appends `payload` to `setup`: `setup | payload | length (8 bytes) | MAGIC`.
+/// Appends `payload` (squeezed) to `setup`: `setup | squeezed payload | length of that (8 bytes) | MAGIC`.
+/// The receiver is mostly code and a neural network, which shrink to about half.
 pub fn join_payload(setup: &[u8], payload: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(setup.len() + payload.len() + 16);
+    let squeezed = miniz_oxide::deflate::compress_to_vec(payload, 9);
+    let mut out = Vec::with_capacity(setup.len() + squeezed.len() + 16);
     out.extend_from_slice(setup);
-    out.extend_from_slice(payload);
-    out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+    out.extend_from_slice(&squeezed);
+    out.extend_from_slice(&(squeezed.len() as u64).to_le_bytes());
     out.extend_from_slice(MAGIC);
     out
 }
 
-/// Splits a setup file into the program and the receiver appended to it (None if nothing is).
-pub fn split_payload(file: &[u8]) -> Option<(&[u8], &[u8])> {
+/// Splits a setup file into the program and the receiver appended to it, unsqueezed (None if
+/// nothing is appended, or it does not come out right).
+pub fn split_payload(file: &[u8]) -> Option<(&[u8], Vec<u8>)> {
     let n = file.len();
     if n < 16 || &file[n - 8..] != MAGIC {
         return None;
@@ -45,7 +48,8 @@ pub fn split_payload(file: &[u8]) -> Option<(&[u8], &[u8])> {
     if len == 0 || len > end {
         return None;
     }
-    Some((&file[..end - len], &file[end - len..end]))
+    let payload = miniz_oxide::inflate::decompress_to_vec(&file[end - len..end]).ok()?;
+    Some((&file[..end - len], payload))
 }
 
 /// How the version being installed compares with what is on the PC.

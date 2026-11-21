@@ -1,6 +1,6 @@
 [package]
 name = "materialmic-receiver"
-version = "0.0.97"
+version = "0.0.98"
 edition = "2021"
 license = "Apache-2.0"
 description = "Material Mic receiver: plays the phone's microphone on a Windows output (for example VB-CABLE)."
@@ -17,6 +17,12 @@ path = "src/main.rs"
 name = "materialmic-setup"
 path = "src/setup_main.rs"
 
+[features]
+# Strong isolation (DeepFilterNet3). The receiver has it; the installer is built without it (`--no-default-features`),
+# so it does not carry the model and the code that runs it.
+default = ["deep"]
+deep = ["dep:deep-filter-rt", "dep:ndarray"]
+
 [dependencies]
 aes-gcm = "0.10"
 anyhow = "1"
@@ -30,14 +36,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 nnnoiseless = { version = "0.5", default-features = false }
 # The experimental "strong isolation": DeepFilterNet3 with its model inside (MIT or Apache-2.0), pure Rust on the CPU.
-deep-filter-rt = "0.2.0"
-ndarray = "0.17"
+deep-filter-rt = { version = "0.2.0", optional = true }
+ndarray = { version = "0.17", optional = true }
 ab_glyph = { version = "0.2", default-features = false, features = ["std"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 sha2 = "0.10"
 hmac = "0.12"
 qrcode = { version = "0.14", default-features = false }
 if-addrs = "0.13"
+miniz_oxide = "0.8"
 
 [target.'cfg(windows)'.build-dependencies]
 # Puts the icon (assets/icon.ico) and the version into the exe, for the Start menu, the taskbar and the installed apps.

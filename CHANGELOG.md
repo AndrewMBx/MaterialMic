@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.115] - 2026-11-20
+
+### Windows (0.0.98)
+- **Smaller installer:** the receiver is stored squeezed inside `MaterialMic-Setup.exe`, and the setup
+  program itself is built without strong isolation's model and code (it does not use them). The installer
+  was about 48 MB; it is now roughly half of that. The installed `Uninstall.exe` shrinks the same way.
+- **"Installed apps" showed twice the real size** (the size was divided by 512 instead of 1024).
+- Where the size comes from: strong isolation (DeepFilterNet3) is about three quarters of the receiver
+  (its 8 MB model plus the code that runs it); without it the receiver is around 8 MB.
+
 ## [0.0.114] - 2026-11-19
 
 ### Windows (0.0.97)

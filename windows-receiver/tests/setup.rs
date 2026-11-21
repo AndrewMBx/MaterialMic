@@ -129,9 +129,27 @@ fn the_receiver_appended_to_the_setup_is_found_again() {
     let file = join_payload(&setup, &receiver);
     let (a, b) = split_payload(&file).unwrap();
     assert_eq!(a, &setup[..]);
-    assert_eq!(b, &receiver[..]);
+    assert_eq!(b, receiver);
     assert!(split_payload(&setup).is_none());
     assert!(split_payload(&[0u8; 40]).is_none());
+}
+
+#[test]
+fn the_receiver_goes_into_the_setup_squeezed() {
+    let setup = vec![7u8; 1000];
+    let receiver: Vec<u8> = (0..200_000u32).map(|i| ((i / 7) % 13) as u8).collect();
+    let file = join_payload(&setup, &receiver);
+    assert!(file.len() < setup.len() + receiver.len() / 2, "the appended receiver is squeezed");
+    let (a, b) = split_payload(&file).unwrap();
+    assert_eq!(a, &setup[..]);
+    assert_eq!(b, receiver);
+    // A damaged payload is not taken for a receiver.
+    let mut bad = file.clone();
+    let at = setup.len() + 20;
+    bad[at] ^= 0xff;
+    bad[at + 1] ^= 0xff;
+    bad[at + 2] ^= 0xff;
+    assert!(split_payload(&bad).map(|(_, p)| p != receiver).unwrap_or(true));
 }
 
 #[test]
