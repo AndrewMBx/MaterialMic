@@ -16,7 +16,7 @@ p { margin: 0 0 24px; color: var(--soft); }
 
 /* ----- the landing page ----- */
 body.home { display: block; min-height: 0; }
-.home a { color: var(--primary); }
+.home a:not(.button) { color: var(--primary); }
 .top { display: flex; justify-content: space-between; align-items: center; width: min(1040px, 100% - 32px); margin: 0 auto; padding: 16px 0; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--fg) !important; text-decoration: none; }
 .mark.small { width: 28px; height: 28px; margin: 0; }
@@ -44,3 +44,5 @@ body.home { display: block; min-height: 0; }
 .notes p { font-size: 14px; margin: 0 0 14px; }
 footer { text-align: center; padding: 24px 16px 40px; color: var(--soft); font-size: 14px; }
 footer a { color: var(--primary); text-decoration: none; }
+.logo { width: 112px; height: 112px; filter: drop-shadow(0 10px 24px rgba(0,0,0,.3)); }
+.brand img { border-radius: 8px; }
