@@ -1,0 +1,142 @@
+name: Release
+
+# Publishes a version: push a tag like v0.1.0 (it must match the versions in
+# android/app/build.gradle.kts and windows-receiver/Cargo.toml) and this builds the phone app and the
+# Windows files and puts them in one GitHub release, with the notes from CHANGELOG.md.
+#
+# Secrets (Settings > Secrets and variables > Actions), for the Android release key:
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them the APK is signed with the public debug key (fine for a trial, not for the public).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: The tag, the app and the changelog agree
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          android=$(grep -m1 versionName android/app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          windows=$(grep -m1 '^version' windows-receiver/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          echo "tag $version, android $android, windows $windows"
+          [ "$android" = "$version" ] || { echo "::error::Android versionName is $android, the tag is $version"; exit 1; }
+          [ "$windows" = "$version" ] || { echo "::error::Cargo.toml version is $windows, the tag is $version"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows-receiver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows-receiver
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p target/dist target/installer
+          cargo build --release --locked --bin materialmic-receiver --bin materialmic-setup
+          cp target/release/materialmic-receiver.exe target/dist/MaterialMic-Receiver.exe
+          cp target/release/materialmic-setup.exe target/dist/setup-stub.exe
+          # The same receiver with the experimental strong isolation inside.
+          cargo build --release --locked --bin materialmic-receiver --features deep
+          cp target/release/materialmic-receiver.exe target/dist/MaterialMic-Receiver-Strong.exe
+      - name: Installers
+        shell: bash
+        run: |
+          cargo run --release --locked --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver.exe target/installer/MaterialMic-Setup.exe
+          cargo run --release --locked --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver-Strong.exe target/installer/MaterialMic-Setup-Strong.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-files
+          if-no-files-found: error
+          path: |
+            windows-receiver/target/dist/MaterialMic-Receiver.exe
+            windows-receiver/target/dist/MaterialMic-Receiver-Strong.exe
+            windows-receiver/target/installer/MaterialMic-Setup.exe
+            windows-receiver/target/installer/MaterialMic-Setup-Strong.exe
+
+  android:
+    needs: check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "MM_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No release key in the secrets: the APK is signed with the public debug key."
+          fi
+      - name: Build
+        env:
+          MM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MM_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease testDebugUnitTest --stacktrace
+          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/MaterialMic.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-file
+          if-no-files-found: error
+          path: ${{ runner.temp }}/MaterialMic.apk
+
+  publish:
+    needs: [check, windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          cd dist
+          sha256sum MaterialMic* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cd ..
+          # This version's section of the changelog is the release notes.
+          awk -v v="## [$VERSION]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "### Which file?"
+            echo "- **MaterialMic-Setup.exe**: installs the Windows app (Start menu, Installed apps). **MaterialMic-Receiver.exe** is the same app without the installer."
+            echo "- **MaterialMic.apk**: the Android app."
+            echo "- The **-Strong** files are the same Windows app with the experimental DeepFilterNet3 noise cleaning inside (about 25 MB bigger)."
+            echo "- **SHA256SUMS.txt**: checksums of the files."
+          } >> notes.md
+          flags=""
+          case "$VERSION" in 0.0.*|*-*) flags="--prerelease" ;; esac
+          gh release create "v$VERSION" $flags --title "Material Mic $VERSION" --notes-file notes.md dist/*

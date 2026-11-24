@@ -1,69 +1,70 @@
-# Architecture (draft, 0.0.x)
+# Architecture
 
-This is a design sketch, not a specification. Anything marked **TBD** is undecided.
+How Material Mic is put together today (`0.0.x`). The wire format is in [`PROTOCOL.md`](PROTOCOL.md).
 
 ## Components
 
 ```
- Android app                         Windows receiver                    Windows apps
-┌──────────────────┐   Wi-Fi/USB/BT  ┌─────────────────────┐  virtual   ┌────────────┐
-│ capture (mic)    │ ──────────────▶ │ receive + decrypt   │  device    │ Discord,   │
-│ Opus encode      │   encrypted     │ jitter buffer       │ ─────────▶ │ OBS, games │
-│ foreground svc   │   audio frames  │ Opus decode         │            │ ...        │
-│ M3 Expressive UI │                 │ output backend      │            └────────────┘
-└──────────────────┘                 └─────────────────────┘
+ Android app                          Windows receiver                     Windows apps
+┌───────────────────┐   Wi-Fi (LAN)  ┌──────────────────────┐   virtual   ┌─────────────┐
+│ capture (mic)     │ ─────────────▶ │ decrypt, jitter buf. │   cable     │ Discord,    │
+│ Opus encode       │  encrypted UDP │ Opus decode          │ ──────────▶ │ OBS, games  │
+│ foreground service│ ◀───────────── │ voice: RNNoise, EQ,  │ (VB-CABLE)  │ ...         │
+│ M3 Expressive UI  │ TCP: control   │ gate, compressor     │             └─────────────┘
+└───────────────────┘                │ tray app, native UI  │
+                                     └──────────────────────┘
 ```
 
-## Android app
+## Android app (`android/`)
 
-- Kotlin + Jetpack Compose, Material 3 Expressive theme (check the current
-  `androidx.compose.material3` release for the Expressive APIs before pinning a version).
-- Microphone capture with `AudioRecord`, 48 kHz mono, in a foreground service of
-  type `microphone` so capture continues with the screen off.
-- Opus encoding, 20 ms frames (library choice **TBD**).
-- Settings: gain, noise suppression, quality. All free.
+- Kotlin and Jetpack Compose, Material 3 Expressive.
+- Microphone capture with `AudioRecord` (48 kHz) in a foreground service of type `microphone`, so it
+  continues with the screen off. Opus encoding with `MediaCodec`.
+- Finds the PC with mDNS (`_materialmic._tcp`), and listens (`_materialmic-phone._tcp`) for the PC's
+  request to connect when *Ready for the PC* is on, so the PC can start a session from its side.
+- Settings and the voice (noise cleaning, equalizer, gate, compressor) live on the phone and are kept in
+  sync with the PC.
 
-## Connection
+## Windows receiver (`windows-receiver/`)
 
-| Transport | Idea |
+- One Rust program: a tray app with a native Win32 window drawn in software (`tiny-skia`), no web view.
+- Receives and decrypts the audio, runs a jitter buffer, decodes Opus, applies the voice chain (RNNoise
+  noise suppression, equalizer, gate, compressor, automatic volume), and plays it with WASAPI (`cpal`)
+  on a chosen output device. The output is supervised and restarts itself if it stops.
+- Optionally, in the `-Strong` build only, DeepFilterNet3 replaces RNNoise (`--features deep`).
+- Announces itself with mDNS and keeps its port between runs, so the phone's remembered address stays
+  valid; it can also wake a paired phone that is *Ready for the PC*.
+- The installer is the same program with the receiver inside (see `src/setup.rs`).
+
+## Connection and privacy
+
+| Transport | State |
 | --- | --- |
-| Wi-Fi | UDP audio frames on the local network. Discovery via mDNS/NSD (service name **TBD**), so no IP typing. |
-| USB | `adb reverse` or equivalent so no IP is needed. Requires USB debugging (**TBD**: look at AOA as an alternative). |
-| Bluetooth | RFCOMM stream. Higher latency, but needs no shared network. |
+| Wi-Fi (same local network) | Works: mDNS discovery, TCP for control, UDP for audio |
+| USB | Not built yet (idea: `adb reverse`, so no IP is needed) |
+| Bluetooth | Not built yet (higher latency, but needs no shared network) |
 
-### Pairing and privacy
+- First connection: a QR code from the PC (or a 6-digit code compared on both screens) pairs them with
+  a P-256 key exchange. Control messages and audio are encrypted with AES-256-GCM using keys derived from
+  it. The phone remembers the PC and reconnects automatically on the same network.
+- Connecting over the internet is out of scope; it would need a relay.
 
-- First connection: the PC shows a QR code holding the PC address, port and a one-time
-  secret. The phone scans it.
-- The shared secret derives a session key; audio frames are authenticated and encrypted
-  (algorithm **TBD**, an AEAD such as AES-GCM or ChaCha20-Poly1305).
-- The phone remembers the PC and reconnects automatically on the same network.
-- Connecting over the open internet is out of scope for now; it would need a relay.
+## Virtual microphone
 
-## Windows receiver
+Windows only loads drivers signed through Microsoft, and a new audio driver needs a paid EV code-signing
+certificate. So the receiver plays into **VB-CABLE**, a signed virtual audio cable by VB-Audio, and apps
+use its "CABLE Output" as a microphone. It is not bundled: the installer and the app download the official
+package when it is missing. A dedicated Material Mic driver is a possible future step, not a current goal
+(see [`../driver/README.md`](../driver/README.md)).
 
-- Tray application: lists paired phones, shows status, level meter and settings.
-- Stack **TBD** (candidates: .NET with WinUI or WinForms, or Tauri). Whatever is chosen
-  must be able to open a WASAPI render stream on a chosen device.
-- **Output backends**, selectable by the user:
-  1. **VB-CABLE** (default). The receiver plays decoded audio into the "CABLE Input"
-     render device; apps pick "CABLE Output" as their microphone. Not bundled.
-  2. **Virtual Mic Driver** (experimental). Depends on whether audio can be fed into the
-     virtual microphone. The stock driver documentation does not describe a way to do
-     it, so this is research, not a promise.
+## What other phone-as-mic apps get wrong, and what is done about it
 
-## Driver
-
-No driver is built in this project yet. See [`../driver/README.md`](../driver/README.md).
-
-## Known pain points in existing apps, and the planned answer
-
-| Pain point | Plan |
+| Pain point | Answer |
 | --- | --- |
-| Typing the IP every time | mDNS discovery, QR pairing, auto-reconnect |
-| Drops, "connected but silent" | Heartbeats, reconnect with backoff, clear status in both apps |
-| Delay and gaps | Jitter buffer, small fixed frame size, USB as the low-latency option |
-| Paid volume / quality options and ads | All settings free, no ads |
-| Three separate installs | One phone app plus one PC app |
+| Typing the IP every time | mDNS discovery, QR pairing, automatic reconnection (from either side) |
+| Drops, "connected but silent" | Heartbeats, reconnection, a supervised audio output, clear status on both sides |
+| Delay and gaps | Jitter buffer, small frames, a low-latency mode |
+| Paid volume or quality options, ads | Everything is free, no ads |
+| Three separate installs | One phone app and one PC installer |
 | Dated interface | Material 3 Expressive |
-| Battery drain | Foreground service tuned for low power, quality presets |
+| Heavy PC client | A 4 MB native program that idles at almost no processor use |

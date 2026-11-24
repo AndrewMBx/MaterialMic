@@ -40,19 +40,40 @@ The receiver's text is set in **Inter** (Regular and SemiBold, subset), Copyrigh
 Inter Project Authors, SIL Open Font License 1.1. License text:
 `windows-receiver/assets/fonts/LICENSE-Inter.txt`. <https://rsms.me/inter/>
 
+## Android libraries and icons
+
+- **Jetpack Compose, Material 3 (Material Design 3 Expressive), AndroidX and Kotlin coroutines**, by Google
+  and JetBrains, Apache-2.0.
+- **Material icons** by Google (Apache-2.0): several of the phone app's icons (for example check, add,
+  delete, edit and back) are Google's Material icons as vector drawables.
+  <https://github.com/google/material-design-icons>
+- **JmDNS** (mDNS discovery on the phone), Apache-2.0. <https://github.com/jmdns/jmdns>
+- **Google code scanner** (`com.google.android.gms:play-services-code-scanner`, ML Kit), used to read the
+  pairing QR code. This one is **not open source**: it is a Google Play services component under Google's
+  own terms (<https://developers.google.com/ml-kit/terms>), downloaded by Play services, not bundled in the
+  APK. Phones without Google Play services cannot use the in-app scanner (they can still pair by comparing
+  the 6-digit code, or open the QR code with the camera app).
+
+"Material Design" and "Material You" are Google's names for its design system. Material Mic follows
+that design language, is not made or endorsed by Google, and "Material" in its name refers to it.
+
 ## Rust libraries (receiver)
 
-Used under their own licenses (MIT, Apache-2.0 or BSD): `tiny-skia` (software 2D drawing),
-`ab_glyph` (font outlines), `windows-sys` (Windows API), `cpal` (audio output), `mdns-sd`
-(device discovery), `audiopus`, `nnnoiseless`, `deep-filter-rt`, `tract`, `ndarray`, `p256`, `hkdf`, `aes-gcm`, `serde`, `serde_json`,
-`anyhow`, `rand`. Their full license texts are in their own repositories and in the crates
-downloaded by Cargo.
-
-## Android libraries
-
-Jetpack Compose, Material 3 (Material Design 3 Expressive) and AndroidX, by Google, Apache-2.0.
+Used under their own licenses, all permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unlicense or CC0):
+`tiny-skia` (software 2D drawing, BSD-3-Clause), `ab_glyph` (font outlines), `windows-sys` (Windows API),
+`cpal` (audio output), `mdns-sd` (device discovery), `audiopus` (Opus, ISC; libopus is BSD-3-Clause),
+`nnnoiseless` (BSD-3-Clause), `miniz_oxide` (squeezes the installer's payload), `p256`, `hkdf`, `aes-gcm`,
+`sha2`, `hmac`, `serde`, `serde_json`, `anyhow`, `rand`, `qrcode`, `if-addrs`, and, only in the "-Strong"
+build, `deep-filter-rt`, `tract` and `ndarray`. Their full license texts are in their own repositories and in
+the crates downloaded by Cargo. The list was checked with `cargo metadata`: there is no GPL, LGPL or other
+copyleft license among them.
 
 ## VB-CABLE
 
-The virtual microphone on Windows is **VB-CABLE** by VB-Audio Software. It is not part of this
-project and is installed separately by the user: <https://vb-audio.com/Cable/>.
+The virtual microphone on Windows is **VB-CABLE** by **VB-Audio Software**
+(<https://vb-audio.com/Cable/>). It is **donationware**: free to use, and VB-Audio asks for support if you find
+it useful; **professional or commercial use needs a license from VB-Audio**
+(<https://vb-audio.com/Services/licensing.htm>). It is not part of this project and is not included in
+Material Mic's files: when asked, the installer and the receiver download the official package from
+vb-audio.com and open VB-Audio's own installer. VB-CABLE and VB-Audio are names and products of VB-Audio
+Software; Material Mic is not affiliated with them.

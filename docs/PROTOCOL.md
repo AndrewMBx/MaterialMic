@@ -1,4 +1,4 @@
-# Material Mic protocol, version 1 (draft)
+# Material Mic protocol, version 1
 
 One phone talks to one PC. The phone streams audio; both sides can change the settings
 and stay in sync. Everything is encrypted with keys that only a paired phone and PC share.

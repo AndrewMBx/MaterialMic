@@ -29,12 +29,22 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
-        // Same public key for now, so release builds install like the debug ones.
+        // A real release is signed with the project's private key, which only GitHub Actions has (the
+        // MM_* variables come from repository secrets, see .github/workflows/release.yml). Anywhere else
+        // (a local build, a test build) it falls back to the public debug key, like before.
         create("release") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            val keystore = System.getenv("MM_KEYSTORE")
+            if (!keystore.isNullOrBlank() && file(keystore).exists()) {
+                storeFile = file(keystore)
+                storePassword = System.getenv("MM_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MM_KEY_ALIAS")
+                keyPassword = System.getenv("MM_KEY_PASSWORD")
+            } else {
+                storeFile = file("debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 

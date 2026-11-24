@@ -2,23 +2,21 @@
 
 The Material Mic phone app: Kotlin, Jetpack Compose and Material 3 Expressive.
 
-## Status (0.0.14)
+## What it does
 
-What exists:
-
-- Foreground service (`microphone` type) that keeps capturing with the screen off.
-- Input selection: automatic (an external microphone if connected, otherwise the
-  built-in one), or a specific device. Lists wired and USB microphones too.
-- Capture mode (Android audio source) and an experimental microphone direction, which
-  can help on phones with several built-in microphones.
-- Toggles for echo cancellation, noise suppression and automatic gain; the ones the
-  phone does not offer are hidden, with a note.
+- Captures the microphone in a foreground service (`microphone` type), so it keeps going with the
+  screen off, and sends it to the PC over Wi-Fi, encrypted (see [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md)).
+- Finds the PC on the network (mDNS) and pairs with a QR code or a 6-digit code; reconnects by itself.
 - *Ready for the PC*: waits without recording and starts when a paired PC asks to connect.
-- A level meter, a floating dock to move between pages, and a Background page that
-  asks Android to let only Material Mic run unrestricted and shows whether it did.
+- Input selection (automatic, built-in, wired/USB/Bluetooth microphones), capture mode and microphone
+  direction; echo cancellation, noise suppression and automatic gain where the phone offers them.
+- The voice (noise cleaning, equalizer, gate, compressor, even volume) with ready-made and saved
+  settings, kept on the phone and in sync with the PC.
+- A level meter, a floating dock to move between pages, and a Background page that asks Android to let
+  Material Mic run unrestricted. Portuguese and English.
 
-Sending audio to the PC works over Wi-Fi (see [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md)).
-USB and Bluetooth do not exist yet. See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
+Needs Android 11 (API 30) or newer. USB and Bluetooth connections do not exist yet. See
+[`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 
 ## Open it in Android Studio
 
@@ -28,17 +26,16 @@ USB and Bluetooth do not exist yet. See [`../docs/ARCHITECTURE.md`](../docs/ARCH
    Android Studio; if it asks you to update, do that first.
 3. Run the `app` configuration on a phone with USB debugging on.
 
-If the sync or build fails, copy the error message and send it along.
-
 ## Updating
 
-From 0.0.4 on, builds are signed with the same key, so you can install a new APK over the
-old one. Do not uninstall in between if you want to keep your settings.
+Builds are signed with one fixed key, so a new APK installs over the old one and keeps your settings.
+(For now that key is the standard Android debug key kept in `app/debug.keystore`; a private release
+key is planned, and moving to it will need one uninstall and reinstall.)
 
 ## Builds on GitHub
 
-Every push to `main` that touches `android/` runs the **Android CI** workflow, which
-builds the debug APK. Download it from the run's *Artifacts* section.
+Every push to `main` that touches `android/` runs the **Android CI** workflow, which builds the APK and
+publishes it as `MaterialMic.apk` in the `android-latest` release.
 
 ## Versions
 
