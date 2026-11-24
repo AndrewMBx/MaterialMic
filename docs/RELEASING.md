@@ -1,5 +1,16 @@
 # Releasing
 
+## Branches
+
+- **`main`** is what is released: the code of the newest version, and what people see on GitHub.
+- **`dev`** is where the work happens. Every push to `dev` builds and tests, and replaces two test
+  pre-releases, `nightly-windows` and `nightly-android` (for trying a change; not releases).
+- To release, merge `dev` into `main` (a pull request is fine), then tag the merge (below). Releases are
+  never deleted or replaced; the nightly ones are.
+- Bigger or riskier changes can live on their own branch (`feature/...`) and be merged into `dev`.
+
+## Making a release
+
 A release is a git tag. Pushing a tag like `v0.1.0` runs
 [`.github/workflows/release.yml`](../.github/workflows/release.yml), which builds the phone app and the
 Windows files and publishes them together in one GitHub release.
