@@ -111,8 +111,12 @@ impl Screen {
     }
 
     fn sized(snap: Snapshot, size: (f32, f32), dark: bool) -> Self {
+        Self::in_language(snap, size, dark, &PT)
+    }
+
+    fn in_language(snap: Snapshot, size: (f32, f32), dark: bool, texts: &'static materialmic::strings::Strings) -> Self {
         let cv = Canvas::new(size.0 as u32, size.1 as u32, 1.0).unwrap();
-        Self { ui: Ui::new(palette(None, dark), &PT), cv, snap, now: 5000 }
+        Self { ui: Ui::new(palette(None, dark), texts), cv, snap, now: 5000 }
     }
 
     fn frame(&mut self, input: Input) -> Vec<Action> {
@@ -1347,4 +1351,30 @@ fn the_usual_build_has_no_strong_isolation_switch() {
     save(&screen, "cleaning_without_deep");
     let got = screen.click((656.0, 352.0));
     assert!(got.iter().all(|a| !matches!(a, Action::Fx(FxSet::Deep(_)))), "nothing to switch");
+}
+
+#[test]
+fn the_english_home_and_audio_pages_draw() {
+    use materialmic::strings::EN;
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.enabled = true;
+    snap.prefs.fx.advanced = true;
+    snap.prefs.fx.eq_on = true;
+    snap.prefs.fx.bands[0].gain = 4.0;
+    snap.prefs.fx.bands[3].gain = 3.0;
+    snap.prefs.fx.comp_on = true;
+    snap.prefs.fx.gate_on = true;
+    snap.spectrum = fake_spectrum();
+    snap.gate_db = -48.0;
+    for dark in [false, true] {
+        let theme = if dark { "dark" } else { "light" };
+        let mut home = Screen::in_language(demo_snapshot(), DEFAULT_SIZE, dark, &EN);
+        settle(&mut home);
+        save(&home, &format!("en_home_{theme}"));
+        let mut audio = Screen::in_language(snap.clone(), DEFAULT_SIZE, dark, &EN);
+        audio.ui.set_page_for_tests(1);
+        audio.ui.set_audio_tab_for_tests(0);
+        settle(&mut audio);
+        save(&audio, &format!("en_audio_{theme}"));
+    }
 }

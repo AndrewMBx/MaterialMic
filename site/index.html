@@ -1,68 +1,133 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Material Mic</title>
-<meta name="description" content="Use o celular como microfone sem fio do PC. Grátis, código aberto, criptografado. / Use your phone as a wireless microphone for your PC. Free, open source, encrypted.">
+<title>Material Mic: your phone as a wireless microphone for Windows</title>
+<meta name="description" content="Use your Android phone as a wireless microphone for your Windows PC. Free, open source, encrypted, no account, no IP to type.">
 <meta property="og:title" content="Material Mic">
 <meta property="og:description" content="Your Android phone as a wireless microphone for Windows. Free, open source, encrypted.">
-<meta property="og:type" content="website">
-<link rel="icon" href="/img/icon.png">
-<link rel="stylesheet" href="/site.css">
+<meta property="og:image" content="https://raw.githubusercontent.com/AndrewMBx/MaterialMic/main/docs/img/banner.png">
+<meta name="theme-color" content="#6750a4">
+<link rel="icon" href="/img/icon.png" type="image/png">
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/home.css">
 </head>
-<body class="home">
-<header class="top">
-  <a class="brand" href="/"><img src="/img/icon.png" width="28" height="28" alt="">Material Mic</a>
-  <a class="gh" href="https://github.com/AndrewMBx/MaterialMic">GitHub</a>
-</header>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="cookie" viewBox="0 0 100 100"><path d="M100.0,50.0L99.6,52.6L98.4,55.1L96.7,57.4L94.7,59.5L92.9,61.5L91.5,63.5L90.6,65.6L90.3,67.9L90.3,70.5L90.5,73.4L90.4,76.3L89.9,79.0L88.8,81.4L87.0,83.3L84.7,84.7L81.9,85.5L79.1,85.9L76.3,86.2L73.9,86.7L71.7,87.6L69.9,89.0L68.2,90.9L66.6,93.1L64.8,95.4L62.7,97.4L60.4,98.8L57.8,99.3L55.2,99.1L52.5,98.1L50.0,96.7L47.6,95.2L45.4,93.8L43.2,93.0L40.9,92.7L38.5,92.9L35.9,93.5L33.1,94.1L30.2,94.4L27.5,94.2L25.0,93.3L23.0,91.6L21.4,89.4L20.3,86.7L19.4,84.0L18.6,81.4L17.6,79.2L16.2,77.4L14.3,75.9L12.1,74.6L9.5,73.4L7.0,71.9L4.9,70.1L3.4,67.9L2.6,65.4L2.6,62.7L3.3,59.9L4.4,57.2L5.4,54.7L6.2,52.3L6.5,50.0L6.2,47.7L5.4,45.3L4.4,42.8L3.3,40.1L2.6,37.3L2.6,34.6L3.4,32.1L4.9,29.9L7.0,28.1L9.5,26.6L12.1,25.4L14.3,24.1L16.2,22.6L17.6,20.8L18.6,18.6L19.4,16.0L20.3,13.3L21.4,10.6L23.0,8.4L25.0,6.7L27.5,5.8L30.2,5.6L33.1,5.9L35.9,6.5L38.5,7.1L40.9,7.3L43.2,7.0L45.4,6.2L47.6,4.8L50.0,3.3L52.5,1.9L55.2,0.9L57.8,0.7L60.4,1.2L62.7,2.6L64.8,4.6L66.6,6.9L68.2,9.1L69.9,11.0L71.7,12.4L73.9,13.3L76.3,13.8L79.1,14.1L81.9,14.5L84.7,15.3L87.0,16.7L88.8,18.6L89.9,21.0L90.4,23.7L90.5,26.6L90.3,29.5L90.3,32.1L90.6,34.4L91.5,36.5L92.9,38.5L94.7,40.5L96.7,42.6L98.4,44.9L99.6,47.4Z"/></symbol><symbol id="sunny" viewBox="0 0 100 100"><path d="M100.0,50.0L99.1,52.6L96.9,54.9L94.0,57.0L91.6,58.8L90.3,60.8L90.4,63.1L91.6,66.0L93.1,69.2L93.8,72.3L93.3,75.0L91.3,76.8L88.1,77.7L84.7,78.1L81.6,78.5L79.5,79.5L78.5,81.6L78.1,84.7L77.7,88.1L76.8,91.3L75.0,93.3L72.3,93.8L69.2,93.1L66.0,91.6L63.1,90.4L60.8,90.3L58.8,91.6L57.0,94.0L54.9,96.9L52.6,99.1L50.0,100.0L47.4,99.1L45.1,96.9L43.0,94.0L41.2,91.6L39.2,90.3L36.9,90.4L34.0,91.6L30.8,93.1L27.7,93.8L25.0,93.3L23.2,91.3L22.3,88.1L21.9,84.7L21.5,81.6L20.5,79.5L18.4,78.5L15.3,78.1L11.9,77.7L8.7,76.8L6.7,75.0L6.2,72.3L6.9,69.2L8.4,66.0L9.6,63.1L9.7,60.8L8.4,58.8L6.0,57.0L3.1,54.9L0.9,52.6L0.0,50.0L0.9,47.4L3.1,45.1L6.0,43.0L8.4,41.2L9.7,39.2L9.6,36.9L8.4,34.0L6.9,30.8L6.2,27.7L6.7,25.0L8.7,23.2L11.9,22.3L15.3,21.9L18.4,21.5L20.5,20.5L21.5,18.4L21.9,15.3L22.3,11.9L23.2,8.7L25.0,6.7L27.7,6.2L30.8,6.9L34.0,8.4L36.9,9.6L39.2,9.7L41.2,8.4L43.0,6.0L45.1,3.1L47.4,0.9L50.0,0.0L52.6,0.9L54.9,3.1L57.0,6.0L58.8,8.4L60.8,9.7L63.1,9.6L66.0,8.4L69.2,6.9L72.3,6.2L75.0,6.7L76.8,8.7L77.7,11.9L78.1,15.3L78.5,18.4L79.5,20.5L81.6,21.5L84.7,21.9L88.1,22.3L91.3,23.2L93.3,25.0L93.8,27.7L93.1,30.8L91.6,34.0L90.4,36.9L90.3,39.2L91.6,41.2L94.0,43.0L96.9,45.1L99.1,47.4Z"/></symbol><symbol id="clover" viewBox="0 0 100 100"><path d="M100.0,50.0L99.8,52.6L99.2,55.2L98.2,57.6L96.9,60.0L95.3,62.1L93.5,64.1L91.5,65.9L89.5,67.6L87.4,69.1L85.3,70.4L83.3,71.6L81.5,72.9L79.7,74.1L78.1,75.3L76.7,76.7L75.3,78.1L74.1,79.7L72.9,81.5L71.6,83.3L70.4,85.3L69.1,87.4L67.6,89.5L65.9,91.5L64.1,93.5L62.1,95.3L60.0,96.9L57.6,98.2L55.2,99.2L52.6,99.8L50.0,100.0L47.4,99.8L44.8,99.2L42.4,98.2L40.0,96.9L37.9,95.3L35.9,93.5L34.1,91.5L32.4,89.5L30.9,87.4L29.6,85.3L28.4,83.3L27.1,81.5L25.9,79.7L24.7,78.1L23.3,76.7L21.9,75.3L20.3,74.1L18.5,72.9L16.7,71.6L14.7,70.4L12.6,69.1L10.5,67.6L8.5,65.9L6.5,64.1L4.7,62.1L3.1,60.0L1.8,57.6L0.8,55.2L0.2,52.6L0.0,50.0L0.2,47.4L0.8,44.8L1.8,42.4L3.1,40.0L4.7,37.9L6.5,35.9L8.5,34.1L10.5,32.4L12.6,30.9L14.7,29.6L16.7,28.4L18.5,27.1L20.3,25.9L21.9,24.7L23.3,23.3L24.7,21.9L25.9,20.3L27.1,18.5L28.4,16.7L29.6,14.7L30.9,12.6L32.4,10.5L34.1,8.5L35.9,6.5L37.9,4.7L40.0,3.1L42.4,1.8L44.8,0.8L47.4,0.2L50.0,0.0L52.6,0.2L55.2,0.8L57.6,1.8L60.0,3.1L62.1,4.7L64.1,6.5L65.9,8.5L67.6,10.5L69.1,12.6L70.4,14.7L71.6,16.7L72.9,18.5L74.1,20.3L75.3,21.9L76.7,23.3L78.1,24.7L79.7,25.9L81.5,27.1L83.3,28.4L85.3,29.6L87.4,30.9L89.5,32.4L91.5,34.1L93.5,35.9L95.3,37.9L96.9,40.0L98.2,42.4L99.2,44.8L99.8,47.4Z"/></symbol><symbol id="flower" viewBox="0 0 100 100"><path d="M100.0,50.0L99.5,52.6L98.0,55.0L95.7,57.2L93.1,59.2L90.5,60.9L88.3,62.5L86.8,64.1L86.0,66.0L85.9,68.3L86.3,71.0L87.0,74.0L87.5,77.2L87.5,80.4L86.8,83.1L85.4,85.4L83.1,86.8L80.4,87.5L77.2,87.5L74.0,87.0L71.0,86.3L68.3,85.9L66.0,86.0L64.1,86.8L62.5,88.3L60.9,90.5L59.2,93.1L57.2,95.7L55.0,98.0L52.6,99.5L50.0,100.0L47.4,99.5L45.0,98.0L42.8,95.7L40.8,93.1L39.1,90.5L37.5,88.3L35.9,86.8L34.0,86.0L31.7,85.9L29.0,86.3L26.0,87.0L22.8,87.5L19.6,87.5L16.9,86.8L14.6,85.4L13.2,83.1L12.5,80.4L12.5,77.2L13.0,74.0L13.7,71.0L14.1,68.3L14.0,66.0L13.2,64.1L11.7,62.5L9.5,60.9L6.9,59.2L4.3,57.2L2.0,55.0L0.5,52.6L0.0,50.0L0.5,47.4L2.0,45.0L4.3,42.8L6.9,40.8L9.5,39.1L11.7,37.5L13.2,35.9L14.0,34.0L14.1,31.7L13.7,29.0L13.0,26.0L12.5,22.8L12.5,19.6L13.2,16.9L14.6,14.6L16.9,13.2L19.6,12.5L22.8,12.5L26.0,13.0L29.0,13.7L31.7,14.1L34.0,14.0L35.9,13.2L37.5,11.7L39.1,9.5L40.8,6.9L42.8,4.3L45.0,2.0L47.4,0.5L50.0,0.0L52.6,0.5L55.0,2.0L57.2,4.3L59.2,6.9L60.9,9.5L62.5,11.7L64.1,13.2L66.0,14.0L68.3,14.1L71.0,13.7L74.0,13.0L77.2,12.5L80.4,12.5L83.1,13.2L85.4,14.6L86.8,16.9L87.5,19.6L87.5,22.8L87.0,26.0L86.3,29.0L85.9,31.7L86.0,34.0L86.8,35.9L88.3,37.5L90.5,39.1L93.1,40.8L95.7,42.8L98.0,45.0L99.5,47.4Z"/></symbol><symbol id="burst" viewBox="0 0 100 100"><path d="M100.0,50.0L99.7,52.6L98.9,55.1L97.5,57.5L95.8,59.7L93.9,61.8L91.9,63.6L89.9,65.3L88.2,67.0L86.6,68.7L85.4,70.5L84.5,72.4L83.8,74.6L83.2,76.9L82.7,79.5L82.1,82.1L81.4,84.8L80.3,87.4L78.9,89.7L77.1,91.7L75.0,93.3L72.6,94.4L70.0,94.9L67.2,94.9L64.5,94.6L61.8,93.9L59.2,93.1L56.7,92.3L54.4,91.5L52.2,91.1L50.0,90.9L47.8,91.1L45.6,91.5L43.3,92.3L40.8,93.1L38.2,93.9L35.5,94.6L32.8,94.9L30.0,94.9L27.4,94.4L25.0,93.3L22.9,91.7L21.1,89.7L19.7,87.4L18.6,84.8L17.9,82.1L17.3,79.5L16.8,76.9L16.2,74.6L15.5,72.4L14.6,70.5L13.4,68.7L11.8,67.0L10.1,65.3L8.1,63.6L6.1,61.8L4.2,59.7L2.5,57.5L1.1,55.1L0.3,52.6L0.0,50.0L0.3,47.4L1.1,44.9L2.5,42.5L4.2,40.3L6.1,38.2L8.1,36.4L10.1,34.7L11.8,33.0L13.4,31.3L14.6,29.5L15.5,27.6L16.2,25.4L16.8,23.1L17.3,20.5L17.9,17.9L18.6,15.2L19.7,12.6L21.1,10.3L22.9,8.3L25.0,6.7L27.4,5.6L30.0,5.1L32.8,5.1L35.5,5.4L38.2,6.1L40.8,6.9L43.3,7.7L45.6,8.5L47.8,8.9L50.0,9.1L52.2,8.9L54.4,8.5L56.7,7.7L59.2,6.9L61.8,6.1L64.5,5.4L67.2,5.1L70.0,5.1L72.6,5.6L75.0,6.7L77.1,8.3L78.9,10.3L80.3,12.6L81.4,15.2L82.1,17.9L82.7,20.5L83.2,23.1L83.8,25.4L84.5,27.6L85.4,29.5L86.6,31.3L88.2,33.0L89.9,34.7L91.9,36.4L93.9,38.2L95.8,40.3L97.5,42.5L98.9,44.9L99.7,47.4Z"/></symbol>
+</defs></svg>
 
-<main>
-  <section class="hero">
-    <img class="logo" src="/img/icon.png" width="112" height="112" alt="">
-    <h1>Material Mic</h1>
-    <p class="lead" data-pt="Use o celular Android como microfone sem fio do seu PC com Windows." data-en="Use your Android phone as a wireless microphone for your Windows PC.">Use o celular Android como microfone sem fio do seu PC com Windows.</p>
-    <p class="tags"><span data-pt="Grátis" data-en="Free">Grátis</span><span data-pt="Código aberto" data-en="Open source">Código aberto</span><span data-pt="Sem anúncios" data-en="No ads">Sem anúncios</span><span data-pt="Criptografado" data-en="Encrypted">Criptografado</span></p>
-    <div class="row">
-      <a class="button" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic-Setup.exe" data-pt="Baixar para Windows" data-en="Download for Windows">Baixar para Windows</a>
-      <a class="button tonal" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic.apk" data-pt="Baixar para Android" data-en="Download for Android">Baixar para Android</a>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="#top"><img class="mark" src="/img/logo.svg" alt="">Material Mic</a>
+  <nav class="nav" aria-label="Sections">
+    <a href="#how" data-t="nav_how">How it works</a><a href="#features" data-t="nav_features">Features</a><a href="#download" data-t="nav_download">Download</a><a href="#faq" data-t="nav_faq">FAQ</a>
+  </nav>
+  <div class="seg" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="pt" aria-pressed="false">PT</button></div>
+  <button class="icon-btn" id="theme" type="button" aria-label="Switch light or dark theme" title="Light / dark"><svg class="ic theme-light" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"/></svg><svg class="ic theme-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.76 4.84l-1.8-1.79-1.41 1.41 1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91l-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7l1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm-1 16.95h2V19.5h-2v2.95zm-7.45-3.91l1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z"/></svg></button>
+  <a class="icon-btn" href="https://github.com/AndrewMBx/MaterialMic" aria-label="Source code on GitHub" title="GitHub"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+</div></header>
+
+<main id="top">
+<section class="hero"><div class="wrap">
+  <div>
+    <div class="herohead"><img class="herologo" src="/img/logo.svg" width="96" height="96" alt="Material Mic logo"><span class="kicker" data-t="kicker">Free and open source</span></div>
+    <h1><span data-t="h1a">Your phone is now your PC's</span> <em data-t="h1b">microphone.</em></h1>
+    <p class="lead" data-t="lead">Wireless, encrypted, and nothing to configure: pair once with a QR code and talk in Discord, OBS or any game.</p>
+    <div class="cta">
+      <a class="btn filled" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic-Setup.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg><span data-t="dl_win">Download for Windows</span></a>
+      <a class="btn tonal" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic.apk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg><span data-t="dl_and">Download for Android</span></a>
     </div>
-    <p class="fine" data-pt="Versão beta (0.0.x). Windows 10 ou 11 e Android 11 ou mais novo." data-en="Beta version (0.0.x). Windows 10 or 11 and Android 11 or newer.">Versão beta (0.0.x). Windows 10 ou 11 e Android 11 ou mais novo.</p>
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="/img/pc-home-dark.png">
-      <img class="shot" src="/img/pc-home-light.png" width="720" height="568" alt="Material Mic para Windows / Material Mic for Windows">
-    </picture>
-  </section>
+    <p class="fine" data-t="fine">Beta. Needs Windows 10/11 and Android 11 or newer, on the same Wi-Fi.</p>
+    <div class="chips">
+      <span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><span data-t="c_wifi">Wi-Fi, no IP to type</span></span>
+      <span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg><span data-t="c_enc">Encrypted</span></span>
+      <span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v11h3v9l7-12h-4l4-8z"/></svg><span data-t="c_light">4 MB on the PC</span></span>
+      <span class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg><span data-t="c_free">No ads, no account</span></span>
+    </div>
+  </div>
+  <div class="stage" aria-hidden="false">
+    <svg class="blob a" viewBox="0 0 100 100" aria-hidden="true"><use href="#sunny"/></svg>
+    <svg class="blob b" viewBox="0 0 100 100" aria-hidden="true"><use href="#clover"/></svg>
+    <svg class="blob c" viewBox="0 0 100 100" aria-hidden="true"><use href="#flower"/></svg>
+    <img class="pcwin theme-light" src="/img/en-home_light.png" width="720" height="568" alt="The Material Mic window on Windows, connected to a phone">
+    <img class="pcwin theme-dark" src="/img/en-home_dark.png" width="720" height="568" alt="The Material Mic window on Windows, connected to a phone">
+    <div class="phone" role="img" aria-label="The Material Mic app on a phone"><div class="body"><div class="screen">
+      <div class="top"><span>Material Mic</span><span class="pill">My PC</span></div>
+      <div class="micbtn"><svg class="shape" viewBox="0 0 100 100"><use href="#cookie"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></div>
+      <div class="state">Microphone on</div><div class="sub">Tap to mute</div>
+      <div class="level"><i></i></div>
+      <div class="vol"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg><b></b></div>
+      <div class="ready"><span>Ready for the PC</span><i class="sw"></i></div>
+      <div class="dock"><span class="on"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></span><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></span><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z"/></svg></span><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></span></div>
+    </div></div></div>
+  </div>
+</div></section>
 
-  <section class="grid">
-    <article><h2 data-pt="Sem digitar IP" data-en="No typing IPs">Sem digitar IP</h2><p data-pt="PC e celular se acham no Wi-Fi. Pareie uma vez com um QR code e eles reconectam sozinhos, de qualquer um dos lados." data-en="The PC and the phone find each other on Wi-Fi. Pair once with a QR code and they reconnect by themselves, from either side.">PC e celular se acham no Wi-Fi. Pareie uma vez com um QR code e eles reconectam sozinhos, de qualquer um dos lados.</p></article>
-    <article><h2 data-pt="Privado" data-en="Private">Privado</h2><p data-pt="Áudio e configurações vão criptografados (AES-256) entre os dois. Sem nuvem, sem conta, nada sai da sua rede." data-en="Audio and settings are encrypted (AES-256) between the two. No cloud, no account, nothing leaves your network.">Áudio e configurações vão criptografados (AES-256) entre os dois. Sem nuvem, sem conta, nada sai da sua rede.</p></article>
-    <article><h2 data-pt="Leve" data-en="Light">Leve</h2><p data-pt="O app do PC tem uns 4 MB, sem navegador embutido, e quase não usa processador na bandeja." data-en="The PC app is about 4 MB, with no embedded browser, and uses almost no processor in the tray.">O app do PC tem uns 4 MB, sem navegador embutido, e quase não usa processador na bandeja.</p></article>
-    <article><h2 data-pt="Voz boa, de graça" data-en="A good voice, free">Voz boa, de graça</h2><p data-pt="Supressão de ruído, equalizador, compressor, gate e volume automático, com vozes prontas e as suas salvas." data-en="Noise suppression, equalizer, compressor, gate and automatic volume, with ready-made voices and your own saved ones.">Supressão de ruído, equalizador, compressor, gate e volume automático, com vozes prontas e as suas salvas.</p></article>
-    <article><h2 data-pt="Estável" data-en="Steady">Estável</h2><p data-pt="Continua com a tela apagada, reconecta sozinho e a saída de áudio se recupera se parar." data-en="Keeps going with the screen off, reconnects by itself, and the audio output recovers if it stops.">Continua com a tela apagada, reconecta sozinho e a saída de áudio se recupera se parar.</p></article>
-    <article><h2 data-pt="Material 3 Expressive" data-en="Material 3 Expressive">Material 3 Expressive</h2><p data-pt="Visual moderno nos dois lados, claro e escuro, seguindo a cor de destaque do Windows." data-en="A modern look on both sides, light and dark, following Windows' accent color.">Visual moderno nos dois lados, claro e escuro, seguindo a cor de destaque do Windows.</p></article>
-  </section>
+<section class="how" id="how"><div class="wrap">
+  <div class="head rise"><span class="kicker" data-t="how_k">Simple</span><h2 data-t="how_h">Three steps. That is all.</h2><p data-t="how_p">Material Mic sends your phone's microphone over your Wi-Fi to the PC, where it shows up as a normal microphone.</p></div>
+  <div class="flow rise" aria-hidden="true">
+    <div class="node"><div class="shape"><svg class="bg" viewBox="0 0 100 100" aria-hidden="true"><use href="#cookie"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></svg></div><span data-t="n_phone">Your phone</span><small data-t="n_phone2">Material Mic app</small></div>
+    <div class="link"><i></i><span data-t="n_wifi">Wi-Fi, encrypted</span></div>
+    <div class="node"><div class="shape"><svg class="bg" viewBox="0 0 100 100" aria-hidden="true"><use href="#sunny"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z"/></svg></div><span data-t="n_pc">Your PC</span><small data-t="n_pc2">Material Mic receiver</small></div>
+    <div class="link"><i></i><span data-t="n_mic">as a microphone</span></div>
+    <div class="node"><div class="shape"><svg class="bg" viewBox="0 0 100 100" aria-hidden="true"><use href="#flower"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg></div><span data-t="n_apps">Discord, OBS, games</span><small data-t="n_apps2">Pick “CABLE Output”</small></div>
+  </div>
+  <div class="steps">
+    <article class="step rise"><div class="num"><svg viewBox="0 0 100 100"><use href="#cookie"/></svg><span>1</span></div><h3 data-t="s1h">Install</h3><p data-t="s1p">Run the Windows installer, and install the Android app on your phone. It takes about a minute.</p></article>
+    <article class="step rise"><div class="num"><svg viewBox="0 0 100 100"><use href="#sunny"/></svg><span>2</span></div><h3 data-t="s2h">Pair once</h3><p data-t="s2p">On the phone, tap Scan QR code and point it at the code in the PC app. After that they find each other by themselves.</p></article>
+    <article class="step rise"><div class="num"><svg viewBox="0 0 100 100"><use href="#flower"/></svg><span>3</span></div><h3 data-t="s3h">Talk</h3><p data-t="s3p">In Discord, OBS or your game, choose “CABLE Output” as the microphone. Tap the microphone on the phone, or click the phone on the PC.</p></article>
+  </div>
+</div></section>
 
-  <section class="steps">
-    <h2 data-pt="Como usar" data-en="How it works">Como usar</h2>
-    <ol>
-      <li data-pt="Instale o app no PC (MaterialMic-Setup.exe) e no celular (MaterialMic.apk)." data-en="Install the app on the PC (MaterialMic-Setup.exe) and on the phone (MaterialMic.apk).">Instale o app no PC (MaterialMic-Setup.exe) e no celular (MaterialMic.apk).</li>
-      <li data-pt="No celular, toque em Escanear QR code e aponte para o código do app do PC." data-en="On the phone, tap Scan QR code and point it at the code in the PC app.">No celular, toque em Escanear QR code e aponte para o código do app do PC.</li>
-      <li data-pt="No Discord, OBS ou no jogo, escolha “CABLE Output” como microfone." data-en="In Discord, OBS or your game, pick “CABLE Output” as the microphone.">No Discord, OBS ou no jogo, escolha “CABLE Output” como microfone.</li>
-    </ol>
-  </section>
+<section id="features"><div class="wrap">
+  <div class="head rise"><span class="kicker" data-t="f_k">Why it is nice</span><h2 data-t="f_h">Made to just work.</h2></div>
+  <div class="bento">
+    <article class="tile t1 rise"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><h3 data-t="f1h">No IP addresses</h3><p data-t="f1p">The PC and the phone find each other on Wi-Fi, and reconnect by themselves, started from either side.</p></article>
+    <article class="tile t2 rise"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg><h3 data-t="f2h">Private by design</h3><p data-t="f2p">Audio and settings are encrypted (AES-256) between the two devices. No cloud, no account: nothing leaves your network.</p></article>
+    <article class="tile t3 rise"><div class="big">4 MB</div><h3 data-t="f3h">Light on the PC</h3><p data-t="f3p">A small native app in the tray. No browser inside, almost no processor use.</p></article>
+    <article class="tile t4 rise"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg><h3 data-t="f4h">A better voice</h3><p data-t="f4p">Noise suppression, equalizer, compressor, gate and automatic volume, with ready-made voices and your own.</p></article>
+    <article class="tile t5 rise"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg><h3 data-t="f5h">Steady</h3><p data-t="f5p">Keeps going with the screen off, reconnects by itself, and recovers if the audio output stops.</p></article>
+    <article class="tile t6 rise"><div><h3 data-t="f6h">Simple or advanced</h3><p data-t="f6p">Start with one switch and a few ready-made voices. When you want more, open the equalizer and the other tools. The phone and the PC show the same controls and stay in sync.</p></div>
+      <div><img class="theme-light" src="/img/en-audio_light.png" width="720" height="568" alt="The audio page of the Material Mic window" loading="lazy"><img class="theme-dark" src="/img/en-audio_dark.png" width="720" height="568" alt="The audio page of the Material Mic window" loading="lazy"></div></article>
+  </div>
+</div></section>
 
-  <section class="notes">
-    <p data-pt="O microfone virtual usa o VB-CABLE, da VB-Audio Software: é donationware (grátis para uso pessoal; uso profissional ou comercial precisa de licença). O Material Mic não o inclui, só baixa o pacote oficial do vb-audio.com quando você pede." data-en="The virtual microphone uses VB-CABLE by VB-Audio Software: it is donationware (free for personal use; professional or commercial use needs a license). Material Mic does not include it, it only downloads the official package from vb-audio.com when you ask.">O microfone virtual usa o VB-CABLE, da VB-Audio Software: é donationware (grátis para uso pessoal; uso profissional ou comercial precisa de licença). O Material Mic não o inclui, só baixa o pacote oficial do vb-audio.com quando você pede.</p>
-    <p data-pt="Os programas ainda não têm assinatura paga: o Windows pode avisar que o editor é desconhecido (Mais informações, Executar assim mesmo). O código é público e os builds são feitos pelo GitHub Actions." data-en="The programs are not signed with a paid certificate yet: Windows may say the publisher is unknown (More info, Run anyway). The code is public and the builds are made by GitHub Actions.">Os programas ainda não têm assinatura paga: o Windows pode avisar que o editor é desconhecido (Mais informações, Executar assim mesmo). O código é público e os builds são feitos pelo GitHub Actions.</p>
-  </section>
+<section class="dl" id="download"><div class="wrap">
+  <div class="head rise"><span class="kicker" data-t="d_k">Get it</span><h2 data-t="d_h">Download Material Mic</h2><p data-t="d_p">Two small files, one for each device. Always the latest version.</p></div>
+  <div class="cards">
+    <article class="card rise"><div class="top"><div class="shape"><svg class="bg" viewBox="0 0 100 100" aria-hidden="true"><use href="#sunny"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z"/></svg></div><div><h3>Windows</h3><p class="req" data-t="d_wreq">Windows 10 or 11, 64-bit</p></div></div>
+      <ul><li data-t="d_w1">Installer of about 3 MB, no administrator rights</li><li data-t="d_w2">Start menu entry, starts with Windows if you want</li><li data-t="d_w3">Offers to set up the virtual microphone</li></ul>
+      <a class="btn filled main" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic-Setup.exe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg><span data-t="d_wbtn">Download the installer</span></a>
+      <div class="links"><a class="btn text" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic-Receiver.exe" data-t="d_wport">Portable .exe</a><a class="btn text" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic-Setup-Strong.exe" data-t="d_wstrong">With strong isolation (experimental, 18 MB)</a></div></article>
+    <article class="card rise"><div class="top"><div class="shape"><svg class="bg" viewBox="0 0 100 100" aria-hidden="true"><use href="#cookie"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></svg></div><div><h3>Android</h3><p class="req" data-t="d_areq">Android 11 or newer</p></div></div>
+      <ul><li data-t="d_a1">Small APK of about 3 MB</li><li data-t="d_a2">Keeps working with the screen off</li><li data-t="d_a3">Updates install over the old version</li></ul>
+      <a class="btn filled main" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic.apk"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg><span data-t="d_abtn">Download the APK</span></a>
+      <div class="links"><a class="btn text" href="https://github.com/AndrewMBx/MaterialMic/releases" data-t="d_all">All versions</a><a class="btn text" href="https://github.com/AndrewMBx/MaterialMic/releases/latest/download/SHA256SUMS.txt" data-t="d_sums">Checksums</a></div></article>
+  </div>
+  <div class="heads">
+    <div class="note rise"><b data-t="h1t">Windows says “unknown publisher”?</b><span data-t="h1p">The app is not signed with a paid certificate yet. Choose More info, then Run anyway. The code is public and every build is made by GitHub Actions.</span></div>
+    <div class="note rise"><b data-t="h2t">About the virtual microphone</b><span data-t="h2p">It uses VB-CABLE by VB-Audio, which is donationware: free for personal use, and professional or commercial use needs a license from VB-Audio. Material Mic does not include it, it only downloads the official package when you ask.</span></div>
+  </div>
+</div></section>
+
+<section id="faq"><div class="wrap">
+  <div class="head rise"><span class="kicker" data-t="q_k">Questions</span><h2 data-t="q_h">Good to know</h2></div>
+  <div class="faq">
+    <details class="rise"><summary data-t="q1">Does it need internet?</summary><p data-t="a1">No. The phone and the PC only need to be on the same Wi-Fi network. Nothing goes through the internet or a server.</p></details>
+    <details class="rise"><summary data-t="q2">Is it safe?</summary><p data-t="a2">The pairing uses a key exchange and the audio and the controls are encrypted with AES-256-GCM. A 6-digit code (or a one-time QR code) stops anyone from sitting in the middle. The code is open for anyone to check.</p></details>
+    <details class="rise"><summary data-t="q3">Why do I need VB-CABLE?</summary><p data-t="a3">Windows only accepts audio drivers signed by Microsoft. VB-CABLE is a signed virtual audio cable: Material Mic plays the phone's voice into it, and your apps listen to its other end as a microphone. The installer and the app can download it for you.</p></details>
+    <details class="rise"><summary data-t="q4">Does it work over USB or Bluetooth?</summary><p data-t="a4">Not yet, only Wi-Fi for now. USB is the next idea. iPhone, macOS and Linux are not supported either.</p></details>
+    <details class="rise"><summary data-t="q5">Does it drain the battery?</summary><p data-t="a5">It only records while it is connected to your PC, in a light foreground service, and sends a small, compressed stream, so it uses little battery and little data.</p></details>
+    <details class="rise"><summary data-t="q6">Is it really free?</summary><p data-t="a6">Yes. It is open source under the Apache 2.0 license, with no ads and no account. If you like it, a star on GitHub helps.</p></details>
+  </div>
+</div></section>
 </main>
 
-<footer>
-  <a href="https://github.com/AndrewMBx/MaterialMic" data-pt="Código no GitHub" data-en="Source on GitHub">Código no GitHub</a> ·
-  <a href="https://github.com/AndrewMBx/MaterialMic/releases" data-pt="Todas as versões" data-en="All releases">Todas as versões</a> ·
-  <a href="https://github.com/AndrewMBx/MaterialMic/blob/main/LICENSE">Apache-2.0</a>
-</footer>
-<script src="/site.js"></script>
+<footer><div class="wrap">
+  <span class="foot"><img class="mark" src="/img/logo.svg" alt="" width="44" height="44">Material Mic · Apache-2.0 · <span data-t="made">Made by AndrewMB</span></span>
+  <nav><a class="btn text" href="https://github.com/AndrewMBx/MaterialMic">GitHub</a><a class="btn text" href="https://github.com/AndrewMBx/MaterialMic/releases" data-t="d_all">All versions</a><a class="btn text" href="https://github.com/AndrewMBx/MaterialMic/blob/main/THIRD_PARTY_NOTICES.md" data-t="f_lic">Third-party licenses</a></nav>
+</div></footer>
+<script src="/home.js"></script>
 </body>
 </html>

@@ -15,7 +15,7 @@
   <img alt="Downloads" src="https://img.shields.io/github/downloads/AndrewMBx/MaterialMic/total?color=6750a4">
 </p>
 
-<h1 align="center">Material Mic</h1>
+<h1 align="center"><img src="docs/img/logo.svg" alt="" height="64" align="absmiddle"> Material Mic</h1>
 
 <p align="center">
   Use your Android phone as a wireless microphone for your Windows PC.<br>
