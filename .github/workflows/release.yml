@@ -60,16 +60,15 @@ jobs:
         shell: bash
         run: |
           cargo run --release --locked --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver.exe target/installer/MaterialMic-Setup.exe
-          cargo run --release --locked --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver-Strong.exe target/installer/MaterialMic-Setup-Strong.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-files
           if-no-files-found: error
+          retention-days: 1
           path: |
             windows-receiver/target/dist/MaterialMic-Receiver.exe
             windows-receiver/target/dist/MaterialMic-Receiver-Strong.exe
             windows-receiver/target/installer/MaterialMic-Setup.exe
-            windows-receiver/target/installer/MaterialMic-Setup-Strong.exe
 
   android:
     needs: check
@@ -107,6 +106,7 @@ jobs:
         with:
           name: android-file
           if-no-files-found: error
+          retention-days: 1
           path: ${{ runner.temp }}/MaterialMic.apk
 
   publish:
@@ -134,7 +134,7 @@ jobs:
             echo "### Which file?"
             echo "- **MaterialMic-Setup.exe**: installs the Windows app (Start menu, Installed apps). **MaterialMic-Receiver.exe** is the same app without the installer."
             echo "- **MaterialMic.apk**: the Android app."
-            echo "- The **-Strong** files are the same Windows app with the experimental DeepFilterNet3 noise cleaning inside (about 25 MB bigger)."
+            echo "- **MaterialMic-Receiver-Strong.exe** is the same Windows app with the experimental DeepFilterNet3 noise cleaning inside (about 25 MB bigger). You do not need to download it by hand: the installer has a switch for it and fetches it from here."
             echo "- **SHA256SUMS.txt**: checksums of the files."
           } >> notes.md
           flags=""

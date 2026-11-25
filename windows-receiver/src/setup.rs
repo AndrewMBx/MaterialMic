@@ -12,7 +12,7 @@ use crate::theme::Palette;
 
 /// Logical size of the area the card lives in: the biggest the card can be. The card itself is
 /// smaller or bigger from page to page and sits in the middle of this area.
-pub const SIZE: (f32, f32) = (620.0, 480.0);
+pub const SIZE: (f32, f32) = (620.0, 580.0);
 
 /// The window is this much bigger than the card area on every side: room for the shadow and for
 /// confetti that flies out of the card.
@@ -186,6 +186,8 @@ enum Id {
     Folder,
     Desktop,
     Autostart,
+    AutoUpdate,
+    Strong,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -220,6 +222,12 @@ pub struct Setup {
     /// A shortcut on the desktop / "Start with Windows" (offered on a first install only).
     pub desktop: bool,
     pub autostart: bool,
+    /// Keep the app up to date by itself (offered on a first install only).
+    pub auto_update: bool,
+    /// Use the receiver with strong isolation (downloaded while installing, about 25 MB).
+    pub strong: bool,
+    /// It was asked for, but could not be downloaded: the light one was kept.
+    pub strong_failed: bool,
     /// The receiver is running now (an update then offers to open it again afterwards).
     pub was_running: bool,
     /// The control the keyboard is on, and whether to show it (only after Tab).
@@ -301,6 +309,9 @@ impl Setup {
             dir: String::new(),
             desktop: false,
             autostart: false,
+            auto_update: true,
+            strong: false,
+            strong_failed: false,
             was_running: false,
             focus: None,
             kbd: false,
@@ -393,6 +404,7 @@ impl Setup {
             (Page::Failed(why), _) => why.clone(),
             (Page::Working, _) => match self.step {
                 Some(Step::Closing) => self.t("Pedindo licença ao app, se estiver aberto", "Asking the app to step aside, if it is open").into(),
+                Some(Step::Copying) if self.strong => self.t("Baixando o modelo forte e arrumando os arquivos", "Downloading the strong model and putting the files in place").into(),
                 Some(Step::Copying) if self.existing() => self.t("Trocando os arquivos pelos novos", "Swapping in the new files").into(),
                 Some(Step::Copying) => self.t("Arrumando os arquivos no lugar", "Putting the files in place").into(),
                 Some(Step::Shortcuts) if self.shortcut_exists => self.t("Atualizando o atalho do Menu Iniciar", "Updating the Start menu shortcut").into(),
@@ -451,6 +463,12 @@ impl Setup {
                 .t(
                     "Reinicie o PC para o VB-CABLE aparecer. Depois disso o Material Mic abre sozinho e termina de configurar o microfone.",
                     "Restart the PC for VB-CABLE to show up. After that Material Mic opens by itself and finishes setting up the microphone.",
+                )
+                .into(),
+            (Page::Done, _) if !self.removing() && self.strong_failed => self
+                .t(
+                    "Não deu para baixar a remoção de ruído mais forte agora, então ficou a versão leve. Instale de novo depois para tentar outra vez.",
+                    "The stronger noise removal could not be downloaded now, so the light version was kept. Run the installer again later to retry.",
                 )
                 .into(),
             (Page::Done, _) if !self.removing() && self.cable_result == Outcome::Failed => self
@@ -572,7 +590,7 @@ impl Setup {
 
     /// What Tab goes through, in the order it reads on the page.
     fn focus_order(&self) -> Vec<Id> {
-        [Id::Folder, Id::Cable, Id::Launch, Id::Desktop, Id::Autostart, Id::Wipe, Id::Secondary, Id::Primary]
+        [Id::Folder, Id::Cable, Id::Strong, Id::Launch, Id::Desktop, Id::Autostart, Id::AutoUpdate, Id::Wipe, Id::Secondary, Id::Primary]
             .into_iter()
             .filter(|id| self.hits.iter().any(|(i, _)| i == id))
             .collect()
@@ -661,6 +679,14 @@ impl Setup {
             }
             Id::Autostart => {
                 self.autostart = !self.autostart;
+                Cmd::None
+            }
+            Id::AutoUpdate => {
+                self.auto_update = !self.auto_update;
+                Cmd::None
+            }
+            Id::Strong => {
+                self.strong = !self.strong;
                 Cmd::None
             }
             Id::Folder => Cmd::PickFolder,
@@ -842,7 +868,7 @@ impl Setup {
         };
         let target = self.progress;
         ease(&mut self.shown, target, 7.0, &mut moving);
-        let ids = [Id::Logo, Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::S0, Id::S1, Id::S2, Id::Folder, Id::Desktop, Id::Autostart];
+        let ids = [Id::Logo, Id::Close, Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::S0, Id::S1, Id::S2, Id::Folder, Id::Desktop, Id::Autostart, Id::AutoUpdate, Id::Strong];
         for id in ids {
             let want = if self.hover == Some(id) { 1.0 } else { 0.0 };
             let g = self.glow.entry(id).or_insert(0.0);
@@ -879,11 +905,11 @@ impl Setup {
             shapes[i] = (bx + ox, by + oy, br * grow, angle);
             self.shape_at[i] = (bx, by, br);
         }
-        for (id, on) in [(Id::Cable, self.cable), (Id::Launch, self.launch), (Id::Wipe, self.wipe), (Id::Desktop, self.desktop), (Id::Autostart, self.autostart)] {
+        for (id, on) in [(Id::Cable, self.cable), (Id::Launch, self.launch), (Id::Wipe, self.wipe), (Id::Desktop, self.desktop), (Id::Autostart, self.autostart), (Id::AutoUpdate, self.auto_update), (Id::Strong, self.strong)] {
             let key = id as u32 + 10;
             self.spring(key, on as u8 as f32, 520.0, 0.42, dt, &mut moving);
         }
-        for id in [Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::Close, Id::Folder, Id::Desktop, Id::Autostart] {
+        for id in [Id::Primary, Id::Secondary, Id::Cable, Id::Launch, Id::Wipe, Id::Close, Id::Folder, Id::Desktop, Id::Autostart, Id::AutoUpdate, Id::Strong] {
             let down = (self.pressed == Some(id) && self.hover == Some(id)) as u8 as f32;
             self.spring(id as u32 + 30, down, 700.0, 0.4, dt, &mut moving);
         }
@@ -1011,8 +1037,12 @@ impl Setup {
                         self.with_rise(cv, base, 0.22);
                         let (a, b) = (self.t("Instalar o VB-CABLE (recomendado)", "Install VB-CABLE (recommended)"), self.t("Para outros apps usarem o celular como microfone", "Lets other apps use the phone as a microphone"));
                         self.switch(cv, pal, Id::Cable, Rect::new(x, oy, cw, 44.0), a, Some(b));
-                        oy += 50.0;
+                        oy += 48.0;
                     }
+                    self.with_rise(cv, base, 0.25);
+                    let (a, b) = (self.t("Remoção de ruído mais forte", "Stronger noise removal"), self.t("Baixa cerca de 25 MB a mais (experimental)", "Downloads about 25 MB more (experimental)"));
+                    self.switch(cv, pal, Id::Strong, Rect::new(x, oy, cw, 44.0), a, Some(b));
+                    oy += 48.0;
                     self.with_rise(cv, base, 0.28);
                     let a = if self.was_running {
                         self.t("Abrir o Material Mic de novo ao terminar", "Open Material Mic again when done")
@@ -1020,16 +1050,20 @@ impl Setup {
                         self.t("Abrir o Material Mic ao terminar", "Open Material Mic when done")
                     };
                     self.switch(cv, pal, Id::Launch, Rect::new(x, oy, cw, 32.0), a, None);
-                    oy += 36.0;
+                    oy += 35.0;
                     if self.kind == Kind::Install {
                         self.with_rise(cv, base, 0.32);
                         let a = self.t("Atalho na Área de Trabalho", "Desktop shortcut");
                         self.switch(cv, pal, Id::Desktop, Rect::new(x, oy, cw, 32.0), a, None);
-                        oy += 36.0;
+                        oy += 35.0;
                         self.with_rise(cv, base, 0.36);
                         let a = self.t("Iniciar com o Windows", "Start with Windows");
                         self.switch(cv, pal, Id::Autostart, Rect::new(x, oy, cw, 32.0), a, None);
-                        oy += 36.0;
+                        oy += 35.0;
+                        self.with_rise(cv, base, 0.40);
+                        let a = self.t("Manter atualizado automaticamente", "Keep it up to date automatically");
+                        self.switch(cv, pal, Id::AutoUpdate, Rect::new(x, oy, cw, 32.0), a, None);
+                        oy += 35.0;
                     }
                     bottom = oy - 4.0;
                 }
@@ -1097,7 +1131,7 @@ impl Setup {
             Page::Done => 580.0,
             Page::Failed(_) => 560.0,
         };
-        self.want = (want_w, want_h.clamp(370.0, 470.0));
+        self.want = (want_w, want_h.clamp(370.0, SIZE.1 - 10.0));
 
         // Buttons at the bottom.
         let by = h - 24.0 - 44.0;
@@ -1340,6 +1374,8 @@ impl Setup {
             "wipe" => Id::Wipe,
             "desktop" => Id::Desktop,
             "autostart" => Id::Autostart,
+            "autoupdate" => Id::AutoUpdate,
+            "strong" => Id::Strong,
             "folder" => Id::Folder,
             "shape0" => Id::S0,
             "shape1" => Id::S1,

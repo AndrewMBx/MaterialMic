@@ -64,10 +64,6 @@ jobs:
         run: |
           msg=$(grep -E "^(error|warning: unused)" -A6 build.log | head -50 | awk '{printf "%s%%0A", $0}')
           echo "::error title=Windows build failed::$msg"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: materialmic-receiver-windows
-          path: windows-receiver/target/dist/MaterialMic-Receiver.exe
 
       # An installer is the setup program with the receiver appended to it (see src/setup.rs).
       - name: Build the installers
@@ -77,11 +73,10 @@ jobs:
         run: |
           cargo build --release --example pack_setup 2>&1 | tail -3
           cargo run --release --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver.exe target/installer/MaterialMic-Setup.exe
-          cargo run --release --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver-Strong.exe target/installer/MaterialMic-Setup-Strong.exe
           ls -l target/dist target/installer
 
       - name: Publish the test build to the nightly-windows pre-release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -89,10 +84,12 @@ jobs:
           version=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
           gh release delete nightly-windows --cleanup-tag --yes || true
           files=(target/dist/MaterialMic-Receiver.exe target/dist/MaterialMic-Receiver-Strong.exe)
-          for f in target/installer/MaterialMic-Setup.exe target/installer/MaterialMic-Setup-Strong.exe; do
-            if [ -f "$f" ]; then files+=("$f"); fi
-          done
+          if [ -f target/installer/MaterialMic-Setup.exe ]; then files+=(target/installer/MaterialMic-Setup.exe); fi
+          # The installer downloads the Strong receiver and checks it against these checksums.
+          mkdir -p target/sums
+          (cd target && sha256sum dist/MaterialMic-Receiver*.exe installer/MaterialMic-Setup.exe | sed 's# .*/# #' > sums/SHA256SUMS.txt)
+          files+=(target/sums/SHA256SUMS.txt)
           gh release create nightly-windows --prerelease \
             --title "Windows test build ${version} (nightly, not a release)" \
-            --notes "Test build of the Windows receiver from the dev branch (replaced by every push). Not a release: the releases are the ones named v0.x.y. MaterialMic-Setup.exe installs it (Start menu, Installed apps); MaterialMic-Receiver.exe runs on its own. The -Strong files are the same with the experimental strong isolation inside (about 25 MB bigger)." \
+            --notes "Test build of the Windows receiver from the dev branch (replaced by every push). Not a release: the releases are the ones named v0.x.y. MaterialMic-Setup.exe installs it (Start menu, Installed apps); MaterialMic-Receiver.exe runs on its own. MaterialMic-Receiver-Strong.exe is the same with the experimental strong isolation inside (about 25 MB bigger); the installer offers to download it." \
             "${files[@]}"

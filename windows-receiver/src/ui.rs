@@ -335,6 +335,8 @@ pub struct Ui {
     /// What was last seen, so a notice comes once per problem and not on every frame.
     seen_output_error: bool,
     seen_failed: bool,
+    /// The newer version that was already announced.
+    seen_update: Option<String>,
     /// How the last voice measuring had ended when the window last looked (none before the first look).
     seen_calib: Option<u8>,
     /// The notice is good news (it is not drawn as a problem).
@@ -475,6 +477,7 @@ impl Ui {
             toast: None,
             seen_output_error: false,
             seen_failed: false,
+            seen_update: None,
             seen_calib: None,
             toast_ok: false,
             join: 1.0,
@@ -790,6 +793,16 @@ impl Frame<'_> {
             self.ui.toast_ok = false;
         }
         self.ui.seen_failed = failed;
+        // A newer version was found and the person did not ask for it to be installed by itself.
+        if let crate::update::Status::Available(v) = &self.snap.update {
+            if self.ui.seen_update.as_ref() != Some(v) {
+                self.ui.seen_update = Some(v.clone());
+                if self.snap.prefs.update_mode != crate::update::Mode::Auto && !self.ui.prefs_open {
+                    self.ui.toast = Some((self.s.update_toast, now));
+                    self.ui.toast_ok = true;
+                }
+            }
+        }
         // The voice measuring ended: say how (the equalizer was set, or no voice was heard).
         let calib = self.snap.stats.calib_result;
         if let Some(seen) = self.ui.seen_calib {

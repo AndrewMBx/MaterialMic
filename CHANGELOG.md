@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
+## [0.0.117] - 2026-11-25
+
+### Windows (0.0.100)
+- **Updates inside the app:** *Settings > About > Updates* checks GitHub for a newer release and says so
+  (a notice, and the button *Update now*). The choice is *Do not check*, *Tell me* or *Automatic*; the
+  installer asks it on a first install (*Keep it up to date automatically*, on by default). An automatic
+  update waits until no phone is connected. Downloads are checked against `SHA256SUMS.txt` of the release.
+- **One installer, with the stronger noise removal as a choice:** `MaterialMic-Setup.exe` has a switch
+  *Stronger noise removal* (experimental, about 25 MB more). When it is on, the installer downloads
+  `MaterialMic-Receiver-Strong.exe` from the release, checks it and installs it; if that fails the light
+  receiver stays and the installer says so. There is no separate `-Setup-Strong` file any more, and an update
+  keeps the kind you have.
+- Build: the workflows no longer keep zip artifacts (the nightly and release files are the downloads),
+  which had filled the free storage of Actions.
+
+### Site
+- Redone in Material 3 Expressive, with a language menu (English, Portuguese, Spanish, French, German,
+  Italian, Russian, Japanese, Chinese, Korean, Turkish) that follows the browser's language, the real
+  phone screen and an animated logo.
+
 ## [0.0.116] - 2026-11-21
 
 ### Windows (0.0.99)

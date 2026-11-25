@@ -36,7 +36,7 @@ noise suppression, gain, stereo, compact or low-latency sending), plus:
   and doubles as `Uninstall.exe`.
 
 Build variants: the usual build has RNNoise only. `cargo build --release --features deep` adds the
-experimental *Strong isolation* (DeepFilterNet3, about 25 MB more); CI publishes it as the `-Strong` files.
+experimental *Strong isolation* (DeepFilterNet3, about 25 MB more); CI publishes it as `MaterialMic-Receiver-Strong.exe`, which the installer downloads when asked.
 
 Running the program a second time just brings the existing window up.
 

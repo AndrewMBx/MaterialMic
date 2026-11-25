@@ -548,6 +548,42 @@ impl Frame<'_> {
         }
 
         self.text(s.license_line, c.x, y + 40.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
+
+        // Updates: what was found, a button for it, and what to do about a newer version.
+        use crate::update::{Mode, Status};
+        let mut uy = self.section(c, y + 62.0, s.sec_updates);
+        let status = self.snap.update.clone();
+        let line = match &status {
+            Status::Idle | Status::UpToDate => s.update_up_to_date.to_string(),
+            Status::Checking => s.update_checking.to_string(),
+            Status::Available(v) => s.update_available.replace("{}", v),
+            Status::Installing(v) => s.update_installing.replace("{}", v),
+            Status::Failed(None) => s.update_failed.to_string(),
+            Status::Failed(Some(v)) => s.update_install_failed.replace("{}", v),
+        };
+        let color = if matches!(status, Status::Failed(_)) { p.error } else { p.on_surface };
+        self.text(&line, c.x, uy + 14.0, 13.5, Weight::Regular, color, Align::Left);
+        let button = Rect::new(c.right() - 170.0, uy, 170.0, 36.0);
+        match &status {
+            Status::Available(_) | Status::Failed(Some(_)) => {
+                if self.button("update-now", button, s.update_now, true) {
+                    self.out.actions.push(Action::UpdateInstall);
+                }
+            }
+            Status::Checking | Status::Installing(_) => {}
+            _ => {
+                if self.button("update-check", button, s.update_check, false) {
+                    self.out.actions.push(Action::UpdateCheck);
+                }
+            }
+        }
+        uy += 48.0;
+        let labels = [s.update_off, s.update_notify, s.update_auto];
+        let mode = self.snap.prefs.update_mode;
+        if let Some(i) = self.segmented_n("update-mode", Rect::new(c.x, uy, c.w, 40.0), &labels, mode.index()) {
+            self.out.actions.push(Action::UpdateMode(Mode::from_index(i)));
+        }
+        self.note(c, uy + 40.0 + 14.0, s.update_note);
     }
 
     fn page_shortcuts(&mut self, c: Rect) {

@@ -142,6 +142,9 @@ mod win {
         named || std::env::args().any(|a| a.eq_ignore_ascii_case("/uninstall") || a == "--uninstall")
     }
 
+    fn strong_flag() -> bool {
+        std::env::args().any(|a| a.eq_ignore_ascii_case("/strong"))
+    }
     fn silent() -> bool {
         std::env::args().any(|a| a.eq_ignore_ascii_case("/S") || a == "--silent")
     }
@@ -164,8 +167,12 @@ mod win {
             let ok = if kind == Kind::Uninstall {
                 setup_os::uninstall(false, &|_, _| {}).is_ok()
             } else {
-                setup_os::install(&setup_os::Options { cable: false, desktop: None, autostart: None }, &|_, _| {}).is_ok()
+                setup_os::install(&setup_os::Options { cable: false, desktop: None, autostart: None, update_mode: None, strong: strong_flag() || setup_os::installed_strong() }, &|_, _| {}).is_ok()
             };
+            // An update started by the app itself opens it again (in the tray, like at Windows start).
+            if ok && kind != Kind::Uninstall && std::env::args().any(|a| a.eq_ignore_ascii_case("/launch")) {
+                setup_os::launch_in_tray();
+            }
             std::process::exit(if ok { 0 } else { 1 });
         }
         let offer = kind != Kind::Uninstall && !setup_os::cable_installed();
@@ -174,6 +181,7 @@ mod win {
         setup.shortcut_exists = setup_os::start_menu_link().exists();
         // An update offers to open the app again only if it was open.
         setup.was_running = materialmic::winshell::is_running();
+        setup.strong = setup_os::installed_strong() || strong_flag();
         if matches!(setup.kind, Kind::Update(_) | Kind::Reinstall | Kind::Downgrade(_)) {
             setup.launch = setup.was_running;
         }
@@ -349,7 +357,7 @@ mod win {
                 });
             }
             Cmd::Start => {
-                let Some((kind, cable, wipe, desktop, autostart, dir, shared)) = with_app(|a| {
+                let Some((kind, cable, wipe, desktop, autostart, update_mode, strong, dir, shared)) = with_app(|a| {
                     a.setup.working();
                     {
                         // A new run, but the folder dialog (if it is open) stays counted.
@@ -359,7 +367,7 @@ mod win {
                         sh.picking = picking;
                     }
                     let first = a.setup.kind == Kind::Install;
-                    (a.setup.kind.clone(), a.setup.cable, a.setup.wipe, first.then_some(a.setup.desktop), first.then_some(a.setup.autostart), a.setup.dir.clone(), a.shared.clone())
+                    (a.setup.kind.clone(), a.setup.cable, a.setup.wipe, first.then_some(a.setup.desktop), first.then_some(a.setup.autostart), first.then_some(if a.setup.auto_update { materialmic::update::Mode::Auto } else { materialmic::update::Mode::Notify }), a.setup.strong, a.setup.dir.clone(), a.shared.clone())
                 }) else {
                     return;
                 };
@@ -384,7 +392,7 @@ mod win {
                     let result = if kind == Kind::Uninstall {
                         setup_os::uninstall(wipe, &tell).map(|_| materialmic::cable::Outcome::None)
                     } else {
-                        setup_os::install(&setup_os::Options { cable, desktop, autostart }, &tell)
+                        setup_os::install(&setup_os::Options { cable, desktop, autostart, update_mode, strong }, &tell)
                     };
                     shared.lock().unwrap_or_else(|e| e.into_inner()).result = Some(result);
                     unsafe { PostMessageW(target as HWND, WM_APP, 0, 0) };
@@ -577,6 +585,7 @@ mod win {
                     match &sh.result {
                         Some(Ok(cable)) => {
                             a.setup.cable_result = *cable;
+                            a.setup.strong_failed = materialmic::update::STRONG_FAILED.load(std::sync::atomic::Ordering::Relaxed);
                             a.setup.done();
                         }
                         Some(Err(why)) => a.setup.failed(why),

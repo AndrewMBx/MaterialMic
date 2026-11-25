@@ -31,6 +31,7 @@ pub mod theme;
 pub mod tray_pin;
 pub mod thumbs;
 pub mod ui;
+pub mod update;
 pub mod util;
 pub mod wake;
 #[cfg(windows)]

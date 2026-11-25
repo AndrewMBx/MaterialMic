@@ -287,6 +287,15 @@ pub struct Options {
     pub desktop: Option<bool>,
     /// "Start with Windows": the same.
     pub autostart: Option<bool>,
+    /// What to do about newer versions: `Some` on a first install (the receiver takes it when it starts).
+    pub update_mode: Option<crate::update::Mode>,
+    /// Download the receiver with strong isolation (about 25 MB more) instead of the light one.
+    pub strong: bool,
+}
+
+/// Whether the installed receiver is the one with strong isolation (so an update keeps it).
+pub fn installed_strong() -> bool {
+    reg::get_str(KEY, "StrongIsolation").as_deref() == Some("1")
 }
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -461,6 +470,37 @@ pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcom
     report(0.2, Step::Copying);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     write_retry(&exe, &payload)?;
+    // The light receiver is in place and works. Strong isolation replaces it only when it was
+    // downloaded and matches its checksum; otherwise the light one stays (and the person is told).
+    let mut size = payload.len();
+    let mut strong_failed = false;
+    let mut strong_now = false;
+    if options.strong {
+        report(0.28, Step::Copying);
+        let tmp = dir.join("materialmic-receiver.strong.tmp");
+        match crate::update::download_strong(&tmp) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&exe);
+                match std::fs::rename(&tmp, &exe) {
+                    Ok(()) => {
+                        strong_now = true;
+                        size = std::fs::metadata(&exe).map(|m| m.len() as usize).unwrap_or(size);
+                    }
+                    Err(_) => {
+                        // Put the light one back.
+                        let _ = std::fs::remove_file(&tmp);
+                        write_retry(&exe, &payload)?;
+                        strong_failed = true;
+                    }
+                }
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&tmp);
+                strong_failed = true;
+            }
+        }
+    }
+    crate::update::STRONG_FAILED.store(strong_failed, std::sync::atomic::Ordering::Relaxed);
     report(0.45, Step::Copying);
     write_retry(&dir.join(UNINSTALL_NAME), &stub)?;
     // The old installer's files are not needed any more.
@@ -492,7 +532,8 @@ pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcom
     reg::set_str(KEY, "URLInfoAbout", "https://github.com/AndrewMBx/MaterialMic");
     reg::set_dword(KEY, "NoModify", 1);
     reg::set_dword(KEY, "NoRepair", 1);
-    reg::set_dword(KEY, "EstimatedSize", ((payload.len() + stub.len()) / 1024) as u32);
+    reg::set_dword(KEY, "EstimatedSize", ((size + stub.len()) / 1024) as u32);
+    reg::set_str(KEY, "StrongIsolation", if strong_now { "1" } else { "0" });
     reg::delete_tree(OLD_KEY);
 
     // Optional extras: kept as they are unless the person chose (a path that moved is rewritten).
@@ -506,6 +547,12 @@ pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcom
             if reg::get_str(RUN_KEY, "MaterialMic").is_some() {
                 crate::autostart::set_for(&exe, true);
             }
+        }
+    }
+
+    if let Some(mode) = options.update_mode {
+        if let Some(settings) = crate::store::default_path().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+            crate::update::write_installer_choice(&settings, mode);
         }
     }
 
@@ -527,6 +574,10 @@ pub fn install(options: &Options, report: Report) -> Result<crate::cable::Outcom
 }
 
 /// Starts the installed receiver.
+pub fn launch_in_tray() {
+    let _ = Command::new(install_dir().join(EXE_NAME)).arg("--minimized").creation_flags(NO_WINDOW).spawn();
+}
+
 pub fn launch() {
     let _ = Command::new(install_dir().join(EXE_NAME)).creation_flags(NO_WINDOW).spawn();
 }

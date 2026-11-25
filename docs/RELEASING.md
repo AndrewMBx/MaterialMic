@@ -21,7 +21,7 @@ Windows files and publishes them together in one GitHub release.
    `windows-receiver/Cargo.toml` (and `Cargo.lock`). The workflow stops if they differ from the tag.
 2. Add a `## [0.1.0] - date` section to `CHANGELOG.md`: it becomes the release notes.
 3. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
-4. The release has `MaterialMic-Setup.exe`, `MaterialMic-Receiver.exe`, the two `-Strong` files,
+4. The release has `MaterialMic-Setup.exe`, `MaterialMic-Receiver.exe`, `MaterialMic-Receiver-Strong.exe` (what the installer downloads when *Stronger noise removal* is on),
    `MaterialMic.apk` and `SHA256SUMS.txt`. Versions `0.0.x` and anything with a `-` (for example
    `0.2.0-rc1`) are marked pre-release.
 

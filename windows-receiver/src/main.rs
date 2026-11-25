@@ -95,10 +95,13 @@ fn main() -> Result<()> {
     let demo = args.demo.then(|| Demo::new(!args.demo_disconnected));
     let app = Arc::new(App::new(server.clone(), audio, ui.clone(), demo));
     app.apply_saved_settings();
+    if !args.demo && !args.console {
+        app.start_updates();
+    }
 
     if args.demo {
         if args.demo_pairing {
-            ui.show_fake("Galaxy S20 FE", "482913");
+            ui.show_fake("Phone", "482913");
         }
     } else {
         let listener = store.listen()?;

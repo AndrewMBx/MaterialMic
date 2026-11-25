@@ -155,6 +155,8 @@ pub struct Snapshot {
     pub stats: StatsView,
     pub prefs: Prefs,
     pub version: &'static str,
+    /// Where the looking for a newer version is.
+    pub update: crate::update::Status,
 }
 
 /// Settings of the program itself (not of the phone or the sound).
@@ -183,6 +185,8 @@ pub struct Prefs {
     pub mute_vary: bool,
     pub link_sound: bool,
     pub autostart: bool,
+    /// What to do about a newer version.
+    pub update_mode: crate::update::Mode,
 }
 
 impl Prefs {
@@ -303,6 +307,12 @@ pub enum Action {
     MuteVary(bool),
     LinkSound(bool),
     Autostart(bool),
+    /// What to do about a newer version.
+    UpdateMode(crate::update::Mode),
+    /// Look for a newer version now.
+    UpdateCheck,
+    /// Install the newer version that was found.
+    UpdateInstall,
 }
 
 pub struct App {
@@ -316,6 +326,7 @@ pub struct App {
     advertiser: Mutex<Option<Advertiser>>,
     /// The code on screen, if any (the key and secret behind it are in the store).
     qr: Mutex<Option<QrView>>,
+    pub updater: Arc<crate::update::Updater>,
 }
 
 /// The announcement on the network that lets phones find this computer.
@@ -358,7 +369,19 @@ const DEVICES_REFRESH: Duration = Duration::from_secs(20);
 
 impl App {
     pub fn new(server: Arc<Server>, audio: AudioOut, ui: Arc<PairingUi>, demo: Option<Demo>) -> Self {
-        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Arc::new(Mutex::new(None)), devices_busy: Arc::new(AtomicBool::new(false)), advertiser: Mutex::new(None), qr: Mutex::new(None) }
+        Self { server, audio, ui, demo, wake: Arc::new(Wake::default()), devices: Arc::new(Mutex::new(None)), devices_busy: Arc::new(AtomicBool::new(false)), advertiser: Mutex::new(None), qr: Mutex::new(None), updater: crate::update::Updater::new() }
+    }
+
+    /// Starts looking for newer versions in the background (not for the demo or the tests). Takes the
+    /// choice the installer left ("keep it up to date") first.
+    pub fn start_updates(&self) {
+        if let Some(dir) = crate::store::default_path().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+            if let Some(mode) = crate::update::take_installer_choice(&dir) {
+                let _ = self.server.store.update_settings(|s| s.update_mode = mode);
+            }
+        }
+        let (a, b) = (self.server.clone(), self.server.clone());
+        self.updater.start(VERSION, crate::denoise::STRONG, move || a.store.settings().update_mode, move || b.controller.shown().is_some());
     }
 
     /// Applies the saved output settings (at start).
@@ -404,7 +427,7 @@ impl App {
                 if connected {
                     p["level"] = json!(d.levels());
                 }
-                (connected, "Galaxy S20 FE".to_string(), p)
+                (connected, "Phone".to_string(), p)
             }
             None => {
                 let c = &self.server.controller;
@@ -535,8 +558,9 @@ impl App {
                 calib_left_ms: stats.calib_ms.load(Ordering::Relaxed),
                 calib_result: stats.calib_result.load(Ordering::Relaxed),
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart, update_mode: settings.update_mode },
             version: VERSION,
+            update: self.updater.status(),
         }
     }
 
@@ -672,6 +696,11 @@ impl App {
             Action::MuteVary(v) => {
                 let _ = self.server.store.update_settings(|s| s.mute_vary = v);
             }
+            Action::UpdateMode(m) => {
+                let _ = self.server.store.update_settings(|s| s.update_mode = m);
+            }
+            Action::UpdateCheck => self.updater.check_now(),
+            Action::UpdateInstall => self.updater.install_now(),
             Action::Autostart(v) => {
                 let _ = self.server.store.update_settings(|s| s.autostart = v);
                 crate::autostart::set(v);

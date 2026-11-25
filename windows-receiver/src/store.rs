@@ -148,6 +148,9 @@ pub struct Settings {
     /// Start with Windows, in the tray.
     #[serde(default)]
     pub autostart: bool,
+    /// What to do about a newer version (look and say so, by default).
+    #[serde(default)]
+    pub update_mode: crate::update::Mode,
 }
 
 /// Ctrl + Alt + M.
@@ -195,6 +198,7 @@ impl Default for Settings {
             mute_vary: true,
             link_sound: true,
             autostart: false,
+            update_mode: crate::update::Mode::default(),
         }
     }
 }

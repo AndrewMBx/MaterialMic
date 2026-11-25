@@ -45,23 +45,13 @@ jobs:
             | head -90 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
           echo "::error::${msg}"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: materialmic-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
 
       # Faster and lighter than the debug build (optimized, no debug overhead). Installs next to
       # the debug one as a separate app, so pair again the first time.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: materialmic-release-apk
-          path: android/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
 
       # The same files as plain downloads (no zip): open the "nightly-android" release on GitHub.
       - name: Publish APKs to the nightly-android release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

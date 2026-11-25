@@ -15,7 +15,7 @@
   <img alt="Downloads" src="https://img.shields.io/github/downloads/AndrewMBx/MaterialMic/total?color=6750a4">
 </p>
 
-<h1 align="center"><img src="docs/img/logo.svg" alt="" height="64" align="absmiddle"> Material Mic</h1>
+<h1 align="center"><img src="docs/img/icon.png" alt="" height="64" align="absmiddle"> Material Mic</h1>
 
 <p align="center">
   Use your Android phone as a wireless microphone for your Windows PC.<br>
@@ -92,10 +92,12 @@ microphone. It uses **VB-CABLE** by [VB-Audio Software](https://vb-audio.com/Cab
 
 ### Strong isolation (experimental)
 
-`MaterialMic-Setup-Strong.exe` and `MaterialMic-Receiver-Strong.exe` are the same app with an extra
-noise-cleaning model, [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet), which copes better
-with noise that changes (keys, music, a TV) and uses more processor. It adds about 25 MB, which is why
-it is a separate download. Installing one over the other just updates the app.
+The installer has a switch, *Stronger noise removal*. When it is on, the installer downloads
+`MaterialMic-Receiver-Strong.exe` from the release, checks it and installs it instead of the light
+receiver. It is the same app with an extra noise-cleaning model,
+[DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet), which copes better with noise that changes
+(keys, music, a TV) and uses more processor. It adds about 25 MB, which is why it is not in the installer
+itself. Run the installer again to switch it on or off; updates keep your choice.
 
 ## Privacy and security
 

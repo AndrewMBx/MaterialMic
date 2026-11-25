@@ -357,6 +357,12 @@ fn the_keyboard_goes_through_the_controls_and_presses_them() {
     let cable = s.cable;
     assert_eq!(s.space(), Cmd::None);
     assert_ne!(s.cable, cable, "Space turned the cable switch");
+    s.tab(false); // stronger noise removal
+    assert!(!s.strong, "off by default");
+    s.space();
+    assert!(s.strong);
+    s.space();
+    assert!(!s.strong);
     s.tab(false); // launch
     s.tab(false); // desktop
     assert!(!s.desktop);
@@ -365,6 +371,12 @@ fn the_keyboard_goes_through_the_controls_and_presses_them() {
     s.tab(false); // start with Windows
     s.space();
     assert!(s.autostart);
+    s.tab(false); // keep it up to date
+    assert!(s.auto_update, "on by default");
+    s.space();
+    assert!(!s.auto_update);
+    s.space();
+    assert!(s.auto_update);
     s.tab(false); // cancel
     s.tab(false); // install
     assert_eq!(s.enter(), Cmd::Start, "Enter on the main button starts");
@@ -375,9 +387,10 @@ fn the_keyboard_goes_through_the_controls_and_presses_them() {
     }
     save(&cv, "keyboard_focus");
     // Enter on a focused switch toggles it instead of starting.
-    s.tab(true);
-    s.tab(true);
-    s.tab(true);
+    s.tab(true); // keep up to date
+    s.tab(true); // start with Windows
+    s.tab(true); // desktop shortcut
+    s.tab(true); // open when done
     let before = s.launch;
     assert_eq!(s.enter(), Cmd::None);
     assert_ne!(s.launch, before, "Enter toggled the switch the keyboard was on");
@@ -412,7 +425,7 @@ fn the_first_page_of_a_fresh_install_fits_the_window() {
         let b = s.hit_rect("primary").unwrap();
         assert!(card.bottom() <= SIZE.1 && card.y >= 0.0, "{kind:?} fits");
         // The last switch ends above the buttons.
-        for name in ["cable", "launch", "desktop", "autostart", "wipe"] {
+        for name in ["cable", "launch", "desktop", "autostart", "autoupdate", "strong", "wipe"] {
             if let Some(r) = s.hit_rect(name) {
                 assert!(r.bottom() <= b.y, "{name} clear of the buttons for {kind:?}: {r:?} {b:?}");
             }

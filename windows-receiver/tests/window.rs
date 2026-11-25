@@ -1366,9 +1366,12 @@ fn the_english_home_and_audio_pages_draw() {
     snap.prefs.fx.gate_on = true;
     snap.spectrum = fake_spectrum();
     snap.gate_db = -48.0;
+    snap.pc_name = "Desktop".into();
     for dark in [false, true] {
         let theme = if dark { "dark" } else { "light" };
-        let mut home = Screen::in_language(demo_snapshot(), DEFAULT_SIZE, dark, &EN);
+        let mut home_snap = demo_snapshot();
+        home_snap.pc_name = "Desktop".into();
+        let mut home = Screen::in_language(home_snap, DEFAULT_SIZE, dark, &EN);
         settle(&mut home);
         save(&home, &format!("en_home_{theme}"));
         let mut audio = Screen::in_language(snap.clone(), DEFAULT_SIZE, dark, &EN);
@@ -1377,4 +1380,48 @@ fn the_english_home_and_audio_pages_draw() {
         settle(&mut audio);
         save(&audio, &format!("en_audio_{theme}"));
     }
+}
+
+#[test]
+fn the_about_page_shows_the_updates() {
+    use materialmic::update::{Mode, Status};
+    for (status, label) in [
+        (Status::UpToDate, "uptodate"),
+        (Status::Available("0.1.0".into()), "available"),
+        (Status::Installing("0.1.0".into()), "installing"),
+        (Status::Failed(Some("0.1.0".into())), "failed"),
+    ] {
+        for (dark, theme) in [(false, "light"), (true, "dark")] {
+            let mut snap = demo_snapshot();
+            snap.update = status.clone();
+            snap.prefs.update_mode = Mode::Notify;
+            let mut screen = Screen::in_language(snap, DEFAULT_SIZE, dark, &materialmic::strings::EN);
+            screen.ui.open_prefs_page_for_tests(5);
+            settle(&mut screen);
+            save(&screen, &format!("about_{label}_{theme}"));
+        }
+    }
+}
+
+#[test]
+fn the_update_buttons_and_choice_send_their_actions() {
+    use materialmic::update::{Mode, Status};
+    let mut snap = demo_snapshot();
+    snap.update = Status::Available("0.1.0".into());
+    snap.prefs.update_mode = Mode::Notify;
+    let mut screen = Screen::in_language(snap, DEFAULT_SIZE, false, &materialmic::strings::EN);
+    screen.ui.open_prefs_page_for_tests(5);
+    settle(&mut screen);
+    let got = screen.click((546.0, 346.0));
+    assert!(got.iter().any(|a| matches!(a, Action::UpdateInstall)), "the update button asks to install: {got:?}");
+    let got = screen.click((572.0, 396.0));
+    assert!(got.iter().any(|a| matches!(a, Action::UpdateMode(Mode::Auto))), "Automatic can be chosen: {got:?}");
+    let got = screen.click((330.0, 396.0));
+    assert!(got.iter().any(|a| matches!(a, Action::UpdateMode(Mode::Off))), "Do not check can be chosen: {got:?}");
+    // With nothing new, the button looks for one.
+    let mut screen = Screen::in_language(demo_snapshot(), DEFAULT_SIZE, false, &materialmic::strings::EN);
+    screen.ui.open_prefs_page_for_tests(5);
+    settle(&mut screen);
+    let got = screen.click((546.0, 346.0));
+    assert!(got.iter().any(|a| matches!(a, Action::UpdateCheck)), "the button looks for a new version: {got:?}");
 }
