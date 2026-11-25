@@ -232,4 +232,13 @@
     <string name="info_rate_fixed">Fixed</string>
     <string name="info_level_idle">Not sending</string>
     <string name="info_level_hot">Close to clipping</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Looking for a new version…</string>
+    <string name="update_ok">Up to date</string>
+    <string name="update_ok_hint">This is the newest version</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_available_hint">Tap to download it</string>
+    <string name="update_failed">Could not check</string>
+    <string name="update_failed_hint">Tap to try again</string>
+    <string name="update_about_hint">Update available · %1$s</string>
 </resources>

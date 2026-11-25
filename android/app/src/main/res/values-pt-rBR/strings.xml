@@ -232,4 +232,13 @@
     <string name="info_rate_fixed">Fixa</string>
     <string name="info_level_idle">Sem enviar</string>
     <string name="info_level_hot">Perto de estourar</string>
+    <string name="update_check">Procurar atualizações</string>
+    <string name="update_checking">Procurando uma versão nova…</string>
+    <string name="update_ok">Está atualizado</string>
+    <string name="update_ok_hint">Esta é a versão mais nova</string>
+    <string name="update_available">A versão %1$s está disponível</string>
+    <string name="update_available_hint">Toque para baixar</string>
+    <string name="update_failed">Não deu para verificar</string>
+    <string name="update_failed_hint">Toque para tentar de novo</string>
+    <string name="update_about_hint">Atualização disponível · %1$s</string>
 </resources>

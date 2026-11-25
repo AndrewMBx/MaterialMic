@@ -5,6 +5,11 @@ The project uses `0.0.x` versions until the first usable release (`0.1.0`).
 
 ## [0.0.117] - 2026-11-25
 
+### Android (0.0.59)
+- **Updates:** *Settings > About* has *Check for updates* (it also looks by itself when Settings opens, at most
+  twice a day). When there is a newer release the About entry lights up and the button opens the new APK,
+  which Android then offers to install. Only the name of the newest release is asked from GitHub.
+
 ### Windows (0.0.100)
 - **Updates inside the app:** *Settings > About > Updates* checks GitHub for a newer release and says so
   (a notice, and the button *Update now*). The choice is *Do not check*, *Tell me* or *Automatic*; the

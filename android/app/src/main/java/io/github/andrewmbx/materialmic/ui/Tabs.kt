@@ -45,6 +45,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import io.github.andrewmbx.materialmic.net.Updates
+import io.github.andrewmbx.materialmic.net.UpdateState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import io.github.andrewmbx.materialmic.settings.Appearance
@@ -403,6 +407,9 @@ private fun SettingsPage(
     onNotificationSettings: () -> Unit,
 ) {
     val appearance by Appearance.state.collectAsState()
+    val updateState by Updates.state.collectAsState()
+    val appContext = LocalContext.current
+    LaunchedEffect(Unit) { Updates.checkIfDue(appContext, version) }
     val category = SettingsCategory.entries.getOrNull(open)
 
     if (category == null) {
@@ -432,8 +439,11 @@ private fun SettingsPage(
                             }
                             SettingsCategory.READY -> stringResource(if (settings.ready) R.string.tile_on else R.string.tile_off)
                             SettingsCategory.NOTIFICATIONS -> null
-                            SettingsCategory.ABOUT -> stringResource(R.string.about_version, version)
+                            SettingsCategory.ABOUT -> (updateState as? UpdateState.Available)
+                                ?.let { stringResource(R.string.update_about_hint, it.version) }
+                                ?: stringResource(R.string.about_version, version)
                         },
+                        highlight = entry == SettingsCategory.ABOUT && updateState is UpdateState.Available,
                         onClick = { setOpen(entry.ordinal) },
                     ) {
                         Icon(
@@ -550,6 +560,27 @@ private fun SettingsPage(
                         CreditLine()
                     }
                 }
+            }
+            item { shape ->
+                val context = LocalContext.current
+                val state by Updates.state.collectAsState()
+                val (title, hint) = when (val st = state) {
+                    is UpdateState.Available -> stringResource(R.string.update_available, st.version) to stringResource(R.string.update_available_hint)
+                    UpdateState.Checking -> stringResource(R.string.update_checking) to null
+                    UpdateState.UpToDate -> stringResource(R.string.update_ok) to stringResource(R.string.update_ok_hint)
+                    UpdateState.Failed -> stringResource(R.string.update_failed) to stringResource(R.string.update_failed_hint)
+                    UpdateState.Idle -> stringResource(R.string.update_check) to null
+                }
+                ActionOption(
+                    shape = shape,
+                    icon = R.drawable.ic_download,
+                    title = title,
+                    subtitle = hint,
+                    highlight = state is UpdateState.Available,
+                    onClick = {
+                        if (state is UpdateState.Available) Updates.openDownload(context) else Updates.check(context, version)
+                    },
+                )
             }
         }
     }

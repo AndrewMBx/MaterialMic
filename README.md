@@ -103,7 +103,9 @@ itself. Run the installer again to switch it on or off; updates keep your choice
 
 Pairing uses a P-256 key exchange, and the audio and the control messages use AES-256-GCM. A pairing
 shows a 6-digit code to compare on both screens (or a one-time QR code) so nobody can sit in the
-middle. Nothing leaves your local network. Details are in [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+middle. The audio and the pairing never leave your local network; the apps only go to the internet to look for a
+new version on GitHub (the PC app can be set not to) and, when you ask for them, to download VB-CABLE or the
+stronger noise removal. Details are in [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
 ## Build it yourself
 
