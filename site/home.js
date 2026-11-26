@@ -176,10 +176,11 @@
     window.addEventListener("scroll", function () { if (window.scrollY < 200) links.forEach(function (a) { a.classList.remove("on"); }); }, { passive: true });
   }
 
-  // ---- buttons: the state layer sweeps in from where the pointer came in (and out where it left) ----
-  var SWEEP = ".btn, .icon-btn, .nav a";
+  // ---- buttons: some hover styles need to know where the pointer is (see opts.js, html[data-btn]) ----
+  var BTN = ".btn, .icon-btn, .nav a";
   function edge(e, from) {
-    var b = e.target.closest ? e.target.closest(SWEEP) : null;
+    if (!window.MM || window.MM.btn !== "sweep") return;
+    var b = e.target.closest ? e.target.closest(BTN) : null;
     if (!b || (from && b.contains(from))) return;
     var r = b.getBoundingClientRect();
     b.style.setProperty("--mx", e.clientX - r.left + "px");
@@ -187,41 +188,79 @@
   }
   document.addEventListener("pointerover", function (e) { edge(e, e.relatedTarget); }, { passive: true });
   document.addEventListener("pointerout", function (e) { edge(e, e.relatedTarget); }, { passive: true });
+  // follow: the hovered button drifts a few pixels toward the pointer and settles back when it leaves
+  var follow = null;
+  function unfollow() { if (follow) { follow.style.removeProperty("--fx"); follow.style.removeProperty("--fy"); follow = null; } }
+  document.addEventListener("pointermove", function (e) {
+    if (e.pointerType !== "mouse" || !window.MM || window.MM.btn !== "follow") { unfollow(); return; }
+    var b = e.target.closest ? e.target.closest(".btn, .icon-btn") : null;
+    if (b !== follow) unfollow();
+    if (!b) return;
+    follow = b;
+    var r = b.getBoundingClientRect();
+    var dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    b.style.setProperty("--fx", Math.max(-1, Math.min(1, dx)) * 4 + "px");
+    b.style.setProperty("--fy", Math.max(-1, Math.min(1, dy)) * 3 + "px");
+  }, { passive: true });
+  document.addEventListener("pointerleave", unfollow);
+  document.addEventListener("mm-change", unfollow);
 
-  // ---- selected text: rounded, themed boxes that animate in (the browser's own highlight is hidden) ----
+  // ---- selected text ----
+  // On a computer with a mouse the selection is drawn here as one rounded, themed shape, made to behave like the
+  // browser's own: it follows the pointer with no delay, every line is as tall as the line, lines that wrap meet
+  // each other with no gaps or double color, and only the outer corners are round. The browser's own highlight is
+  // hidden then. On touch screens, in the top bar, in dialogs and in fields the browser's own (in the theme color) is used.
   (function () {
-    if (!window.getSelection || !document.createRange) return;
+    var fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    if (!fine || !window.getSelection || !document.createRange) return;
+    var NS = "http://www.w3.org/2000/svg";
     var layer = document.createElement("div");
     layer.className = "sel";
     layer.setAttribute("aria-hidden", "true");
+    var svg = document.createElementNS(NS, "svg");
+    var path = document.createElementNS(NS, "path");
+    svg.appendChild(path);
+    layer.appendChild(svg);
     document.body.appendChild(layer);
-    document.documentElement.classList.add("sel-on");
-    var boxes = [], queued = false;
+    var queued = false, shown = false, drawnAt = 0, R = 7;
+    function on() { return !window.MM || window.MM.sel !== "native"; }
+    function sync() {
+      document.documentElement.classList.toggle("sel-on", on());
+      if (!on()) { path.setAttribute("d", ""); shown = false; }
+      else later();
+    }
 
+    // The boxes of the text in the range, one per line (document coordinates).
     function lines(range) {
       var out = [];
-      var top = window.scrollY - 700, bottom = window.scrollY + window.innerHeight + 700;
-      var walker = document.createTreeWalker(range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentNode : range.commonAncestorContainer, NodeFilter.SHOW_TEXT, {
+      var top = window.scrollY - 1500, bottom = window.scrollY + window.innerHeight + 1500;
+      var host = range.commonAncestorContainer;
+      var walker = document.createTreeWalker(host.nodeType === 3 ? host.parentNode : host, NodeFilter.SHOW_TEXT, {
         acceptNode: function (n) {
           if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
           var p = n.parentNode;
-          if (p.closest && p.closest(".sel, .cur, script, style, [aria-hidden='true']")) return NodeFilter.FILTER_REJECT;
+          if (p.closest && p.closest(".sel, .bar, dialog, script, style, input, textarea, [aria-hidden='true']")) return NodeFilter.FILTER_REJECT;
+          if (getComputedStyle(p).userSelect === "none") return NodeFilter.FILTER_REJECT;   // not selectable, so not highlighted
           return range.intersectsNode(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
         }
       });
       var n, count = 0;
-      while ((n = walker.nextNode()) && count < 600) {
+      while ((n = walker.nextNode()) && count < 900) {
         var part = document.createRange();
         part.selectNodeContents(n);
         if (n === range.startContainer) part.setStart(n, range.startOffset);
         if (n === range.endContainer) part.setEnd(n, range.endOffset);
         var rects = part.getClientRects();
+        // A line box is as tall as the line, not just the letters: take it from the parent's line height.
+        var cs = getComputedStyle(n.parentNode);
+        var lh = parseFloat(cs.lineHeight);
         for (var i = 0; i < rects.length; i++) {
           var r = rects[i];
-          if (r.width < 1 || r.height < 1) continue;
-          var y = r.top + window.scrollY;
-          if (y > bottom || y + r.height < top) continue;
-          out.push({ x: r.left + window.scrollX, y: y, w: r.width, h: r.height });
+          if (r.width < 0.5 || r.height < 1) continue;
+          var y = r.top + window.scrollY, h = r.height;
+          if (y > bottom || y + h < top) continue;
+          if (lh && lh > h) { y -= (lh - h) / 2; h = lh; }
+          out.push({ x: r.left + window.scrollX, y: y, w: r.width, h: h });
           count++;
         }
       }
@@ -230,34 +269,79 @@
       var merged = [];
       out.forEach(function (r) {
         var m = merged[merged.length - 1];
-        if (m && Math.abs(m.y - r.y) < 4 && r.x <= m.x + m.w + 6) {
-          var right = Math.max(m.x + m.w, r.x + r.w);
-          m.w = right - m.x; m.h = Math.max(m.h, r.h);
+        if (m && Math.abs((m.y + m.h / 2) - (r.y + r.h / 2)) < Math.min(m.h, r.h) * 0.4 && r.x <= m.x + m.w + 8) {
+          var right = Math.max(m.x + m.w, r.x + r.w), bot = Math.max(m.y + m.h, r.y + r.h);
+          m.y = Math.min(m.y, r.y); m.h = bot - m.y; m.w = right - m.x;
         } else merged.push({ x: r.x, y: r.y, w: r.w, h: r.h });
       });
       return merged;
     }
 
+    // Lines of the same block meet exactly (no gap, no overlap), and a line that goes on to the next one reaches a little
+    // further, like the browser's (the line break is selected too). Each line remembers the one above and below it.
+    function fit(ls) {
+      for (var i = 0; i < ls.length; i++) {
+        var a = ls[i];
+        for (var j = i + 1; j < ls.length; j++) {
+          var b = ls[j];
+          if (b.y > a.y + a.h * 2.5) break;
+          if (b.y < a.y + a.h * 0.5 || b.up) continue;
+          if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) <= 0) continue;
+          var gap = b.y - (a.y + a.h);
+          if (gap > a.h * 0.9) break;
+          var mid = gap < 0 ? (b.y + a.y + a.h) / 2 : a.y + a.h + gap / 2;
+          b.h = b.y + b.h - mid; b.y = mid; a.h = mid - a.y;
+          a.down = b; b.up = a; a.w += 5;
+          break;
+        }
+      }
+    }
+
+    // One path: every line a rounded box, with round corners only where the shape really turns.
+    function shape(ls) {
+      var d = "", E = 0.6;
+      for (var i = 0; i < ls.length; i++) {
+        var c = ls[i], p = c.up, nx = c.down;
+        var r = Math.min(R, c.h / 2, c.w / 2);
+        var x = c.x, y = c.y, w = c.w, h = c.h;
+        var tl = p && p.x <= x + E ? 0 : r;
+        var tr = p && p.x + p.w >= x + w - E ? 0 : r;
+        var bl = nx && nx.x <= x + E ? 0 : r;
+        var br = nx && nx.x + nx.w >= x + w - E ? 0 : r;
+        d += "M" + (x + tl) + " " + y + "H" + (x + w - tr) + (tr ? "A" + tr + " " + tr + " 0 0 1 " + (x + w) + " " + (y + tr) : "") +
+          "V" + (y + h - br) + (br ? "A" + br + " " + br + " 0 0 1 " + (x + w - br) + " " + (y + h) : "") +
+          "H" + (x + bl) + (bl ? "A" + bl + " " + bl + " 0 0 1 " + x + " " + (y + h - bl) : "") +
+          "V" + (y + tl) + (tl ? "A" + tl + " " + tl + " 0 0 1 " + (x + tl) + " " + y : "") + "Z";
+      }
+      return d;
+    }
+
     function draw() {
       queued = false;
+      if (!on()) return;
       var sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { layer.classList.add("off"); return; }
       var active = document.activeElement;
-      if (active && /^(INPUT|TEXTAREA)$/.test(active.tagName)) { layer.classList.add("off"); return; }
-      var rs = lines(sel.getRangeAt(0));
-      layer.classList.remove("off");
-      for (var i = 0; i < rs.length; i++) {
-        var b = boxes[i];
-        if (!b) { b = document.createElement("i"); layer.appendChild(b); boxes[i] = b; }
-        b.style.display = "";
-        b.style.left = rs[i].x - 3 + "px"; b.style.top = rs[i].y - 1 + "px";
-        b.style.width = rs[i].w + 6 + "px"; b.style.height = rs[i].h + 2 + "px";
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed || (active && /^(INPUT|TEXTAREA)$/.test(active.tagName))) {
+        path.setAttribute("d", ""); shown = false; return;
       }
-      for (var j = rs.length; j < boxes.length; j++) boxes[j].style.display = "none";
+      var ls = lines(sel.getRangeAt(0));
+      fit(ls);
+      drawnAt = window.scrollY;
+      path.setAttribute("d", shape(ls));
+      if (!shown) {
+        // It only fades in when it first appears; while you drag it just follows.
+        shown = true;
+        layer.classList.remove("fresh"); void layer.offsetWidth; layer.classList.add("fresh");
+      }
     }
     function later() { if (!queued) { queued = true; requestAnimationFrame(draw); } }
     document.addEventListener("selectionchange", later);
     window.addEventListener("resize", later);
-    window.addEventListener("scroll", function () { if (!layer.classList.contains("off")) later(); }, { passive: true });
+    document.addEventListener("toggle", later, true);
+    document.addEventListener("mm-change", function (e) { if (e.detail && e.detail.key === "sel") sync(); });
+    // A very long selection only draws what is near the screen: draw again after a long scroll.
+    window.addEventListener("scroll", function () { if (shown && Math.abs(window.scrollY - drawnAt) > 700) later(); }, { passive: true });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(later);
+    sync();
   })();
 })();

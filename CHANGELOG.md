@@ -24,13 +24,15 @@ Windows app share one version number.
 
 ### Site
 - The top bar is solid, slides away when you scroll down and comes back when you scroll up, and shows which
-  section you are in. Calmer hovers (no more odd shape changes), things expand into place one after the
+  section you are in; it has a Ko-fi heart next to the GitHub button. Things expand into place one after the
   other as you scroll, more shapes (drifting behind the sections, in the tiles and in the footer), and a
   new way to show the phone, the PC and the apps: a rail with packets that travel along it. A cursor made
-  of springs on computers with a mouse (a dot that grows into a ring over buttons and links, which lean toward
-  it, a thin bar over text, shapes that fly out on a click). Selected text is drawn as rounded, themed, animated
-  boxes. Buttons fill in from where the pointer came in (no more shape changes on hover). Ko-fi link in the
-  footer, the README and the repository's Sponsor button. No glows.
+  of springs on computers with a mouse, in several styles to choose from (trail, grow, snap, shape, invert,
+  or the normal arrow) and a thin bar over text. Buttons light up softly on hover (sweep, squish and follow
+  are the other options). Selected text is drawn as one rounded, themed shape that behaves like the browser's
+  own (no delay, lines meet, only the outer corners are round); only reading text can be selected now, not
+  buttons, menus or the phone mockup. The logo shape is no longer cut off while it turns. Open the site with
+  `?lab` to try the options. Ko-fi link in the footer, the README and the repository's Sponsor button. No glows.
 
 ### Windows
 - **Stronger noise removal at any time:** *Audio > Advanced > Cleaning* has a *Download* button when the

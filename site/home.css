@@ -52,21 +52,33 @@ h2 { font-size: clamp(32px, 5vw, 52px); }
 p { margin: 0; }
 .kicker { display: inline-flex; padding: 6px 14px; border-radius: 999px; background: var(--tertiary-c); color: var(--on-tertiary-c); font-weight: 700; font-size: 14px; letter-spacing: .02em; }
 
-/* ---- buttons: a state layer that sweeps in from where the pointer came in, a small lift, a squeeze when pressed ---- */
+/* ---- buttons: a state layer on hover, a squeeze when pressed. Other hover styles: html[data-btn] (try them with ?lab) ---- */
 .btn {
   position: relative; overflow: hidden; isolation: isolate;
   display: inline-flex; align-items: center; gap: 12px; padding: 0 28px; height: 56px; border: 0;
   border-radius: 999px; font: inherit; font-weight: 700; font-size: 17px; text-decoration: none; cursor: pointer;
-  transition: transform .3s var(--spring), background .2s;
+  transition: transform .3s var(--spring), background .2s, box-shadow .25s var(--move), translate .25s var(--move);
 }
 .btn::after, .icon-btn::after, .nav a::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: .1; pointer-events: none;
-  clip-path: circle(0 at var(--mx, 50%) var(--my, 50%)); transition: clip-path .5s var(--move);
+  content: ""; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: 0; pointer-events: none;
+  transition: opacity .2s var(--move);
 }
-.btn:hover::after, .icon-btn:hover::after, .nav a:hover::after { clip-path: circle(150% at var(--mx, 50%) var(--my, 50%)); }
-.btn:hover { transform: translateY(-2px); }
-.btn:active { transform: scale(.96); }
-.btn:active::after { opacity: .18; }
+.btn:hover::after, .icon-btn:hover::after, .nav a:hover::after { opacity: .09; }
+.btn:active::after, .icon-btn:active::after { opacity: .16; }
+.btn:active { transform: scale(.97); }
+.btn.filled:hover, .btn.tonal:hover { box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 32%, transparent); }
+.btn.filled:active, .btn.tonal:active { box-shadow: none; }
+/* sweep: the layer opens from where the pointer came in */
+html[data-btn="sweep"] :is(.btn, .icon-btn, .nav a)::after { opacity: .1; clip-path: circle(0 at var(--mx, 50%) var(--my, 50%)); transition: clip-path .5s var(--move); }
+html[data-btn="sweep"] :is(.btn, .icon-btn, .nav a):hover::after { opacity: .1; clip-path: circle(150% at var(--mx, 50%) var(--my, 50%)); }
+html[data-btn="sweep"] .btn:active::after { opacity: .18; }
+html[data-btn="sweep"] .btn.filled:hover, html[data-btn="sweep"] .btn.tonal:hover { box-shadow: none; }
+/* squish: the button swells with a spring */
+html[data-btn="squish"] .btn:hover { transform: scale(1.05); }
+html[data-btn="squish"] .btn:active { transform: scale(.94); }
+html[data-btn="squish"] .icon-btn:hover { transform: scale(1.12); }
+/* follow: the button drifts a few pixels toward the pointer (home.js sets --fx and --fy) */
+html[data-btn="follow"] :is(.btn, .icon-btn) { translate: var(--fx, 0px) var(--fy, 0px); }
 .btn:focus-visible, .icon-btn:focus-visible, summary:focus-visible, .nav a:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
 .btn.filled { background: var(--primary); color: var(--on-primary); }
 .btn.tonal { background: var(--secondary-c); color: var(--on-secondary-c); }
@@ -87,7 +99,7 @@ p { margin: 0; }
 .nav { display: flex; gap: 2px; }
 .nav a { position: relative; overflow: hidden; isolation: isolate; padding: 10px 16px; border-radius: 999px; text-decoration: none; color: var(--fg-var); font-weight: 600; font-size: 15px; transition: background .2s, color .2s; }
 .nav a.on { background: var(--secondary-c); color: var(--on-secondary-c); }
-.icon-btn { position: relative; overflow: hidden; isolation: isolate; width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-var); display: grid; place-items: center; cursor: pointer; transition: background .2s, border-radius .3s var(--spring), transform .2s var(--spring); }
+.icon-btn { position: relative; overflow: hidden; isolation: isolate; width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-var); display: grid; place-items: center; cursor: pointer; transition: background .2s, transform .25s var(--spring), translate .25s var(--move); }
 
 .icon-btn:active { transform: scale(.9); }
 .lang { position: relative; }
@@ -339,32 +351,94 @@ img { height: auto; }
 @keyframes pop { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
 .btn .ic { flex: none; }
 
-/* ---- the cursor (see cursor.js): only on computers with a mouse ---- */
+/* ---- the cursor (see cursor.js): only on computers with a mouse. Styles: html[data-cursor] (try them with ?lab) ---- */
 .cursor-on, .cursor-on * { cursor: none !important; }
 .cursor-on:has(dialog[open]), .cursor-on:has(dialog[open]) * { cursor: auto !important; }
-.cursor-on:has(dialog[open]) .cur { display: none; }
-.cur {
-  position: fixed; left: 0; top: 0; z-index: 9999; width: 14px; height: 14px; border-radius: 50%; pointer-events: none; box-sizing: border-box;
-  background: var(--primary); box-shadow: 0 0 0 2px var(--bg); opacity: 0;
-  transition: opacity .2s, background-color .2s, box-shadow .2s, border-color .2s; will-change: transform, width, height;
-}
-.cur.on { opacity: 1; }
-/* over a button or link: it grows into a soft ring around the pointer */
-.cur.hot { background: color-mix(in srgb, var(--primary) 20%, transparent); box-shadow: none; border: 2px solid var(--primary); }
-.cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 22%, transparent); border-color: var(--on-primary); }
-/* over text: a thin bar, always the same size */
-.cur.text { background: var(--primary); box-shadow: 0 0 0 1.5px var(--bg); }
+.cursor-on:has(dialog[open]) :is(.cur, .cur-dot) { display: none; }
+.cur, .cur-dot { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; box-sizing: border-box; opacity: 0; display: none; }
+.cursor-on :is(.cur, .cur-dot) { display: block; }
+.cur { width: 14px; height: 14px; border-radius: 50%; will-change: transform, width, height;
+  transition: opacity .2s, background-color .2s, border-color .2s, box-shadow .2s; }
+.cur-dot { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--primary); transition: opacity .15s, width .15s, height .15s, margin .15s, border-radius .15s; }
+.cur.on, .cur-dot.on { opacity: 1; }
+.cur svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--primary); opacity: 0; transition: opacity .2s; }
+
+/* the same few moves for every style: over text it is a thin bar */
+.cur-dot.text { width: 2px; height: 22px; margin: -11px 0 0 -1px; border-radius: 1px; }
+
+/* trail: a small dot that never lags, with a ring that follows it and opens over buttons */
+[data-cursor="trail"] .cur { border: 1.5px solid color-mix(in srgb, var(--primary) 70%, transparent); background: transparent; }
+[data-cursor="trail"] .cur.hot { background: color-mix(in srgb, var(--primary) 14%, transparent); border-color: var(--primary); }
+[data-cursor="trail"] .cur.text { opacity: 0; }
+[data-cursor="trail"] .cur.onfilled { background: color-mix(in srgb, var(--on-primary) 24%, transparent); border-color: var(--on-primary); }
+[data-cursor="trail"] .cur-dot.hot { width: 6px; height: 6px; margin: -3px 0 0 -3px; }
+[data-cursor="trail"] .cur-dot.onfilled { background: var(--on-primary); }
+
+/* grow: the dot itself swells into a soft disc over buttons */
+[data-cursor="grow"] .cur-dot { display: none !important; }
+[data-cursor="grow"] .cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
+[data-cursor="grow"] .cur.hot { background: color-mix(in srgb, var(--primary) 26%, transparent); box-shadow: none; }
+[data-cursor="grow"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 30%, transparent); }
+[data-cursor="grow"] .cur.text { border-radius: 1px; }
+
+/* snap: the cursor becomes a soft outline hugging the button (it moves a little with the pointer) */
+[data-cursor="snap"] .cur-dot { display: none !important; }
+[data-cursor="snap"] .cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
+[data-cursor="snap"] .cur.hot { background: color-mix(in srgb, var(--primary) 12%, transparent); box-shadow: none; border: 2px solid var(--primary); }
+[data-cursor="snap"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 16%, transparent); border-color: var(--primary); }
+[data-cursor="snap"] .cur.text { border-radius: 1px; }
+
+/* shape: a little Material shape that opens and spins slowly over buttons */
+[data-cursor="shape"] .cur-dot { display: none !important; }
+[data-cursor="shape"] .cur { background: transparent; box-shadow: none; }
+[data-cursor="shape"] .cur svg { opacity: 1; }
+[data-cursor="shape"] .cur.hot svg { animation: cur-spin 9s linear infinite; fill: color-mix(in srgb, var(--primary) 55%, transparent); }
+[data-cursor="shape"] .cur.hot.onfilled svg { fill: color-mix(in srgb, var(--on-primary) 55%, transparent); }
+[data-cursor="shape"] .cur.text svg { opacity: 0; }
+[data-cursor="shape"] .cur.text { background: var(--primary); border-radius: 1px; }
+@keyframes cur-spin { to { rotate: 360deg; } }
+
+/* invert: a white disc that flips the colors under it */
+[data-cursor="invert"] .cur-dot { display: none !important; }
+[data-cursor="invert"] .cur { background: #fff; mix-blend-mode: difference; }
+[data-cursor="invert"] .cur.text { border-radius: 1px; }
+
+[data-cursor="native"] :is(.cur, .cur-dot) { display: none !important; }
+
 .cur-ring { position: fixed; z-index: 9998; width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--primary); pointer-events: none; }
 .cur-bit { position: fixed; z-index: 9998; fill: currentColor; pointer-events: none; }
-.pulled { transition: translate .25s var(--spring); }
 
-/* ---- selected text: drawn by home.js as rounded, themed, animated boxes (the browser's own is hidden) ---- */
+/* ---- selected text ----
+   On computers with a mouse home.js draws the selection as one rounded, themed shape (see "selected text" there);
+   everywhere else (and in the bar, dialogs and fields) it is the browser's own, in the theme color. */
+::selection { background: color-mix(in srgb, var(--primary) 30%, transparent); color: inherit; }
 .sel-on ::selection { background: transparent; }
-.sel { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5; pointer-events: none; }
-.sel i {
-  position: absolute; border-radius: 8px; background: color-mix(in srgb, var(--primary) 30%, transparent);
-  transition: left .12s var(--move), top .12s var(--move), width .12s var(--move), height .12s var(--move), opacity .2s;
-  animation: sel-in .4s var(--spring) backwards;
+.sel-on :is(.bar, dialog, input, textarea) ::selection, .sel-on :is(input, textarea)::selection { background: color-mix(in srgb, var(--primary) 30%, transparent); }
+.sel { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5; pointer-events: none; overflow: visible; }
+.sel svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; max-width: none; overflow: visible; }
+.sel path { fill: var(--primary); fill-opacity: .3; }
+.sel.fresh path { animation: sel-in .14s ease-out; }
+@keyframes sel-in { from { fill-opacity: 0; } }
+
+/* only reading text can be selected: not buttons, menus, labels, the phone mockup or decorations */
+.bar, .btn, .icon-btn, .langbtn, .langmenu, .kicker, .brand, .nav, .stage, .flow, .num, .chip, .deco, .corner, .confetti,
+.big, summary, .links, .qr-x, .herohead, .foot nav, .cur, .cur-dot, img, svg { -webkit-user-select: none; user-select: none; }
+
+/* ---- the options panel behind ?lab (lab.js) ---- */
+.lab { position: fixed; left: 50%; bottom: 14px; translate: -50% 0; z-index: 10000; width: min(560px, calc(100vw - 24px)); padding: 10px 12px 12px; border-radius: 24px; background: var(--s-highest); color: var(--fg); box-shadow: var(--shadow); font-size: 14px; }
+.lab-fold { display: block; margin: 0 auto 6px; padding: 4px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-var); font: inherit; font-weight: 700; cursor: pointer; }
+.lab.shut .lab-body { display: none; }
+.lab-row { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+.lab-row > span { flex: none; width: 104px; font-weight: 700; color: var(--fg-var); }
+.lab-row > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-row button { height: 34px; padding: 0 14px; border: 1px solid var(--outline); border-radius: 999px; background: transparent; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; transition: background .2s, color .2s; }
+.lab-row button:hover { background: var(--s-high); }
+.lab-row button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.lab p { margin: 6px 4px 0; font-size: 12px; color: var(--fg-var); }
+@media (max-width: 520px) { .lab-row { flex-wrap: wrap; } .lab-row > span { width: 100%; } }
+@media (max-width: 520px) {
+  .brand { white-space: nowrap; font-size: 17px; gap: 8px; }
+  .bar .wrap { gap: 2px; padding-right: 6px; }
+  .langbtn { padding: 0 10px; }
+  .langbtn #langname { display: none; }
 }
-.sel.off i { opacity: 0; }
-@keyframes sel-in { from { opacity: 0; scale: .9 .55; } }
