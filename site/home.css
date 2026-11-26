@@ -340,3 +340,20 @@ img { height: auto; }
 .qr-x { position: absolute; top: 10px; right: 10px; }
 @keyframes pop { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
 .btn .ic { flex: none; }
+
+/* ---- the cursor (see cursor.js): only on computers with a mouse ---- */
+.cursor-on, .cursor-on * { cursor: none !important; }
+.cursor-on:has(dialog[open]), .cursor-on:has(dialog[open]) * { cursor: auto !important; }
+.cursor-on:has(dialog[open]) .cur { display: none; }
+.cur {
+  position: fixed; left: 0; top: 0; z-index: 9999; width: 16px; height: 16px; border-radius: 50%; pointer-events: none;
+  background: var(--primary); box-shadow: 0 0 0 2px var(--bg); opacity: 0; box-sizing: border-box;
+  transition: opacity .2s, background-color .25s, box-shadow .25s; will-change: transform, width, height;
+}
+.cur.on { opacity: 1; }
+/* over a button or link: a box that wraps it; hard outline, no glow */
+.cur.hot { background: color-mix(in srgb, var(--primary) 14%, transparent); box-shadow: 0 0 0 2px var(--primary), 0 0 0 4px var(--bg); }
+.cur.text { background: var(--primary); }
+.cur-ring { position: fixed; z-index: 9998; width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--primary); pointer-events: none; }
+.cur-bit { position: fixed; z-index: 9998; fill: currentColor; pointer-events: none; }
+.pulled { transition: translate .25s var(--spring); }

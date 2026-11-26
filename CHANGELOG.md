@@ -26,7 +26,9 @@ Windows app share one version number.
 - The top bar is solid, slides away when you scroll down and comes back when you scroll up, and shows which
   section you are in. Calmer hovers (no more odd shape changes), things expand into place one after the
   other as you scroll, more shapes (drifting behind the sections, in the tiles and in the footer), and a
-  new way to show the phone, the PC and the apps: a rail with packets that travel along it. No glows.
+  new way to show the phone, the PC and the apps: a rail with packets that travel along it. A cursor made
+  of springs on computers with a mouse (a blob that stretches as it moves, a box that wraps buttons and links,
+  a thin bar over text, shapes that fly out on a click). No glows.
 
 ### Windows
 - **Stronger noise removal at any time:** *Audio > Advanced > Cleaning* has a *Download* button when the
