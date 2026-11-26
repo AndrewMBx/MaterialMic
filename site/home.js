@@ -175,4 +175,89 @@
     targets.forEach(function (t) { if (t) spy.observe(t); });
     window.addEventListener("scroll", function () { if (window.scrollY < 200) links.forEach(function (a) { a.classList.remove("on"); }); }, { passive: true });
   }
+
+  // ---- buttons: the state layer sweeps in from where the pointer came in (and out where it left) ----
+  var SWEEP = ".btn, .icon-btn, .nav a";
+  function edge(e, from) {
+    var b = e.target.closest ? e.target.closest(SWEEP) : null;
+    if (!b || (from && b.contains(from))) return;
+    var r = b.getBoundingClientRect();
+    b.style.setProperty("--mx", e.clientX - r.left + "px");
+    b.style.setProperty("--my", e.clientY - r.top + "px");
+  }
+  document.addEventListener("pointerover", function (e) { edge(e, e.relatedTarget); }, { passive: true });
+  document.addEventListener("pointerout", function (e) { edge(e, e.relatedTarget); }, { passive: true });
+
+  // ---- selected text: rounded, themed boxes that animate in (the browser's own highlight is hidden) ----
+  (function () {
+    if (!window.getSelection || !document.createRange) return;
+    var layer = document.createElement("div");
+    layer.className = "sel";
+    layer.setAttribute("aria-hidden", "true");
+    document.body.appendChild(layer);
+    document.documentElement.classList.add("sel-on");
+    var boxes = [], queued = false;
+
+    function lines(range) {
+      var out = [];
+      var top = window.scrollY - 700, bottom = window.scrollY + window.innerHeight + 700;
+      var walker = document.createTreeWalker(range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentNode : range.commonAncestorContainer, NodeFilter.SHOW_TEXT, {
+        acceptNode: function (n) {
+          if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          var p = n.parentNode;
+          if (p.closest && p.closest(".sel, .cur, script, style, [aria-hidden='true']")) return NodeFilter.FILTER_REJECT;
+          return range.intersectsNode(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        }
+      });
+      var n, count = 0;
+      while ((n = walker.nextNode()) && count < 600) {
+        var part = document.createRange();
+        part.selectNodeContents(n);
+        if (n === range.startContainer) part.setStart(n, range.startOffset);
+        if (n === range.endContainer) part.setEnd(n, range.endOffset);
+        var rects = part.getClientRects();
+        for (var i = 0; i < rects.length; i++) {
+          var r = rects[i];
+          if (r.width < 1 || r.height < 1) continue;
+          var y = r.top + window.scrollY;
+          if (y > bottom || y + r.height < top) continue;
+          out.push({ x: r.left + window.scrollX, y: y, w: r.width, h: r.height });
+          count++;
+        }
+      }
+      // Pieces on the same line become one box.
+      out.sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+      var merged = [];
+      out.forEach(function (r) {
+        var m = merged[merged.length - 1];
+        if (m && Math.abs(m.y - r.y) < 4 && r.x <= m.x + m.w + 6) {
+          var right = Math.max(m.x + m.w, r.x + r.w);
+          m.w = right - m.x; m.h = Math.max(m.h, r.h);
+        } else merged.push({ x: r.x, y: r.y, w: r.w, h: r.h });
+      });
+      return merged;
+    }
+
+    function draw() {
+      queued = false;
+      var sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { layer.classList.add("off"); return; }
+      var active = document.activeElement;
+      if (active && /^(INPUT|TEXTAREA)$/.test(active.tagName)) { layer.classList.add("off"); return; }
+      var rs = lines(sel.getRangeAt(0));
+      layer.classList.remove("off");
+      for (var i = 0; i < rs.length; i++) {
+        var b = boxes[i];
+        if (!b) { b = document.createElement("i"); layer.appendChild(b); boxes[i] = b; }
+        b.style.display = "";
+        b.style.left = rs[i].x - 3 + "px"; b.style.top = rs[i].y - 1 + "px";
+        b.style.width = rs[i].w + 6 + "px"; b.style.height = rs[i].h + 2 + "px";
+      }
+      for (var j = rs.length; j < boxes.length; j++) boxes[j].style.display = "none";
+    }
+    function later() { if (!queued) { queued = true; requestAnimationFrame(draw); } }
+    document.addEventListener("selectionchange", later);
+    window.addEventListener("resize", later);
+    window.addEventListener("scroll", function () { if (!layer.classList.contains("off")) later(); }, { passive: true });
+  })();
 })();

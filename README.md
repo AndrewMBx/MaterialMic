@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/AndrewMBx/MaterialMic/releases/latest"><img alt="Download" src="https://img.shields.io/badge/Download-latest-6750A4?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://ko-fi.com/andrewmb"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white"></a>
   <a href="https://materialmic.pages.dev"><img alt="Website" src="https://img.shields.io/badge/Website-materialmic.pages.dev-EADDFF?style=for-the-badge&labelColor=EADDFF&color=EADDFF&logoColor=1D192B" ></a>
 </p>
 

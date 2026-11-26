@@ -52,25 +52,25 @@ h2 { font-size: clamp(32px, 5vw, 52px); }
 p { margin: 0; }
 .kicker { display: inline-flex; padding: 6px 14px; border-radius: 999px; background: var(--tertiary-c); color: var(--on-tertiary-c); font-weight: 700; font-size: 14px; letter-spacing: .02em; }
 
-/* ---- buttons: pills that morph to a rounded square on hover, a state layer on top, and a squeeze when pressed ---- */
+/* ---- buttons: a state layer that sweeps in from where the pointer came in, a small lift, a squeeze when pressed ---- */
 .btn {
-  --r: 999px;
-  position: relative; overflow: hidden;
+  position: relative; overflow: hidden; isolation: isolate;
   display: inline-flex; align-items: center; gap: 12px; padding: 0 28px; height: 56px; border: 0;
-  border-radius: var(--r); font: inherit; font-weight: 700; font-size: 17px; text-decoration: none; cursor: pointer;
-  transition: border-radius .35s var(--spring), transform .25s var(--spring), background .2s;
+  border-radius: 999px; font: inherit; font-weight: 700; font-size: 17px; text-decoration: none; cursor: pointer;
+  transition: transform .3s var(--spring), background .2s;
 }
-.btn::after { content: ""; position: absolute; inset: 0; background: currentColor; opacity: 0; transition: opacity .2s; pointer-events: none; }
-.btn:hover { --r: 18px; }
-.btn:hover::after { opacity: .09; }
-.btn:active { --r: 14px; transform: scale(.96); }
-.btn:active::after { opacity: .16; }
+.btn::after, .icon-btn::after, .nav a::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: .1; pointer-events: none;
+  clip-path: circle(0 at var(--mx, 50%) var(--my, 50%)); transition: clip-path .5s var(--move);
+}
+.btn:hover::after, .icon-btn:hover::after, .nav a:hover::after { clip-path: circle(150% at var(--mx, 50%) var(--my, 50%)); }
+.btn:hover { transform: translateY(-2px); }
+.btn:active { transform: scale(.96); }
+.btn:active::after { opacity: .18; }
 .btn:focus-visible, .icon-btn:focus-visible, summary:focus-visible, .nav a:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
 .btn.filled { background: var(--primary); color: var(--on-primary); }
 .btn.tonal { background: var(--secondary-c); color: var(--on-secondary-c); }
 .btn.text { background: transparent; color: var(--primary); padding: 0 16px; height: 44px; font-size: 15px; }
-.btn.text::after { opacity: 0; }
-.btn.text:hover { background: var(--primary-c); }
 .btn.small { height: 44px; padding: 0 20px; font-size: 15px; }
 
 /* ---- top app bar: solid; slides away when you scroll down and comes back when you scroll up ---- */
@@ -85,11 +85,10 @@ p { margin: 0; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; color: var(--fg); text-decoration: none; margin-right: auto; }
 .brand img { width: 36px; height: 36px; }
 .nav { display: flex; gap: 2px; }
-.nav a { padding: 10px 16px; border-radius: 999px; text-decoration: none; color: var(--fg-var); font-weight: 600; font-size: 15px; transition: background .2s, color .2s, border-radius .3s var(--spring); }
-.nav a:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 14px; }
+.nav a { position: relative; overflow: hidden; isolation: isolate; padding: 10px 16px; border-radius: 999px; text-decoration: none; color: var(--fg-var); font-weight: 600; font-size: 15px; transition: background .2s, color .2s; }
 .nav a.on { background: var(--secondary-c); color: var(--on-secondary-c); }
-.icon-btn { width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-var); display: grid; place-items: center; cursor: pointer; transition: background .2s, border-radius .3s var(--spring), transform .2s var(--spring); }
-.icon-btn:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 14px; }
+.icon-btn { position: relative; overflow: hidden; isolation: isolate; width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-var); display: grid; place-items: center; cursor: pointer; transition: background .2s, border-radius .3s var(--spring), transform .2s var(--spring); }
+
 .icon-btn:active { transform: scale(.9); }
 .lang { position: relative; }
 .langbtn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; border: 1px solid var(--outline); border-radius: 999px; background: transparent; color: var(--fg-var); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; transition: background .2s, transform .35s var(--spring); }
@@ -110,11 +109,10 @@ p { margin: 0; }
 
 /* ---- hero ---- */
 .hero { padding: 64px 0 40px; position: relative; overflow: hidden; }
-.hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center; }
-.hero h1 { font-size: clamp(40px, 6.2vw, 74px); letter-spacing: -.035em; margin: 18px 0 20px; }
+.hero .wrap { display: grid; grid-template-columns: 1.2fr 1fr; gap: 32px; align-items: center; }
+.hero h1 { font-size: clamp(38px, 5vw, 66px); letter-spacing: -.035em; margin: 18px 0 20px; text-wrap: balance; }
 .hero h1 em { font-style: normal; color: var(--primary); }
-.hero h1 > .rise { display: inline-block; }
-.hero .lead { font-size: clamp(18px, 2.2vw, 22px); color: var(--fg-var); max-width: 34ch; }
+.hero .lead { font-size: clamp(18px, 2.2vw, 22px); color: var(--fg-var); max-width: 46ch; text-wrap: pretty; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 30px 0 14px; }
 .fine { color: var(--fg-var); font-size: 14px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
@@ -265,8 +263,8 @@ section { padding: 80px 0; }
 
 /* faq */
 .faq { max-width: 820px; display: grid; gap: 10px; }
-details { --rad: 28px; background: var(--s-high); border-radius: var(--rad); padding: 0 24px; transition: border-radius .3s var(--spring), background .2s; }
-details[open] { background: var(--secondary-c); color: var(--on-secondary-c); border-radius: 36px; }
+details { --rad: 28px; background: var(--s-high); border-radius: var(--rad); padding: 0 24px; transition: background .25s, color .25s; }
+details[open] { background: var(--secondary-c); color: var(--on-secondary-c); }
 summary { list-style: none; cursor: pointer; padding: 20px 0; font-weight: 700; font-size: 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 summary::-webkit-details-marker { display: none; }
 summary::after { content: "+"; font-size: 28px; font-weight: 400; transition: transform .3s var(--spring); }
@@ -346,14 +344,27 @@ img { height: auto; }
 .cursor-on:has(dialog[open]), .cursor-on:has(dialog[open]) * { cursor: auto !important; }
 .cursor-on:has(dialog[open]) .cur { display: none; }
 .cur {
-  position: fixed; left: 0; top: 0; z-index: 9999; width: 16px; height: 16px; border-radius: 50%; pointer-events: none;
-  background: var(--primary); box-shadow: 0 0 0 2px var(--bg); opacity: 0; box-sizing: border-box;
-  transition: opacity .2s, background-color .25s, box-shadow .25s; will-change: transform, width, height;
+  position: fixed; left: 0; top: 0; z-index: 9999; width: 14px; height: 14px; border-radius: 50%; pointer-events: none; box-sizing: border-box;
+  background: var(--primary); box-shadow: 0 0 0 2px var(--bg); opacity: 0;
+  transition: opacity .2s, background-color .2s, box-shadow .2s, border-color .2s; will-change: transform, width, height;
 }
 .cur.on { opacity: 1; }
-/* over a button or link: a box that wraps it; hard outline, no glow */
-.cur.hot { background: color-mix(in srgb, var(--primary) 14%, transparent); box-shadow: 0 0 0 2px var(--primary), 0 0 0 4px var(--bg); }
-.cur.text { background: var(--primary); }
+/* over a button or link: it grows into a soft ring around the pointer */
+.cur.hot { background: color-mix(in srgb, var(--primary) 20%, transparent); box-shadow: none; border: 2px solid var(--primary); }
+.cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 22%, transparent); border-color: var(--on-primary); }
+/* over text: a thin bar, always the same size */
+.cur.text { background: var(--primary); box-shadow: 0 0 0 1.5px var(--bg); }
 .cur-ring { position: fixed; z-index: 9998; width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--primary); pointer-events: none; }
 .cur-bit { position: fixed; z-index: 9998; fill: currentColor; pointer-events: none; }
 .pulled { transition: translate .25s var(--spring); }
+
+/* ---- selected text: drawn by home.js as rounded, themed, animated boxes (the browser's own is hidden) ---- */
+.sel-on ::selection { background: transparent; }
+.sel { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5; pointer-events: none; }
+.sel i {
+  position: absolute; border-radius: 8px; background: color-mix(in srgb, var(--primary) 30%, transparent);
+  transition: left .12s var(--move), top .12s var(--move), width .12s var(--move), height .12s var(--move), opacity .2s;
+  animation: sel-in .4s var(--spring) backwards;
+}
+.sel.off i { opacity: 0; }
+@keyframes sel-in { from { opacity: 0; scale: .9 .55; } }

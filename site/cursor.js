@@ -1,7 +1,7 @@
 // A cursor made of springs, for mice only (never on phones, never for people who prefer less motion).
-// A small blob follows the pointer and stretches the way it moves; over buttons and links it springs
-// into a rounded box around them (and pulls them a little toward the pointer); over text it turns into a
-// thin bar; pressing squeezes it and a click lets a few shapes fly out. It only runs while something moves.
+// A small dot follows the pointer; over buttons and links it grows into a ring (and the button leans a
+// little toward the pointer); over text it turns into a thin bar; pressing squeezes it and a click lets a
+// few shapes fly out. It only runs while something moves.
 (function () {
   var fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
   var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -26,10 +26,8 @@
   function resting(s, to) { return Math.abs(s.v) < 0.05 && Math.abs(to - s.x) < 0.05; }
 
   var px = -100, py = -100;            // where the pointer is
-  var pos = { x: spring(-100, 520, 34), y: spring(-100, 520, 34) };
-  var box = { w: spring(16, 380, 26), h: spring(16, 380, 26), r: spring(8, 380, 26), s: spring(1, 420, 20) };
-  var look = { sx: spring(1, 300, 22), sy: spring(1, 300, 22), a: 0 };
-  var vx = 0, vy = 0, lastX = -100, lastY = -100, lastT = 0;
+  var pos = { x: spring(-100, 1100, 58), y: spring(-100, 1100, 58) };
+  var box = { w: spring(14, 600, 36), h: spring(14, 600, 36), r: spring(7, 600, 36), s: spring(1, 700, 30) };
   var target = null, mode = "dot", pressed = false, shown = false, pulled = null;
   var raf = 0, prev = 0, recheck = false;
 
@@ -39,6 +37,7 @@
       el.classList.toggle("hot", mode === "hot");
       el.classList.toggle("text", mode === "text");
     }
+    el.classList.toggle("onfilled", !!(hot && hot.matches && hot.matches(".btn.filled")));
     if (hot !== pulled) {
       if (pulled) { pulled.style.translate = ""; pulled.classList.remove("pulled"); }
       pulled = hot && hot.matches && hot.matches(PULL) ? hot : null;
@@ -59,40 +58,28 @@
     var dt = Math.min((t - prev) / 1000 || 0.016, 0.034);
     prev = t;
     if (recheck) { recheck = false; look_(document.elementFromPoint(px, py)); }
-    var tx = px, ty = py, tw = 16, th = 16, tr = 8, ts = pressed ? 0.7 : 1;
+    var tx = px, ty = py, tw = 14, th = 14, tr = 7, ts = pressed ? 0.75 : 1;
     if (mode === "hot" && target) {
-      var r = target.getBoundingClientRect();
-      var pad = 6, radius = parseFloat(getComputedStyle(target).borderTopLeftRadius) || 12;
-      tw = r.width + pad * 2; th = r.height + pad * 2;
-      tr = Math.min(radius + pad, Math.min(tw, th) / 2);
-      // The box sits on the thing, leaning a little toward the pointer.
-      tx = r.left + r.width / 2 + (px - (r.left + r.width / 2)) * 0.12;
-      ty = r.top + r.height / 2 + (py - (r.top + r.height / 2)) * 0.12;
-      if (pulled) pulled.style.translate = (px - (r.left + r.width / 2)) * 0.1 + "px " + (py - (r.top + r.height / 2)) * 0.18 + "px";
-      ts = pressed ? 0.96 : 1;
-    } else if (mode === "text" && target) {
-      var fs = parseFloat(getComputedStyle(target).fontSize) || 16;
-      tw = 3; th = Math.round(fs * 1.25); tr = 2;
+      // A ring around the pointer; the button leans toward it.
+      tw = th = 44; tr = 22; ts = pressed ? 0.8 : 1;
+      if (pulled) {
+        var r = pulled.getBoundingClientRect();
+        pulled.style.translate = (px - (r.left + r.width / 2)) * 0.08 + "px " + (py - (r.top + r.height / 2)) * 0.16 + "px";
+      }
+    } else if (mode === "text") {
+      tw = 2; th = 22; tr = 1;
     }
-    // Stretch along the way it is moving (only as a plain blob).
-    var speed = Math.hypot(vx, vy);
-    var stretch = mode === "dot" ? Math.min(speed / 2600, 0.7) : 0;
-    if (speed > 60) look.a = Math.atan2(vy, vx);
     step(pos.x, tx, dt); step(pos.y, ty, dt);
     step(box.w, tw, dt); step(box.h, th, dt); step(box.r, tr, dt); step(box.s, ts, dt);
-    step(look.sx, 1 + stretch, dt); step(look.sy, 1 - stretch * 0.45, dt);
-    vx *= 0.82; vy *= 0.82;
 
     var w = Math.max(box.w.x, 1), h = Math.max(box.h.x, 1);
     el.style.width = w + "px";
     el.style.height = h + "px";
     el.style.borderRadius = Math.max(box.r.x, 0) + "px";
-    var rot = mode === "dot" ? "rotate(" + look.a + "rad) scale(" + look.sx.x + "," + look.sy.x + ")" : "";
-    el.style.transform = "translate3d(" + (pos.x.x - w / 2) + "px," + (pos.y.x - h / 2) + "px,0) scale(" + box.s.x + ") " + rot;
+    el.style.transform = "translate3d(" + (pos.x.x - w / 2) + "px," + (pos.y.x - h / 2) + "px,0) scale(" + box.s.x + ")";
 
     var settled = resting(pos.x, tx) && resting(pos.y, ty) && resting(box.w, tw) && resting(box.h, th) &&
-      resting(box.r, tr) && resting(box.s, ts) && resting(look.sx, 1 + stretch) && resting(look.sy, 1 - stretch * 0.45) &&
-      speed < 5;
+      resting(box.r, tr) && resting(box.s, ts);
     // At rest it stops (a scroll or a move wakes it again).
     if (!settled) raf = requestAnimationFrame(frame);
   }
@@ -100,13 +87,6 @@
 
   document.addEventListener("pointermove", function (e) {
     if (e.pointerType !== "mouse") return;
-    var now = performance.now();
-    if (lastT) {
-      var d = Math.max(now - lastT, 1) / 1000;
-      vx = vx * 0.5 + ((e.clientX - lastX) / d) * 0.5;
-      vy = vy * 0.5 + ((e.clientY - lastY) / d) * 0.5;
-    }
-    lastX = e.clientX; lastY = e.clientY; lastT = now;
     px = e.clientX; py = e.clientY;
     if (!shown) {
       // The first time: appear right where the pointer is.
