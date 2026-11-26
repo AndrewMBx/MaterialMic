@@ -91,5 +91,5 @@ jobs:
           files+=(target/sums/SHA256SUMS.txt)
           gh release create nightly-windows --prerelease \
             --title "Windows test build ${version} (nightly, not a release)" \
-            --notes "Test build of the Windows receiver from the dev branch (replaced by every push). Not a release: the releases are the ones named v0.x.y. MaterialMic-Setup.exe installs it (Start menu, Installed apps); MaterialMic-Receiver.exe runs on its own. MaterialMic-Receiver-Strong.exe is the same with the experimental strong isolation inside (about 25 MB bigger); the installer offers to download it." \
+            --notes "Test build of the Windows receiver from the main branch (replaced by every push). Not a release: the releases are the ones named v0.x.y. MaterialMic-Setup.exe installs it (Start menu, Installed apps); MaterialMic-Receiver.exe runs on its own. MaterialMic-Receiver-Strong.exe is the same with the experimental strong isolation inside (about 25 MB bigger); the installer offers to download it." \
             "${files[@]}"

@@ -157,6 +157,7 @@ pub struct Snapshot {
     pub version: &'static str,
     /// Where the looking for a newer version is.
     pub update: crate::update::Status,
+    pub strong: crate::update::StrongState,
 }
 
 /// Settings of the program itself (not of the phone or the sound).
@@ -313,6 +314,8 @@ pub enum Action {
     UpdateCheck,
     /// Install the newer version that was found.
     UpdateInstall,
+    /// Get the receiver with the stronger noise removal and swap to it.
+    InstallStrong,
 }
 
 pub struct App {
@@ -561,6 +564,7 @@ impl App {
             prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart, update_mode: settings.update_mode },
             version: VERSION,
             update: self.updater.status(),
+            strong: self.updater.strong_state(),
         }
     }
 
@@ -701,6 +705,7 @@ impl App {
             }
             Action::UpdateCheck => self.updater.check_now(),
             Action::UpdateInstall => self.updater.install_now(),
+            Action::InstallStrong => self.updater.install_strong(),
             Action::Autostart(v) => {
                 let _ = self.server.store.update_settings(|s| s.autostart = v);
                 crate::autostart::set(v);

@@ -1,3 +1,4 @@
+Ruído forte pode ser baixado a qualquer hora (Áudio > Limpeza) | Strong noise removal can be downloaded any time (Audio > Cleaning)
 Avisa quando há versão nova (Sobre > Atualizações) | Tells you about new versions (About > Updates)
 Um instalador só, com ruído forte opcional | One installer, strong noise removal optional
 Conecta bem mais rápido depois de fechar e abrir o app, e ao conectar pelo PC | Connects much faster after closing and reopening the app, and when connecting from the PC

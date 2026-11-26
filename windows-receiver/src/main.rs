@@ -22,6 +22,8 @@ struct Args {
     demo_disconnected: bool,
     demo_pairing: bool,
     minimized: bool,
+    /// The id of the receiver this one replaces: wait for it to end before starting.
+    after: Option<u32>,
     output: Option<String>,
 }
 
@@ -41,6 +43,7 @@ fn parse_args() -> Args {
                 args.demo_pairing = true;
             }
             "--minimized" => args.minimized = true,
+            "--after" => args.after = it.next().and_then(|v| v.parse().ok()),
             "--output" => args.output = it.next(),
             _ => {}
         }
@@ -55,6 +58,12 @@ fn main() -> Result<()> {
         // A windowed program has no console of its own; borrow the one it was started from.
         use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
+
+    // Started by the one it replaces (stronger noise removal): let that one finish closing first.
+    #[cfg(windows)]
+    if let Some(pid) = args.after {
+        materialmic::winshell::wait_for_exit(pid, 15_000);
     }
 
     // One receiver at a time: if another is running (or still starting), show its window and leave.
@@ -96,6 +105,7 @@ fn main() -> Result<()> {
     let app = Arc::new(App::new(server.clone(), audio, ui.clone(), demo));
     app.apply_saved_settings();
     if !args.demo && !args.console {
+        materialmic::update::clean_swap_leftovers();
         app.start_updates();
     }
 

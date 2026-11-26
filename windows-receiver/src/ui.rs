@@ -337,6 +337,7 @@ pub struct Ui {
     seen_failed: bool,
     /// The newer version that was already announced.
     seen_update: Option<String>,
+    seen_strong_failed: bool,
     /// How the last voice measuring had ended when the window last looked (none before the first look).
     seen_calib: Option<u8>,
     /// The notice is good news (it is not drawn as a problem).
@@ -478,6 +479,7 @@ impl Ui {
             seen_output_error: false,
             seen_failed: false,
             seen_update: None,
+            seen_strong_failed: false,
             seen_calib: None,
             toast_ok: false,
             join: 1.0,
@@ -803,6 +805,13 @@ impl Frame<'_> {
                 }
             }
         }
+        // The stronger noise removal could not be had: the receiver stays as it was.
+        let strong_failed = self.snap.strong == crate::update::StrongState::Failed;
+        if strong_failed && !self.ui.seen_strong_failed {
+            self.ui.toast = Some((self.s.deep_failed, now));
+            self.ui.toast_ok = false;
+        }
+        self.ui.seen_strong_failed = strong_failed;
         // The voice measuring ended: say how (the equalizer was set, or no voice was heard).
         let calib = self.snap.stats.calib_result;
         if let Some(seen) = self.ui.seen_calib {

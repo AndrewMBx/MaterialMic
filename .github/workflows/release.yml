@@ -1,8 +1,9 @@
 name: Release
 
-# Publishes a version: push a tag like v0.1.0 (it must match the versions in
-# android/app/build.gradle.kts and windows-receiver/Cargo.toml) and this builds the phone app and the
-# Windows files and puts them in one GitHub release, with the notes from CHANGELOG.md.
+# Publishes a version: push a tag like v0.1.0 (scripts/release.sh does it all) and this builds the phone
+# app and the Windows files and puts them in one GitHub release: the installer, the APK, the portable and
+# strong receivers and the checksums, with download links on top and the notes from CHANGELOG.md.
+# The tag, android/app/build.gradle.kts, windows-receiver/Cargo.toml and CHANGELOG.md must agree.
 #
 # Secrets (Settings > Secrets and variables > Actions), for the Android release key:
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
@@ -122,21 +123,42 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.check.outputs.version }}
+          REPO: ${{ github.repository }}
         run: |
           cd dist
+          # Every file the notes talk about has to be here.
+          for f in MaterialMic-Setup.exe MaterialMic.apk MaterialMic-Receiver.exe MaterialMic-Receiver-Strong.exe; do
+            [ -f "$f" ] || { echo "::error::$f was not built"; exit 1; }
+          done
           sha256sum MaterialMic* > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cd ..
-          # This version's section of the changelog is the release notes.
-          awk -v v="## [$VERSION]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+          base="https://github.com/$REPO/releases/download/v$VERSION"
+          # The notes: what to download first, how to start, then this version's part of the changelog.
           {
+            echo "## Download"
             echo
-            echo "### Which file?"
-            echo "- **MaterialMic-Setup.exe**: installs the Windows app (Start menu, Installed apps). **MaterialMic-Receiver.exe** is the same app without the installer."
-            echo "- **MaterialMic.apk**: the Android app."
-            echo "- **MaterialMic-Receiver-Strong.exe** is the same Windows app with the experimental DeepFilterNet3 noise cleaning inside (about 25 MB bigger). You do not need to download it by hand: the installer has a switch for it and fetches it from here."
-            echo "- **SHA256SUMS.txt**: checksums of the files."
-          } >> notes.md
+            echo "| For | Get |"
+            echo "| --- | --- |"
+            echo "| **Windows** | [MaterialMic-Setup.exe]($base/MaterialMic-Setup.exe) |"
+            echo "| **Android phone** | [MaterialMic.apk]($base/MaterialMic.apk) |"
+            echo
+            echo "1. Run **MaterialMic-Setup.exe** on the PC."
+            echo "2. Install **MaterialMic.apk** on the phone (Android asks once to allow installs from where you downloaded it)."
+            echo "3. Open both on the same Wi-Fi and pair with the QR code the PC shows."
+            echo
+            echo "The apps look for newer versions by themselves and tell you."
+            echo
+            echo "## What's new"
+            echo
+            awk -v v="## [$VERSION]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md | sed 's/^### /#### /'
+            echo
+            echo "## Other files"
+            echo
+            echo "- \`MaterialMic-Receiver.exe\`: the Windows app without the installer (it runs from wherever you put it)."
+            echo "- \`MaterialMic-Receiver-Strong.exe\`: the Windows app with the experimental stronger noise removal (about 25 MB bigger). You do not have to pick it: turn it on in the installer, or later in *Audio > Cleaning*."
+            echo "- \`SHA256SUMS.txt\`: checksums of every file above, to check a download (the apps check them by themselves)."
+          } > notes.md
           flags=""
           case "$VERSION" in 0.0.*|*-*) flags="--prerelease" ;; esac
           gh release create "v$VERSION" $flags --title "Material Mic $VERSION" --notes-file notes.md dist/*

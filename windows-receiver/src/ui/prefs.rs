@@ -542,7 +542,10 @@ impl Frame<'_> {
         let (hover, clicked) = self.click_area(wid, link, true);
         let t = self.anim(wid, hover as u8 as f32);
         self.text(name, name_x, y, size, Weight::Semi, lerp(p.primary, p.on_surface, t * 0.35), Align::Left);
-        self.cv.fill_rrect(Rect::new(name_x, y + 10.0, w_name * (0.35 + 0.65 * t), 1.5), 0.75, with_alpha(p.primary, 200));
+        // The underline only shows while the name is hovered; at rest the colour is enough.
+        if t > 0.01 {
+            self.cv.fill_rrect(Rect::new(name_x, y + 9.0, w_name * t, 1.5), 0.75, with_alpha(p.primary, (220.0 * t) as u8));
+        }
         if clicked {
             self.out.actions.push(Action::OpenUrl("https://yoursit.ee/andrewmb".to_string()));
         }
@@ -562,7 +565,18 @@ impl Frame<'_> {
             Status::Failed(Some(v)) => s.update_install_failed.replace("{}", v),
         };
         let color = if matches!(status, Status::Failed(_)) { p.error } else { p.on_surface };
-        self.text(&line, c.x, uy + 14.0, 13.5, Weight::Regular, color, Align::Left);
+        // The status wraps in the room left of the button and never runs under it.
+        let room = c.w - 170.0 - 16.0;
+        let mut rows = self.cv.wrap(&line, room, 13.5, Weight::Regular);
+        if rows.len() > 2 {
+            rows.truncate(2);
+            let last = format!("{}…", rows[1]);
+            rows[1] = self.cv.fit(&last, room, 13.5, Weight::Regular);
+        }
+        let first = uy + 18.0 - (rows.len() as f32 - 1.0) * 9.0;
+        for (k, row) in rows.iter().enumerate() {
+            self.text(row, c.x, first + k as f32 * 18.0, 13.5, Weight::Regular, color, Align::Left);
+        }
         let button = Rect::new(c.right() - 170.0, uy, 170.0, 36.0);
         match &status {
             Status::Available(_) | Status::Failed(Some(_)) => {

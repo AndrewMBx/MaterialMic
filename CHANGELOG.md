@@ -1,9 +1,24 @@
 # Changelog
 
 All notable changes to this project are documented here.
-The project uses `0.0.x` versions until the first usable release (`0.1.0`).
+Notes of what is coming go under `## [Unreleased]`; `scripts/release.sh X.Y.Z` turns them into the section of a release.
+The project used `0.0.x` numbers until the first usable release (`0.1.0`); from then on the phone app and the
+Windows app share one version number.
 
-## [0.0.117] - 2026-11-25
+## [Unreleased]
+
+### Release process
+- One version number for the phone app and the Windows app. Each release page starts with the two
+  downloads (Windows installer, Android APK) and three steps to start, then what's new, then the other files
+  (portable receiver, strong receiver, checksums). `scripts/release.sh X.Y.Z` does the whole release;
+  see `docs/RELEASING.md`.
+
+### Windows
+- **Stronger noise removal at any time:** *Audio > Advanced > Cleaning* has a *Download* button when the
+  receiver is the light one. It downloads the strong receiver from the release, checks it, swaps it in
+  and reopens by itself. If it cannot, a notice says so and nothing changes.
+- *Settings > About*: the author link is underlined only on hover, and the update message no longer runs
+  under the *Check now* button.
 
 ### Android (0.0.59)
 - **Updates:** *Settings > About* has *Check for updates* (it also looks by itself when Settings opens, at most

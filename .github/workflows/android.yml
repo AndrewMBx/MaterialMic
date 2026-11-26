@@ -61,5 +61,5 @@ jobs:
           gh release delete nightly-android --cleanup-tag --yes || true
           gh release create nightly-android --prerelease \
             --title "Android test build ${version} (nightly, not a release)" \
-            --notes "Test build of the Android app from the dev branch (replaced by every push). Not a release: the releases are the ones named v0.x.y. Use the release APK (faster); the debug APK installs as a separate app." \
+            --notes "Test build of the Android app from the main branch (replaced by every push). Not a release: the releases are the ones named v0.x.y. Use the release APK (faster); the debug APK installs as a separate app." \
             MaterialMic.apk MaterialMic-debug.apk

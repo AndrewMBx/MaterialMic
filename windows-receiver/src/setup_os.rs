@@ -298,6 +298,24 @@ pub fn installed_strong() -> bool {
     reg::get_str(KEY, "StrongIsolation").as_deref() == Some("1")
 }
 
+/// After the receiver file was swapped for another one (an update, or the stronger noise removal):
+/// "Installed apps" shows the new version and the setup knows which kind is installed. Does nothing
+/// when this program is not the installed copy.
+pub fn note_swapped(version: Option<&str>, strong: bool) {
+    let Ok(me) = std::env::current_exe() else { return };
+    let installed = install_dir().join(EXE_NAME);
+    if !me.to_string_lossy().eq_ignore_ascii_case(&installed.to_string_lossy()) {
+        return;
+    }
+    reg::set_str(KEY, "StrongIsolation", if strong { "1" } else { "0" });
+    if let Some(v) = version {
+        reg::set_str(KEY, "DisplayVersion", v);
+    }
+    if let Ok(meta) = std::fs::metadata(&me) {
+        reg::set_dword(KEY, "EstimatedSize", (meta.len() / 1024) as u32 + 1);
+    }
+}
+
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 /// The desktop shortcut (the desktop folder is asked of Windows by the script: it may be in OneDrive).

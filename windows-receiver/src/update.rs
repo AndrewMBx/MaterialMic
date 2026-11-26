@@ -130,6 +130,7 @@ pub fn is_newer(current: &str, release: &Release) -> bool {
 /// The installer to download (one installer for both kinds of receiver: the strong model is chosen inside it).
 pub const SETUP_NAME: &str = "MaterialMic-Setup.exe";
 /// The receiver with strong isolation, downloaded by the installer when asked.
+pub const RECEIVER_NAME: &str = "MaterialMic-Receiver.exe";
 pub const STRONG_NAME: &str = "MaterialMic-Receiver-Strong.exe";
 const DOWNLOADS: &str = "https://github.com/AndrewMBx/MaterialMic/releases/download";
 
@@ -262,8 +263,20 @@ pub enum Status {
     Failed(Option<String>),
 }
 
+/// Where getting the stronger noise removal is (from the audio page).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum StrongState {
+    #[default]
+    Idle,
+    /// Downloading it; the receiver reopens when it is ready.
+    Working,
+    /// It could not be had; the receiver stays as it was.
+    Failed,
+}
+
 #[derive(Default)]
 struct State {
+    strong: StrongState,
     status: Status,
     release: Option<Release>,
     look_now: bool,
@@ -284,6 +297,29 @@ impl Updater {
 
     pub fn status(&self) -> Status {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).status.clone()
+    }
+
+    pub fn strong_state(&self) -> StrongState {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).strong
+    }
+
+    /// The person asked for the stronger noise removal: fetch that receiver, put it in place of this
+    /// one and reopen. When anything goes wrong the receiver stays as it is.
+    pub fn install_strong(self: &Arc<Self>) {
+        {
+            let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if s.strong == StrongState::Working || crate::denoise::STRONG {
+                return;
+            }
+            s.strong = StrongState::Working;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            // When it worked this receiver is closing: it keeps saying "working" until it is gone.
+            if swap_in_strong().is_err() {
+                me.state.lock().unwrap_or_else(|p| p.into_inner()).strong = StrongState::Failed;
+            }
+        });
     }
 
     /// The person asked to look now.
@@ -365,7 +401,9 @@ impl Updater {
                 }
             };
             if let Some(r) = release {
-                let done = download(&r).map(|file| apply(&file, strong)).unwrap_or(false);
+                // The receiver itself is swapped in place (no installer, no window); the installer is
+                // the way back when that is not possible (a folder that cannot be written, say).
+                let done = update_in_place(&r, strong).is_ok() || download(&r).map(|file| apply(&file, strong)).unwrap_or(false);
                 let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
                 if !done {
                     s.status = Status::Failed(Some(r.version.clone()));
@@ -424,6 +462,7 @@ mod tests {
     fn there_is_one_installer_and_the_strong_receiver_is_a_separate_file() {
         assert_eq!(SETUP_NAME, "MaterialMic-Setup.exe");
         assert_eq!(STRONG_NAME, "MaterialMic-Receiver-Strong.exe");
+        assert_eq!(RECEIVER_NAME, "MaterialMic-Receiver.exe");
     }
 
     #[test]
@@ -483,6 +522,90 @@ mod tests {
         u.step("0.0.1", false, Mode::Off, false, born);
         assert!(matches!(u.status(), Status::Failed(None)), "asking looks even when it is off");
     }
+}
+
+/// Where the downloaded receiver waits and where the one it replaces is kept until the next start.
+fn strong_paths(exe: &Path) -> (PathBuf, PathBuf) {
+    (exe.with_extension("new"), exe.with_extension("old"))
+}
+
+/// Removes the leftovers of a swap (the old file is busy until the receiver that was replaced ends).
+pub fn clean_swap_leftovers() {
+    if let Ok(exe) = std::env::current_exe() {
+        let (new, old) = strong_paths(&exe);
+        let _ = std::fs::remove_file(new);
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+/// Puts `new` where this program is (a running program can be renamed, not overwritten), leaving the
+/// old file next to it for the next start to remove. Undone if anything fails.
+fn swap_exe(new: &Path) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (_, old) = strong_paths(&exe);
+    let _ = std::fs::remove_file(&old);
+    if let Err(e) = std::fs::rename(&exe, &old) {
+        let _ = std::fs::remove_file(new);
+        return Err(e.to_string());
+    }
+    if let Err(e) = std::fs::rename(new, &exe) {
+        let _ = std::fs::rename(&old, &exe);
+        let _ = std::fs::remove_file(new);
+        return Err(e.to_string());
+    }
+    Ok(exe)
+}
+
+/// Downloads the receiver with strong isolation, swaps it in, starts it and closes this one.
+fn swap_in_strong() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (new, _) = strong_paths(&exe);
+    let _ = std::fs::remove_file(&new);
+    download_strong(&new)?;
+    let exe = swap_exe(&new)?;
+    restart(&exe, None, true, false)
+}
+
+/// Updates without the installer: takes this release's receiver (the kind that runs now), checks it
+/// against the release's checksums, swaps it in, starts it (in the tray) and closes this one.
+pub fn update_in_place(release: &Release, strong: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (new, _) = strong_paths(&exe);
+    let _ = std::fs::remove_file(&new);
+    let name = if strong { STRONG_NAME } else { RECEIVER_NAME };
+    let sums = curl(release.url("SHA256SUMS.txt").ok_or("the release has no checksums")?, None, 30).ok_or("the checksums did not download")?;
+    let expected = parse_sums(&String::from_utf8_lossy(&sums)).get(name).cloned().ok_or("the checksums do not list the receiver")?;
+    curl(release.url(name).ok_or("the release has no receiver")?, Some(&new), 600).ok_or("the receiver did not download")?;
+    if sha256_hex(&new).as_deref() != Some(expected.as_str()) {
+        let _ = std::fs::remove_file(&new);
+        return Err("the receiver does not match its checksum".into());
+    }
+    let exe = swap_exe(&new)?;
+    restart(&exe, Some(&release.version), strong, true)
+}
+
+#[cfg(windows)]
+fn restart(exe: &Path, version: Option<&str>, strong: bool, quiet: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const DETACHED: u32 = 0x0000_0008;
+    crate::setup_os::note_swapped(version, strong);
+    Command::new(exe)
+        .args(["--after", &std::process::id().to_string()])
+        .args(quiet.then_some("--minimized"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    crate::winshell::quit_running_instance();
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn restart(_exe: &Path, _version: Option<&str>, _strong: bool, _quiet: bool) -> Result<(), String> {
+    Err("only on Windows".into())
 }
 
 /// Downloads the receiver with strong isolation that belongs to this installer's version, checks it

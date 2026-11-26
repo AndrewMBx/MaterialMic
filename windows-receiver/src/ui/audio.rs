@@ -1113,8 +1113,11 @@ impl Frame<'_> {
         let pad = 22.0;
         let lines_n = self.cv.wrap(t.supp_hint, panel.w - 2.0 * pad, 13.0, Weight::Regular).len().min(3) as f32;
         let strong = crate::denoise::STRONG;
-        let deep_lines = if strong { self.cv.wrap(t.deep_hint, panel.w - 2.0 * pad, 12.0, Weight::Regular).len().min(3) as f32 } else { 0.0 };
-        let deep_room = if strong { 22.0 + 32.0 + 8.0 + 17.0 * deep_lines } else { 0.0 };
+        // Without the strong build, the same place offers to get it.
+        let deep_text = if strong { t.deep_hint } else { t.deep_get_hint };
+        let deep_wrap = if strong { panel.w - 2.0 * pad - 60.0 } else { panel.w - 2.0 * pad - 10.0 };
+        let deep_lines = self.cv.wrap(deep_text, deep_wrap, 12.0, Weight::Regular).len().min(4) as f32;
+        let deep_room = 22.0 + 32.0 + 8.0 + 17.0 * deep_lines;
         let panel = Rect::new(panel.x, panel.y, panel.w, (18.0 + 36.0 + 14.0 + 19.0 * lines_n + 26.0 + 28.0 + 26.0 + deep_room + 8.0).min(panel.h));
         self.card(panel);
         let ic = Rect::new(panel.x + pad, panel.y + 18.0, 36.0, 36.0);
@@ -1133,17 +1136,28 @@ impl Frame<'_> {
         }
         let shown = self.held(id("fx-strength-adv"), fx.strength);
         self.text(&format!("{}%", (shown * 100.0).round()), panel.right() - pad, sl.cy(), 16.0, Weight::Semi, p.primary, Align::Right);
-        // Strong isolation (experimental): only in the build that has it.
-        if !strong {
-            return;
-        }
+        // Strong isolation (experimental): a switch in the build that has it, a way to get it otherwise.
         let row = Rect::new(panel.x + pad, sl.bottom() + 22.0, panel.w - 2.0 * pad, 32.0);
         self.cv.line(row.x, row.y - 11.0, row.right(), row.y - 11.0, 1.0, with_alpha(p.outline, 90));
-        if let Some(v) = self.switch_row("fx-deep", row, t.deep_title, fx.deep, true) {
-            push(self, FxSet::Deep(v));
+        if strong {
+            if let Some(v) = self.switch_row("fx-deep", row, t.deep_title, fx.deep, true) {
+                push(self, FxSet::Deep(v));
+            }
+        } else {
+            self.text(t.deep_title, row.x, row.cy(), 14.5, Weight::Regular, p.on_surface, Align::Left);
+            let working = self.snap.strong == crate::update::StrongState::Working;
+            let button = Rect::new(row.right() - 118.0, row.y - 2.0, 118.0, 36.0);
+            if working {
+                // Waiting: the receiver reopens by itself when it is done.
+                self.cv.fill_rrect(button, 18.0, with_alpha(p.on_surface, 20));
+                self.text(t.deep_working, button.cx(), button.cy(), 13.5, Weight::Semi, p.on_surface_variant, Align::Center);
+            } else if self.button("fx-deep-get", button, t.deep_get, true) {
+                self.out.actions.push(Action::InstallStrong);
+            }
         }
         let mut hy = row.bottom() + 8.0;
-        for line in self.cv.wrap(t.deep_hint, panel.w - 2.0 * pad - 60.0, 12.0, Weight::Regular).iter().take(3) {
+        let hint_w = if strong { panel.w - 2.0 * pad - 60.0 } else { panel.w - 2.0 * pad - 10.0 };
+        for line in self.cv.wrap(deep_text, hint_w, 12.0, Weight::Regular).iter().take(4) {
             self.text(line, row.x, hy + 7.0, 12.0, Weight::Regular, p.on_surface_variant, Align::Left);
             hy += 17.0;
         }

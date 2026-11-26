@@ -411,6 +411,32 @@ pub fn show_running_instance() -> bool {
     }
 }
 
+/// Asks the running receiver (this one, from another thread) to close.
+pub fn quit_running_instance() -> bool {
+    unsafe {
+        let class = wide("MaterialMic.Tray");
+        let found = FindWindowExW(HWND_MESSAGE as HWND, null_mut(), class.as_ptr(), null());
+        if found.is_null() {
+            return false;
+        }
+        PostMessageW(found, WM_CLOSE, 0, 0);
+        true
+    }
+}
+
+/// Waits (up to `ms`) for the program with this id to end.
+pub fn wait_for_exit(pid: u32, ms: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if !handle.is_null() {
+            WaitForSingleObject(handle, ms);
+            CloseHandle(handle);
+        }
+    }
+}
+
 fn user_language() -> String {
     let mut buffer = [0u16; 85];
     let len = unsafe { GetUserDefaultLocaleName(buffer.as_mut_ptr(), buffer.len() as i32) };

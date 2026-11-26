@@ -1340,17 +1340,39 @@ fn strong_isolation_is_a_switch_on_the_advanced_cleaning_tab() {
 
 #[cfg(not(feature = "deep"))]
 #[test]
-fn the_usual_build_has_no_strong_isolation_switch() {
+fn the_usual_build_offers_to_get_the_strong_isolation() {
     use materialmic::fx::FxSet;
+    use materialmic::update::StrongState;
     let mut snap = demo_snapshot();
     snap.prefs.fx.advanced = true;
-    let mut screen = Screen::new(snap);
+    let mut screen = Screen::new(snap.clone());
     screen.ui.set_page_for_tests(1);
     screen.ui.set_audio_tab_for_tests(3);
     settle(&mut screen);
-    save(&screen, "cleaning_without_deep");
-    let got = screen.click((656.0, 352.0));
-    assert!(got.iter().all(|a| !matches!(a, Action::Fx(FxSet::Deep(_)))), "nothing to switch");
+    save(&screen, "cleaning_get_deep");
+    let got = screen.click((650.0, 352.0));
+    assert!(got.iter().all(|a| !matches!(a, Action::Fx(FxSet::Deep(_)))), "there is no switch to flip");
+    assert!(got.iter().any(|a| matches!(a, Action::InstallStrong)), "the button asks for it: {got:?}");
+
+    // While it downloads the button waits and does not ask again.
+    snap.strong = StrongState::Working;
+    let mut busy = Screen::new(snap.clone());
+    busy.ui.set_page_for_tests(1);
+    busy.ui.set_audio_tab_for_tests(3);
+    settle(&mut busy);
+    save(&busy, "cleaning_getting_deep");
+    let got = busy.click((650.0, 352.0));
+    assert!(got.iter().all(|a| !matches!(a, Action::InstallStrong)), "no second request: {got:?}");
+
+    // When it failed, a notice says so (and the button is back).
+    snap.strong = StrongState::Failed;
+    let mut failed = Screen::new(snap);
+    failed.ui.set_page_for_tests(1);
+    failed.ui.set_audio_tab_for_tests(3);
+    for _ in 0..8 {
+        failed.frame(Input { mouse: (5.0, 300.0), ..Input::default() });
+    }
+    save(&failed, "cleaning_get_deep_failed");
 }
 
 #[test]
@@ -1400,6 +1422,13 @@ fn the_about_page_shows_the_updates() {
             settle(&mut screen);
             save(&screen, &format!("about_{label}_{theme}"));
         }
+        // The same in Portuguese, where the sentences are longer than the room beside the button.
+        let mut snap = demo_snapshot();
+        snap.update = status.clone();
+        let mut pt = Screen::new(snap);
+        pt.ui.open_prefs_page_for_tests(5);
+        settle(&mut pt);
+        save(&pt, &format!("about_pt_{label}"));
     }
 }
 

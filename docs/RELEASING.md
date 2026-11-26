@@ -1,33 +1,56 @@
 # Releasing
 
-## Branches
+## The short version
 
-- **`main`** is what is released: the code of the newest version, and what people see on GitHub.
-- **`dev`** is where the work happens. Every push to `dev` builds and tests, and replaces two test
-  pre-releases, `nightly-windows` and `nightly-android` (for trying a change; not releases).
-- To release, merge `dev` into `main` (a pull request is fine), then tag the merge (below). Releases are
-  never deleted or replaced; the nightly ones are.
-- Bigger or riskier changes can live on their own branch (`feature/...`) and be merged into `dev`.
+```
+scripts/release.sh 0.1.0
+```
 
-## Making a release
+That is all. Before it, write what changed under `## [Unreleased]` in `CHANGELOG.md`. The script puts the
+version in the phone app and the Windows app (they share one number), turns the notes into the section of
+that version, commits, tags `v0.1.0` and pushes. GitHub then builds everything and publishes the release.
+`scripts/release.sh 0.1.0 --dry-run` shows what it would do without changing anything.
 
-A release is a git tag. Pushing a tag like `v0.1.0` runs
-[`.github/workflows/release.yml`](../.github/workflows/release.yml), which builds the phone app and the
-Windows files and publishes them together in one GitHub release.
+## What a release has
 
-## Steps
+Every release is one page on GitHub with the downloads on top, then *What's new*, then the other files:
 
-1. Set the same version in `android/app/build.gradle.kts` (`versionName`, and raise `versionCode`) and in
-   `windows-receiver/Cargo.toml` (and `Cargo.lock`). The workflow stops if they differ from the tag.
-2. Add a `## [0.1.0] - date` section to `CHANGELOG.md`: it becomes the release notes.
-3. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
-4. The release has `MaterialMic-Setup.exe`, `MaterialMic-Receiver.exe`, `MaterialMic-Receiver-Strong.exe` (what the installer downloads when *Stronger noise removal* is on),
-   `MaterialMic.apk` and `SHA256SUMS.txt`. Versions `0.0.x` and anything with a `-` (for example
-   `0.2.0-rc1`) are marked pre-release.
+| File | What it is |
+| --- | --- |
+| `MaterialMic-Setup.exe` | **Windows installer** (the one most people want). It has the switch for the stronger noise removal. |
+| `MaterialMic.apk` | **Android app**. |
+| `MaterialMic-Receiver.exe` | The Windows app without the installer (runs from any folder). |
+| `MaterialMic-Receiver-Strong.exe` | The Windows app with the experimental stronger noise removal. The installer and *Audio > Cleaning* fetch it from the release; nobody has to pick it by hand. |
+| `SHA256SUMS.txt` | Checksums of the files above. The apps check them before installing anything they download. |
 
-The file names never contain the version, so these links always give the newest full release:
-`https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic-Setup.exe` (and
-`MaterialMic.apk`). GitHub's "latest" ignores pre-releases.
+The file names never contain the version, so these links always give the newest release:
+
+- `https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic-Setup.exe`
+- `https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic.apk`
+
+GitHub's "latest" ignores pre-releases (`0.0.x` and anything with a `-`, like `0.2.0-rc1`, are marked
+pre-release), and so do the update checks in both apps.
+
+## Branches and test builds
+
+- **`main`** is where the work lives and what people see on GitHub.
+- Every push to `main` builds and tests, and replaces two **test builds**, `nightly-windows` and
+  `nightly-android` (pre-releases to try a change on a real PC and phone; they are not releases and are
+  replaced all the time).
+- A release is a tag on `main`. Releases are never deleted or replaced. Bigger or riskier work can live in a
+  `feature/...` branch and be merged when it is ready.
+
+## What the script does, step by step
+
+If you ever need to do it by hand:
+
+1. Same version in `android/app/build.gradle.kts` (`versionName`, and `versionCode` + 1) and in
+   `windows-receiver/Cargo.toml` (and the package entry in `Cargo.lock`).
+2. `## [0.1.0] - date` section in `CHANGELOG.md` (it becomes the notes).
+3. `git commit`, `git tag -a v0.1.0 -m "Material Mic 0.1.0"`, `git push origin main v0.1.0`.
+
+The workflow (`.github/workflows/release.yml`) refuses to publish if the tag, the Android version, the
+Windows version and the changelog do not agree, or if one of the files was not built.
 
 ## Android signing key
 
