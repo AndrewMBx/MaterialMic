@@ -109,14 +109,70 @@
     put("mm-theme", next);
   });
 
-  // ---- show things as they come into view ----
-  var items = document.querySelectorAll(".rise");
-  if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- show things as they come into view, a group of them one after the other ----
+  var items = [].slice.call(document.querySelectorAll(".rise, .pop, .grow"));
+  // The delay of an item: its place among the items of its own kind that sit together.
+  // The first screen is one group, so the logo, the words, the buttons and the chips follow each other.
+  var hero = document.querySelector(".hero");
+  var seen = new Map();
+  items.forEach(function (el) {
+    var group = el.closest(".hero") === hero ? hero : el.parentElement;
+    var n = seen.get(group) || 0;
+    seen.set(group, n + 1);
+    el.style.setProperty("--d", Math.min(n, 12) * (group === hero ? 110 : 85) + (group === hero ? 80 : 0) + "ms");
+  });
+  if (!("IntersectionObserver" in window) || still) {
     items.forEach(function (e) { e.classList.add("in"); });
   } else {
     var io = new IntersectionObserver(function (es) {
       es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
     }, { rootMargin: "0px 0px -8% 0px" });
-    items.forEach(function (e, i) { e.style.transitionDelay = (i % 3) * 70 + "ms"; io.observe(e); });
+    items.forEach(function (e) { io.observe(e); });
+  }
+
+  // ---- sections only animate their drifting shapes and packets while they are on screen ----
+  if ("IntersectionObserver" in window) {
+    var live = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { e.target.classList.toggle("live", e.isIntersecting); });
+    });
+    document.querySelectorAll("section, footer").forEach(function (sec) { live.observe(sec); });
+  }
+
+  // ---- the top bar: it slides away when you scroll down and comes back when you scroll up ----
+  var bar = document.querySelector(".bar");
+  if (bar) {
+    var last = window.scrollY, ticking = false, down = 0, up = 0;
+    var onScroll = function () {
+      ticking = false;
+      var y = Math.max(window.scrollY, 0), dy = y - last;
+      last = y;
+      bar.classList.toggle("lifted", y > 8);
+      if (y < 90) { bar.classList.remove("away"); down = up = 0; return; }
+      // A little movement does not count (so it does not flicker), and it stays while the menu is open.
+      if (dy > 0) { down += dy; up = 0; } else { up -= dy; down = 0; }
+      if (down > 14 && !bar.querySelector('[aria-expanded="true"]')) bar.classList.add("away");
+      else if (up > 6) bar.classList.remove("away");
+    };
+    window.addEventListener("scroll", function () { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+    // Reaching for the bar with the keyboard brings it back.
+    bar.addEventListener("focusin", function () { bar.classList.remove("away"); });
+    onScroll();
+  }
+
+  // ---- the menu shows which section you are in ----
+  var links = [].slice.call(document.querySelectorAll(".nav a"));
+  if (links.length && "IntersectionObserver" in window) {
+    var targets = links.map(function (a) { return document.querySelector(a.getAttribute("href")); });
+    var spy = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var i = targets.indexOf(e.target);
+        links.forEach(function (a, k) { a.classList.toggle("on", k === i); });
+      });
+    }, { rootMargin: "-40% 0px -55% 0px" });
+    targets.forEach(function (t) { if (t) spy.observe(t); });
+    window.addEventListener("scroll", function () { if (window.scrollY < 200) links.forEach(function (a) { a.classList.remove("on"); }); }, { passive: true });
   }
 })();

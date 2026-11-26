@@ -158,6 +158,10 @@
     <string name="ready_title">Ready for the PC</string>
     <string name="ready_desc">Lets the PC connect this phone even with the app closed. Keeps a small notice on. With the app open it always works.</string>
     <string name="notification_ready">Waiting for the PC</string>
+    <string name="notification_ready_paused">Ready for the PC is paused</string>
+    <string name="notification_ready_paused_text">Tap to wait for the PC again</string>
+    <string name="action_resume">Resume</string>
+    <string name="notification_channel_paused">Paused notice</string>
     <string name="action_turn_off">Turn off</string>
     <string name="low_latency_desc">No compression: less delay, more Wi-Fi.</string>
     <string name="about_version">Material Mic %1$s</string>

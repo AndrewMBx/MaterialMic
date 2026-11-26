@@ -21,7 +21,7 @@ class SettingsStore(context: Context) {
         lowLatency = prefs.getBoolean(KEY_LOW_LATENCY, false),
         bitrateKbps = prefs.getInt(KEY_BITRATE, 0),
         ready = prefs.getBoolean(KEY_READY, false),
-        readyMinutes = prefs.getInt(KEY_READY_MINUTES, 240),
+        readyMinutes = prefs.getInt(KEY_READY_MINUTES, 0),
         readyUntil = prefs.getLong(KEY_READY_UNTIL, 0L),
     )
 
@@ -89,7 +89,8 @@ class SettingsStore(context: Context) {
         const val KEY_LOW_LATENCY = "low_latency"
         const val KEY_BITRATE = "bitrate_kbps"
         const val KEY_READY = "ready"
-        const val KEY_READY_MINUTES = "ready_minutes"
+        // New key: the old default (4 hours) turned "ready" off by itself, which surprised people.
+        const val KEY_READY_MINUTES = "ready_minutes_v2"
         const val KEY_READY_UNTIL = "ready_until"
     }
 }

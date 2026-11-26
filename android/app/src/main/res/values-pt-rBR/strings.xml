@@ -158,6 +158,10 @@
     <string name="ready_title">Pronto para o PC</string>
     <string name="ready_desc">O PC conecta o celular mesmo com o app fechado. Mantém um aviso ligado. Com o app aberto, sempre funciona.</string>
     <string name="notification_ready">Esperando o PC</string>
+    <string name="notification_ready_paused">Pronto para o PC pausado</string>
+    <string name="notification_ready_paused_text">Toque para voltar a esperar o PC</string>
+    <string name="action_resume">Retomar</string>
+    <string name="notification_channel_paused">Aviso de pausa</string>
     <string name="action_turn_off">Desligar</string>
     <string name="low_latency_desc">Sem compressão: menos atraso, mais Wi-Fi.</string>
     <string name="about_version">Material Mic %1$s</string>

@@ -35,7 +35,7 @@ key is planned, and moving to it will need one uninstall and reinstall.)
 ## Builds on GitHub
 
 Every push to `main` that touches `android/` runs the **Android CI** workflow, which builds the APK and
-publishes it as `MaterialMic.apk` in the `android-latest` release.
+publishes it as `MaterialMic.apk` on the test-build page (the `nightly` pre-release).
 
 ## Versions
 

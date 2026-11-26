@@ -49,17 +49,12 @@ jobs:
       # Faster and lighter than the debug build (optimized, no debug overhead). Installs next to
       # the debug one as a separate app, so pair again the first time.
 
-      # The same files as plain downloads (no zip): open the "nightly-android" release on GitHub.
-      - name: Publish APKs to the nightly-android release
+      # The files as plain downloads (no zip), on the one test-build page of the repository.
+      - name: Publish the APKs to the test-build page
         if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          version=$(grep -m1 versionName app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
           cp app/build/outputs/apk/release/*.apk MaterialMic.apk
           cp app/build/outputs/apk/debug/*.apk MaterialMic-debug.apk
-          gh release delete nightly-android --cleanup-tag --yes || true
-          gh release create nightly-android --prerelease \
-            --title "Android test build ${version} (nightly, not a release)" \
-            --notes "Test build of the Android app from the main branch (replaced by every push). Not a release: the releases are the ones named v0.x.y. Use the release APK (faster); the debug APK installs as a separate app." \
-            MaterialMic.apk MaterialMic-debug.apk
+          bash ../.github/scripts/test-build.sh MaterialMic.apk MaterialMic-debug.apk

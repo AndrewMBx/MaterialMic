@@ -615,7 +615,7 @@ fn restart(_exe: &Path, _version: Option<&str>, _strong: bool, _quiet: bool) -> 
 pub static STRONG_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn download_strong(dest: &Path) -> Result<(), String> {
-    let tags = [format!("v{}", env!("CARGO_PKG_VERSION")), "nightly-windows".to_string()];
+    let tags = [format!("v{}", env!("CARGO_PKG_VERSION")), "nightly".to_string()];
     let mut why = String::from("no release has it");
     for tag in &tags {
         let Some(sums) = curl(&format!("{DOWNLOADS}/{tag}/SHA256SUMS.txt"), None, 30) else { continue };

@@ -34,9 +34,10 @@ pre-release), and so do the update checks in both apps.
 ## Branches and test builds
 
 - **`main`** is where the work lives and what people see on GitHub.
-- Every push to `main` builds and tests, and replaces two **test builds**, `nightly-windows` and
-  `nightly-android` (pre-releases to try a change on a real PC and phone; they are not releases and are
-  replaced all the time).
+- Every push to `main` builds and tests, and updates **one** test page on GitHub, the pre-release called
+  *Test build (newest from main, not a release)* (tag `nightly`). It holds the newest Windows installer, the
+  Windows receivers and the Android APKs, to try a change on a real PC and phone. It is not a release and is
+  replaced all the time. A release is always a page named *Material Mic X.Y.Z*.
 - A release is a tag on `main`. Releases are never deleted or replaced. Bigger or riskier work can live in a
   `feature/...` branch and be merged when it is ready.
 

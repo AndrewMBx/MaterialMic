@@ -32,7 +32,7 @@ data class MicSettings(
     /** Stay ready in the background so the PC can ask the phone to connect. */
     val ready: Boolean = false,
     /** How long "ready" stays on once switched on, in minutes. 0 = until the person turns it off. */
-    val readyMinutes: Int = 240,
+    val readyMinutes: Int = 0,
     /** When "ready" turns itself off (epoch millis), or 0 if it has no end. */
     val readyUntil: Long = 0L,
 ) {

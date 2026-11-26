@@ -75,21 +75,16 @@ jobs:
           cargo run --release --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver.exe target/installer/MaterialMic-Setup.exe
           ls -l target/dist target/installer
 
-      - name: Publish the test build to the nightly-windows pre-release
+      - name: Publish the Windows files to the test-build page
         if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          version=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
-          gh release delete nightly-windows --cleanup-tag --yes || true
           files=(target/dist/MaterialMic-Receiver.exe target/dist/MaterialMic-Receiver-Strong.exe)
           if [ -f target/installer/MaterialMic-Setup.exe ]; then files+=(target/installer/MaterialMic-Setup.exe); fi
           # The installer downloads the Strong receiver and checks it against these checksums.
           mkdir -p target/sums
           (cd target && sha256sum dist/MaterialMic-Receiver*.exe installer/MaterialMic-Setup.exe | sed 's# .*/# #' > sums/SHA256SUMS.txt)
           files+=(target/sums/SHA256SUMS.txt)
-          gh release create nightly-windows --prerelease \
-            --title "Windows test build ${version} (nightly, not a release)" \
-            --notes "Test build of the Windows receiver from the main branch (replaced by every push). Not a release: the releases are the ones named v0.x.y. MaterialMic-Setup.exe installs it (Start menu, Installed apps); MaterialMic-Receiver.exe runs on its own. MaterialMic-Receiver-Strong.exe is the same with the experimental strong isolation inside (about 25 MB bigger); the installer offers to download it." \
-            "${files[@]}"
+          bash ../.github/scripts/test-build.sh "${files[@]}"

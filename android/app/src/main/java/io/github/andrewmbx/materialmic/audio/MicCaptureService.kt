@@ -103,7 +103,16 @@ class MicCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) {
+            // Android started the service again after it had ended it (memory, the maker's battery
+            // rules): go back to waiting for the PC, or say that it could not.
+            if (!SettingsHub.settings.value.ready || SettingsHub.settings.value.readyExpired()) {
+                shutDown()
+                return START_NOT_STICKY
+            }
+            return if (goStandby()) START_STICKY else START_NOT_STICKY
+        }
+        when (intent.action) {
             ACTION_QUIT -> {
                 SettingsHub.update { it.withReady(false) }
                 shutDown()
@@ -140,7 +149,7 @@ class MicCaptureService : Service() {
                     return START_NOT_STICKY
                 }
                 onWake(pc, InetSocketAddress(host, port))
-                return START_NOT_STICKY
+                return if (SettingsHub.settings.value.ready) START_STICKY else START_NOT_STICKY
             }
             ACTION_STANDBY -> {
                 if (!SettingsHub.settings.value.ready) {
@@ -157,10 +166,9 @@ class MicCaptureService : Service() {
                 }
                 if (CaptureStatus.state.value.running) {
                     updateWakeListener()
-                    return START_NOT_STICKY
+                    return START_STICKY
                 }
-                goStandby()
-                return START_NOT_STICKY
+                return if (goStandby()) START_STICKY else START_NOT_STICKY
             }
         }
         wakeStarted = false
@@ -181,7 +189,8 @@ class MicCaptureService : Service() {
         ensureLink(hint)
         startCapture()
         updateWakeListener()
-        return START_NOT_STICKY
+        // While "ready" is on, Android brings the service back (to wait again) if it ends it.
+        return if (SettingsHub.settings.value.ready) START_STICKY else START_NOT_STICKY
     }
 
     /** Waits for the PC without recording. Returns false if it could not start. */
@@ -191,9 +200,12 @@ class MicCaptureService : Service() {
         try {
             startInForeground(capturing = false)
         } catch (e: Exception) {
+            // Android does not let the microphone service start from the background: tell the person.
             shutDown()
+            ReadyReminder.post(this)
             return false
         }
+        ReadyReminder.cancel(this)
         CaptureStatus.update { it.copy(running = false, levelL = 0f, levelR = 0f) }
         updateWakeListener()
         return true
@@ -222,6 +234,7 @@ class MicCaptureService : Service() {
         standby = false
         CaptureStatus.update { it.copy(running = false, levelL = 0f, levelR = 0f) }
         stopForeground(STOP_FOREGROUND_REMOVE)
+        if (!SettingsHub.settings.value.ready) ReadyReminder.cancel(this)
         stopSelf()
     }
 
@@ -899,9 +912,11 @@ class MicCaptureService : Service() {
 
         /** Starts waiting for the PC (when "ready" is on), or stops waiting (when it is off). */
         fun standby(context: Context) {
-            val intent = Intent(context, MicCaptureService::class.java).setAction(ACTION_STANDBY)
-            ContextCompat.startForegroundService(context, intent)
+            ContextCompat.startForegroundService(context, standbyIntent(context))
         }
+
+        fun standbyIntent(context: Context): Intent =
+            Intent(context, MicCaptureService::class.java).setAction(ACTION_STANDBY)
 
         fun stop(context: Context) {
             val intent = Intent(context, MicCaptureService::class.java).setAction(ACTION_STOP)

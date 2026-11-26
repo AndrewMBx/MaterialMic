@@ -8,10 +8,25 @@ Windows app share one version number.
 ## [Unreleased]
 
 ### Release process
+- The GitHub releases page used to show four similar test pages (`nightly-windows`, `nightly-android`,
+  `windows-latest`, `android-latest`). Now there is **one** test page (*Test build*, tag `nightly`, with the
+  Windows and Android files) and the real releases are the pages named *Material Mic X.Y.Z*.
 - One version number for the phone app and the Windows app. Each release page starts with the two
   downloads (Windows installer, Android APK) and three steps to start, then what's new, then the other files
   (portable receiver, strong receiver, checksums). `scripts/release.sh X.Y.Z` does the whole release;
   see `docs/RELEASING.md`.
+
+### Android
+- **Ready for the PC stays ready:** when Android ends the waiting (memory, a maker's battery rules, a restart of the
+  phone, an update of the app) it is started again, or, when Android does not allow that, a notice says
+  *Ready for the PC is paused* with a *Resume* button instead of the switch staying on while nothing waits.
+  The 4-hour limit that turned it off by itself is now *No limit* unless you pick one.
+
+### Site
+- The top bar is solid, slides away when you scroll down and comes back when you scroll up, and shows which
+  section you are in. Calmer hovers (no more odd shape changes), things expand into place one after the
+  other as you scroll, more shapes (drifting behind the sections, in the tiles and in the footer), and a
+  new way to show the phone, the PC and the apps: a rail with packets that travel along it. No glows.
 
 ### Windows
 - **Stronger noise removal at any time:** *Audio > Advanced > Cleaning* has a *Download* button when the
