@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/banner.png" alt="Material Mic: your Android phone as a wireless microphone for Windows" width="100%">
+  <img src="docs/img/banner.gif" alt="Material Mic: your Android phone as a wireless microphone for Windows" width="100%">
 </p>
 
 <p align="center">
