@@ -1,0 +1,39 @@
+name: Something does not work
+description: The app crashed, there is no sound, it does not connect...
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Material Mic version
+      description: On the PC, Preferences > About. On the phone, the same screen.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 23H2"
+  - type: input
+    id: phone
+    attributes:
+      label: Phone (brand, model, Android version)
+      placeholder: "Samsung Galaxy A54, Android 14"
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How are they connected?
+      options: [Wi-Fi, USB, Bluetooth, Not sure]
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots, what the PC app shows in the tray, the app that uses the microphone (Discord, OBS...).
