@@ -4,7 +4,9 @@
 (function () {
   var DEFAULTS = { cursor: "trail", btn: "fade", sel: "soft" };
   var CHOICES = {
-    cursor: [["trail", "Trail"], ["grow", "Grow"], ["snap", "Snap"], ["shape", "Shape"], ["invert", "Invert"], ["native", "Normal"]],
+    cursor: [["trail", "Trail"], ["ring", "Ring"], ["grow", "Grow"], ["snap", "Snap"], ["snapsoft", "Snap soft"], ["snapdot", "Snap + dot"],
+      ["underline", "Underline"], ["magnet", "Magnet"], ["label", "Label"], ["morph", "Morph"], ["shape", "Shape"], ["invert", "Invert"],
+      ["comet", "Comet"], ["arrow", "Arrow"], ["native", "Normal"]],
     btn: [["fade", "Fade"], ["sweep", "Sweep"], ["squish", "Squish"], ["follow", "Follow"]],
     sel: [["soft", "Rounded"], ["native", "Normal"]]
   };

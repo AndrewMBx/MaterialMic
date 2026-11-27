@@ -57,7 +57,7 @@ p { margin: 0; }
   position: relative; overflow: hidden; isolation: isolate;
   display: inline-flex; align-items: center; gap: 12px; padding: 0 28px; height: 56px; border: 0;
   border-radius: 999px; font: inherit; font-weight: 700; font-size: 17px; text-decoration: none; cursor: pointer;
-  transition: transform .3s var(--spring), background .2s, box-shadow .25s var(--move), translate .25s var(--move);
+  transition: transform .3s var(--spring), background .2s, translate .25s var(--move);
 }
 .btn::after, .icon-btn::after, .nav a::after {
   content: ""; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: 0; pointer-events: none;
@@ -66,13 +66,10 @@ p { margin: 0; }
 .btn:hover::after, .icon-btn:hover::after, .nav a:hover::after { opacity: .09; }
 .btn:active::after, .icon-btn:active::after { opacity: .16; }
 .btn:active { transform: scale(.97); }
-.btn.filled:hover, .btn.tonal:hover { box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 32%, transparent); }
-.btn.filled:active, .btn.tonal:active { box-shadow: none; }
 /* sweep: the layer opens from where the pointer came in */
 html[data-btn="sweep"] :is(.btn, .icon-btn, .nav a)::after { opacity: .1; clip-path: circle(0 at var(--mx, 50%) var(--my, 50%)); transition: clip-path .5s var(--move); }
 html[data-btn="sweep"] :is(.btn, .icon-btn, .nav a):hover::after { opacity: .1; clip-path: circle(150% at var(--mx, 50%) var(--my, 50%)); }
 html[data-btn="sweep"] .btn:active::after { opacity: .18; }
-html[data-btn="sweep"] .btn.filled:hover, html[data-btn="sweep"] .btn.tonal:hover { box-shadow: none; }
 /* squish: the button swells with a spring */
 html[data-btn="squish"] .btn:hover { transform: scale(1.05); }
 html[data-btn="squish"] .btn:active { transform: scale(.94); }
@@ -361,7 +358,10 @@ img { height: auto; }
   transition: opacity .2s, background-color .2s, border-color .2s, box-shadow .2s; }
 .cur-dot { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--primary); transition: opacity .15s, width .15s, height .15s, margin .15s, border-radius .15s; }
 .cur.on, .cur-dot.on { opacity: 1; }
-.cur svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--primary); opacity: 0; transition: opacity .2s; }
+.cur .blob { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--primary); opacity: 0; transition: opacity .2s; }
+.cur .ico { position: absolute; inset: 0; margin: auto; width: 46%; height: 46%; fill: var(--on-primary); opacity: 0; transform: scale(.6); transition: opacity .15s, transform .3s var(--spring); }
+.cur-dot .arrow { display: none; width: 100%; height: 100%; fill: var(--primary); stroke: var(--bg); stroke-width: 1.4; stroke-linejoin: round; transform-origin: 4px 2.5px; transition: transform .25s var(--spring); }
+.cur-tail { position: fixed; left: 0; top: 0; z-index: 9998; pointer-events: none; border-radius: 50%; background: var(--primary); opacity: 0; display: none; transition: opacity .15s; }
 
 /* the same few moves for every style: over text it is a thin bar */
 .cur-dot.text { width: 2px; height: 22px; margin: -11px 0 0 -1px; border-radius: 1px; }
@@ -391,10 +391,10 @@ img { height: auto; }
 /* shape: a little Material shape that opens and spins slowly over buttons */
 [data-cursor="shape"] .cur-dot { display: none !important; }
 [data-cursor="shape"] .cur { background: transparent; box-shadow: none; }
-[data-cursor="shape"] .cur svg { opacity: 1; }
-[data-cursor="shape"] .cur.hot svg { animation: cur-spin 9s linear infinite; fill: color-mix(in srgb, var(--primary) 55%, transparent); }
-[data-cursor="shape"] .cur.hot.onfilled svg { fill: color-mix(in srgb, var(--on-primary) 55%, transparent); }
-[data-cursor="shape"] .cur.text svg { opacity: 0; }
+[data-cursor="shape"] .cur .blob { opacity: 1; }
+[data-cursor="shape"] .cur.hot .blob { animation: cur-spin 9s linear infinite; fill: color-mix(in srgb, var(--primary) 55%, transparent); }
+[data-cursor="shape"] .cur.hot.onfilled .blob { fill: color-mix(in srgb, var(--on-primary) 55%, transparent); }
+[data-cursor="shape"] .cur.text .blob { opacity: 0; }
 [data-cursor="shape"] .cur.text { background: var(--primary); border-radius: 1px; }
 @keyframes cur-spin { to { rotate: 360deg; } }
 
@@ -404,6 +404,71 @@ img { height: auto; }
 [data-cursor="invert"] .cur.text { border-radius: 1px; }
 
 [data-cursor="native"] :is(.cur, .cur-dot) { display: none !important; }
+
+/* more styles (see cursor.js) */
+/* ring: just a thin ring, no dot */
+[data-cursor="ring"] .cur-dot { display: none !important; }
+[data-cursor="ring"] .cur { border: 1.5px solid var(--primary); background: transparent; }
+[data-cursor="ring"] .cur.hot { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+[data-cursor="ring"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 24%, transparent); border-color: var(--on-primary); }
+[data-cursor="ring"] .cur.text { border-width: 0; background: var(--primary); border-radius: 1px; }
+
+/* snap soft: a soft shape behind the button, no outline */
+[data-cursor="snapsoft"] .cur-dot, [data-cursor="underline"] .cur-dot { display: none !important; }
+[data-cursor="snapsoft"] .cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
+[data-cursor="snapsoft"] .cur.hot { background: color-mix(in srgb, var(--primary) 16%, transparent); box-shadow: none; }
+[data-cursor="snapsoft"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 20%, transparent); }
+[data-cursor="snapsoft"] .cur.text, [data-cursor="underline"] .cur.text { border-radius: 1px; }
+/* snap + dot: the outline hugs the button and the little dot keeps marking the real pointer */
+[data-cursor="snapdot"] .cur { opacity: 0 !important; background: transparent; border: 2px solid var(--primary); }
+[data-cursor="snapdot"] .cur.hot.on { opacity: 1 !important; }
+[data-cursor="snapdot"] .cur.hot.onfilled { border-color: var(--primary); background: color-mix(in srgb, var(--on-primary) 10%, transparent); }
+[data-cursor="snapdot"] .cur-dot.hot { width: 6px; height: 6px; margin: -3px 0 0 -3px; }
+[data-cursor="snapdot"] .cur-dot.hot.onfilled { background: var(--on-primary); }
+/* underline: the dot stretches into a bar under the button */
+[data-cursor="underline"] .cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
+[data-cursor="underline"] .cur.hot { box-shadow: none; }
+
+/* magnet: a ring pulled toward the middle of the button; the dot stays at the pointer */
+[data-cursor="magnet"] .cur { border: 1.5px solid color-mix(in srgb, var(--primary) 70%, transparent); background: transparent; }
+[data-cursor="magnet"] .cur.hot { background: color-mix(in srgb, var(--primary) 12%, transparent); border-color: var(--primary); }
+[data-cursor="magnet"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 22%, transparent); border-color: var(--on-primary); }
+[data-cursor="magnet"] .cur.text { opacity: 0; }
+[data-cursor="magnet"] .cur-dot.hot { width: 6px; height: 6px; margin: -3px 0 0 -3px; }
+[data-cursor="magnet"] .cur-dot.hot.onfilled { background: var(--on-primary); }
+
+/* label: a disc that says what is there: an arrow out (links), a download arrow, a plus (opens) */
+[data-cursor="label"] .cur-dot { display: none !important; }
+[data-cursor="label"] .cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
+[data-cursor="label"] .cur.hot { box-shadow: none; }
+[data-cursor="label"] .cur.hot.onfilled { background: var(--on-primary); }
+[data-cursor="label"] .cur.onfilled .ico { fill: var(--primary); }
+[data-cursor="label"] .cur[data-icon="out"] .i-out, [data-cursor="label"] .cur[data-icon="down"] .i-down, [data-cursor="label"] .cur[data-icon="plus"] .i-plus { opacity: 1; transform: none; }
+[data-cursor="label"] .cur.text { border-radius: 1px; }
+
+/* morph: a dot that turns into a little rounded square and spins a quarter each time it lands on something */
+[data-cursor="morph"] .cur-dot { display: none !important; }
+[data-cursor="morph"] .cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
+[data-cursor="morph"] .cur.hot { background: color-mix(in srgb, var(--primary) 16%, transparent); border: 2px solid var(--primary); box-shadow: none; }
+[data-cursor="morph"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 22%, transparent); border-color: var(--on-primary); }
+[data-cursor="morph"] .cur.text { border-radius: 1px; }
+
+/* comet: the dot with a short tail of dots that follow a little later (never stretches) */
+[data-cursor="comet"] .cur { opacity: 0 !important; border: 2px solid var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+[data-cursor="comet"] .cur.hot.on { opacity: 1 !important; }
+[data-cursor="comet"] .cur.hot.onfilled { border-color: var(--on-primary); background: color-mix(in srgb, var(--on-primary) 24%, transparent); }
+[data-cursor="comet"] .cur-tail.on:not(.off) { display: block; opacity: var(--o, .4); }
+[data-cursor="comet"] .cur-dot.hot { width: 6px; height: 6px; margin: -3px 0 0 -3px; }
+[data-cursor="comet"] .cur-dot.hot.onfilled { background: var(--on-primary); }
+
+/* arrow: a pointer arrow in the theme color (it swells and tilts a little over buttons) */
+[data-cursor="arrow"] .cur { display: none !important; }
+[data-cursor="arrow"] .cur-dot { width: 24px; height: 24px; margin: -2.5px 0 0 -4px; border-radius: 0; background: none; }
+[data-cursor="arrow"] .cur-dot .arrow { display: block; }
+[data-cursor="arrow"] .cur-dot.hot .arrow { transform: scale(1.25) rotate(-10deg); }
+[data-cursor="arrow"] .cur-dot.onfilled .arrow { fill: var(--on-primary); stroke: var(--primary); }
+[data-cursor="arrow"] .cur-dot.text { width: 2px; height: 22px; margin: -11px 0 0 -1px; border-radius: 1px; background: var(--primary); }
+[data-cursor="arrow"] .cur-dot.text .arrow { display: none; }
 
 .cur-ring { position: fixed; z-index: 9998; width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--primary); pointer-events: none; }
 .cur-bit { position: fixed; z-index: 9998; fill: currentColor; pointer-events: none; }

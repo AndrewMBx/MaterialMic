@@ -24,11 +24,11 @@ Windows app share one version number.
 
 ### Site
 - The top bar is solid, slides away when you scroll down and comes back when you scroll up, and shows which
-  section you are in; it has a Ko-fi heart next to the GitHub button. Things expand into place one after the
+  section you are in; it has the Ko-fi button next to the GitHub one. Things expand into place one after the
   other as you scroll, more shapes (drifting behind the sections, in the tiles and in the footer), and a
   new way to show the phone, the PC and the apps: a rail with packets that travel along it. A cursor made
-  of springs on computers with a mouse, in several styles to choose from (trail, grow, snap, shape, invert,
-  or the normal arrow) and a thin bar over text. Buttons light up softly on hover (sweep, squish and follow
+  of springs on computers with a mouse, in many styles to choose from (trail, ring, grow, snap and variations,
+  magnet, label, morph, shape, invert, comet, arrow, or the normal arrow) and a thin bar over text. Buttons light up softly on hover (sweep, squish and follow
   are the other options). Selected text is drawn as one rounded, themed shape that behaves like the browser's
   own (no delay, lines meet, only the outer corners are round); only reading text can be selected now, not
   buttons, menus or the phone mockup. The logo shape is no longer cut off while it turns. Open the site with
