@@ -32,7 +32,7 @@ Windows app share one version number.
   are the other options); the cursor hugs them with a soft shape. Selected text is drawn as one rounded, themed shape that behaves like the browser's
   own (no delay, lines meet, only the outer corners are round); only reading text can be selected now, not
   buttons, menus or the phone mockup. The logo shape is no longer cut off while it turns. Open the site with
-  `?lab` to try the options. Ko-fi link in the footer, the README and the repository's Sponsor button. No glows.
+  `?lab` to try the options. Ko-fi link in the footer, the README and the repository's Sponsor button. No glows. Three feature chips in the hero (one line on computers), and the Windows 11 logo on the download buttons.
 
 ### Windows
 - **Stronger noise removal at any time:** *Audio > Advanced > Cleaning* has a *Download* button when the

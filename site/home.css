@@ -507,3 +507,8 @@ img { height: auto; }
   .langbtn { padding: 0 10px; }
   .langbtn #langname { display: none; }
 }
+@media (max-width: 520px) {
+  .chips { gap: 6px; }
+  .chip { height: 34px; padding: 0 10px; gap: 6px; font-size: 13px; flex: 1 1 auto; justify-content: center; }
+  .chip .ic { width: 18px; height: 18px; }
+}
