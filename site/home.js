@@ -192,7 +192,7 @@
   var follow = null;
   function unfollow() { if (follow) { follow.style.removeProperty("--fx"); follow.style.removeProperty("--fy"); follow = null; } }
   document.addEventListener("pointermove", function (e) {
-    if (e.pointerType !== "mouse" || !window.MM || window.MM.btn !== "follow") { unfollow(); return; }
+    if (e.pointerType !== "mouse" || !window.MM || (window.MM.btn !== "follow" && window.MM.btn !== "followsquish")) { unfollow(); return; }
     var b = e.target.closest ? e.target.closest(".btn, .icon-btn") : null;
     if (b !== follow) unfollow();
     if (!b) return;

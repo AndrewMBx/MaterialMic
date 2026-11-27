@@ -71,11 +71,11 @@ html[data-btn="sweep"] :is(.btn, .icon-btn, .nav a)::after { opacity: .1; clip-p
 html[data-btn="sweep"] :is(.btn, .icon-btn, .nav a):hover::after { opacity: .1; clip-path: circle(150% at var(--mx, 50%) var(--my, 50%)); }
 html[data-btn="sweep"] .btn:active::after { opacity: .18; }
 /* squish: the button swells with a spring */
-html[data-btn="squish"] .btn:hover { transform: scale(1.05); }
-html[data-btn="squish"] .btn:active { transform: scale(.94); }
-html[data-btn="squish"] .icon-btn:hover { transform: scale(1.12); }
+html[data-btn="squish"] .btn:hover, html[data-btn="followsquish"] .btn:hover { transform: scale(1.05); }
+html[data-btn="squish"] .btn:active, html[data-btn="followsquish"] .btn:active { transform: scale(.94); }
+html[data-btn="squish"] .icon-btn:hover, html[data-btn="followsquish"] .icon-btn:hover { transform: scale(1.12); }
 /* follow: the button drifts a few pixels toward the pointer (home.js sets --fx and --fy) */
-html[data-btn="follow"] :is(.btn, .icon-btn) { translate: var(--fx, 0px) var(--fy, 0px); }
+html[data-btn="follow"] :is(.btn, .icon-btn), html[data-btn="followsquish"] :is(.btn, .icon-btn) { translate: var(--fx, 0px) var(--fy, 0px); }
 .btn:focus-visible, .icon-btn:focus-visible, summary:focus-visible, .nav a:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
 .btn.filled { background: var(--primary); color: var(--on-primary); }
 .btn.tonal { background: var(--secondary-c); color: var(--on-secondary-c); }
@@ -417,7 +417,7 @@ img { height: auto; }
 [data-cursor="snapsoft"] .cur-dot, [data-cursor="underline"] .cur-dot { display: none !important; }
 [data-cursor="snapsoft"] .cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
 [data-cursor="snapsoft"] .cur.hot { background: color-mix(in srgb, var(--primary) 16%, transparent); box-shadow: none; }
-[data-cursor="snapsoft"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 20%, transparent); }
+[data-cursor="snapsoft"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 11%, transparent); }
 [data-cursor="snapsoft"] .cur.text, [data-cursor="underline"] .cur.text { border-radius: 1px; }
 /* snap + dot: the outline hugs the button and the little dot keeps marking the real pointer */
 [data-cursor="snapdot"] .cur { opacity: 0 !important; background: transparent; border: 2px solid var(--primary); }

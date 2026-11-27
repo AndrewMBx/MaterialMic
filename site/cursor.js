@@ -142,11 +142,12 @@
       } else if (r && st.snap && r.width < 460 && r.height < 140) {
         // Snap: hug the button, drifting a little toward the pointer (underline: a bar under it instead).
         var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-        tx = cx + (px - cx) * 0.1;
+        var soft = style === "snapsoft";      // the soft shape sits exactly on the button (the button itself may follow the pointer)
+        tx = cx + (soft ? 0 : (px - cx) * 0.1);
         if (st.snap === 2) {
           ty = r.bottom + 6; tw = Math.max(r.width * 0.86, 24); th = 4; tr = 2;
         } else {
-          ty = cy + (py - cy) * 0.14;
+          ty = cy + (soft ? 0 : (py - cy) * 0.14);
           tw = r.width + (style === "snapsoft" ? 14 : 10); th = r.height + (style === "snapsoft" ? 14 : 10);
           tr = Math.min(hotR + (style === "snapsoft" ? 7 : 5), Math.min(tw, th) / 2);
         }
