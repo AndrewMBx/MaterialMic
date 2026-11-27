@@ -31,7 +31,7 @@
   <a href="https://github.com/AndrewMBx/MaterialMic/releases">Downloads</a>
 </p>
 
-> **Status: beta (`0.0.x`).** It works day to day, but it is young: expect rough edges, and please
+> **Status: early beta (`0.x`).** It works day to day, but it is young: expect rough edges, and please
 > report what you find in the [issues](https://github.com/AndrewMBx/MaterialMic/issues).
 
 <p align="center">
