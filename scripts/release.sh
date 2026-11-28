@@ -39,7 +39,7 @@ git rev-parse -q --verify "refs/tags/v$version" >/dev/null && fail "v$version al
 # 2. The notes.
 if grep -q "^## \[$version\]" CHANGELOG.md; then
   have_notes=1
-elif awk '/^## \[Unreleased\]/{on=1; next} /^## \[/{on=0} on && NF' CHANGELOG.md | grep -q .; then
+elif [ -n "$(awk '/^## \[Unreleased\]/{on=1; next} /^## \[/{on=0} on && NF' CHANGELOG.md)" ]; then
   have_notes=0
 else
   fail "write what changed under \"## [Unreleased]\" in CHANGELOG.md first"
