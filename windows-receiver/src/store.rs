@@ -145,6 +145,9 @@ pub struct Settings {
     /// Let that sound change a little each time (still lower to mute, higher to unmute).
     #[serde(default = "default_true")]
     pub mute_vary: bool,
+    /// The first sounds (two or three plain notes) instead of the soft drum.
+    #[serde(default)]
+    pub classic_sounds: bool,
     /// Start with Windows, in the tray.
     #[serde(default)]
     pub autostart: bool,
@@ -196,6 +199,7 @@ impl Default for Settings {
             tray_red: false,
             mute_sound: true,
             mute_vary: true,
+            classic_sounds: false,
             link_sound: true,
             autostart: false,
             update_mode: crate::update::Mode::default(),

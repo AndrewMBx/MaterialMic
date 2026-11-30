@@ -745,8 +745,8 @@ fn trim_memory() {
 // ----- the tray window -----------------------------------------------------------------------
 
 /// Plays the small sound of muting (`muted`) or unmuting, a little different each time.
-fn play_chime(muted: bool, vary: bool) {
-    play_sound(if vary { crate::chime::varied(muted) } else { crate::chime::wav(muted) });
+fn play_chime(muted: bool, vary: bool, classic: bool) {
+    play_sound(crate::chime::mute_sound(muted, vary, classic));
 }
 
 /// Plays a WAV file made in memory.
@@ -962,7 +962,7 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             with_shell(kick_beacon);
             if let Some(s) = with_shell(|sh| sh.app.server.store.settings()) {
                 if s.mute_sound {
-                    play_chime(wparam != 0, s.mute_vary);
+                    play_chime(wparam != 0, s.mute_vary, s.classic_sounds);
                 }
             }
             0
@@ -981,7 +981,7 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             with_shell(kick_beacon);
             if let Some(s) = with_shell(|sh| sh.app.server.store.settings()) {
                 if s.link_sound {
-                    play_sound(crate::chime::link(wparam != 0, s.mute_vary));
+                    play_sound(crate::chime::link_sound(wparam != 0, s.mute_vary, s.classic_sounds));
                 }
             }
             0

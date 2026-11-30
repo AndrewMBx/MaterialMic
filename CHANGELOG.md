@@ -39,6 +39,9 @@ Windows app share one version number.
   `?lab` to try the options. Ko-fi link in the footer, the README and the repository's Sponsor button. No glows. Three feature chips in the hero (one line on computers), and the Windows 11 logo on the download buttons.
 
 ### Windows
+- **New sounds:** muting, unmuting, and a phone connecting or leaving now play soft tongue-drum notes
+  (round tone, a little wooden tick, each note cut as the next starts). The first sounds are still there as
+  *Classic sounds* in Preferences → Sounds.
 - **Stronger noise removal at any time:** *Audio > Advanced > Cleaning* has a *Download* button when the
   receiver is the light one. It downloads the strong receiver from the release, checks it, swaps it in
   and reopens by itself. If it cannot, a notice says so and nothing changes.

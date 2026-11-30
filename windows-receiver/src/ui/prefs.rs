@@ -461,6 +461,11 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("mute-vary", row, s.mute_vary, prefs.mute_vary, any) {
             self.out.actions.push(Action::MuteVary(v));
         }
+        y += 48.0;
+        let row = Rect::new(c.x, y, c.w, 48.0);
+        if let Some(v) = self.switch_row("classic-sound", row, s.classic_sound, prefs.classic_sounds, any) {
+            self.out.actions.push(Action::ClassicSounds(v));
+        }
     }
 
     fn page_connection(&mut self, c: Rect) {

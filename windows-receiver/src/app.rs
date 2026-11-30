@@ -184,6 +184,7 @@ pub struct Prefs {
     pub tray_red: bool,
     pub mute_sound: bool,
     pub mute_vary: bool,
+    pub classic_sounds: bool,
     pub link_sound: bool,
     pub autostart: bool,
     /// What to do about a newer version.
@@ -306,6 +307,7 @@ pub enum Action {
     Connect(String),
     MuteSound(bool),
     MuteVary(bool),
+    ClassicSounds(bool),
     LinkSound(bool),
     Autostart(bool),
     /// What to do about a newer version.
@@ -561,7 +563,7 @@ impl App {
                 calib_left_ms: stats.calib_ms.load(Ordering::Relaxed),
                 calib_result: stats.calib_result.load(Ordering::Relaxed),
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, link_sound: settings.link_sound, autostart: settings.autostart, update_mode: settings.update_mode },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, classic_sounds: settings.classic_sounds, link_sound: settings.link_sound, autostart: settings.autostart, update_mode: settings.update_mode },
             version: VERSION,
             update: self.updater.status(),
             strong: self.updater.strong_state(),
@@ -699,6 +701,9 @@ impl App {
             }
             Action::MuteVary(v) => {
                 let _ = self.server.store.update_settings(|s| s.mute_vary = v);
+            }
+            Action::ClassicSounds(v) => {
+                let _ = self.server.store.update_settings(|s| s.classic_sounds = v);
             }
             Action::UpdateMode(m) => {
                 let _ = self.server.store.update_settings(|s| s.update_mode = m);
