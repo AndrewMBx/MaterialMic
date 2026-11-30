@@ -332,6 +332,14 @@ class MicCaptureService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** The notice's own button may start the microphone service from the background (same as the app's Connect). */
+    private fun connectPending(): PendingIntent = PendingIntent.getForegroundService(
+        this,
+        5,
+        Intent(this, MicCaptureService::class.java).setAction(ACTION_START),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     /** The notice: quiet while waiting; with the PC's name and quick controls while sending. */
     private fun buildNotification(capturing: Boolean): Notification {
         val openApp = PendingIntent.getActivity(
@@ -345,6 +353,7 @@ class MicCaptureService : Service() {
                 .setSmallIcon(R.drawable.ic_mic)
                 .setContentTitle(getString(R.string.notification_ready))
                 .setContentIntent(openApp)
+                .addAction(0, getString(R.string.action_start), connectPending())
                 .addAction(0, getString(R.string.action_turn_off), servicePending(2, ACTION_QUIT))
                 .setOngoing(true)
                 .setSilent(true)

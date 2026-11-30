@@ -39,10 +39,10 @@
     <string name="source_unprocessed_desc">Som cru, menos efeitos.</string>
 
     <string name="section_direction">Direção (experimental)</string>
-    <string name="direction_auto">Automática</string>
-    <string name="direction_front">Para você (frente)</string>
-    <string name="direction_back">Para longe de você (trás)</string>
-    <string name="direction_hint">Só alguns celulares suportam.</string>
+    <string name="direction_auto">Auto</string>
+    <string name="direction_front">Frente</string>
+    <string name="direction_back">Trás</string>
+    <string name="direction_hint">Frente capta para você, trás para longe. Só alguns celulares suportam.</string>
 
     <string name="section_processing">Processamento de som</string>
     <string name="effect_echo">Cancelamento de eco</string>

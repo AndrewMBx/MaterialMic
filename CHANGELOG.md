@@ -17,6 +17,9 @@ Windows app share one version number.
   see `docs/RELEASING.md`.
 
 ### Android
+- The *Waiting for the PC* notice has a **Connect** button (next to *Turn off*), so the microphone can be
+  started without opening the app.
+- The *Direction* choice (Auto / Front / Back) has short labels that line up; the hint explains front and back.
 - **Ready for the PC stays ready:** when Android ends the waiting (memory, a maker's battery rules, a restart of the
   phone, an update of the app) it is started again, or, when Android does not allow that, a notice says
   *Ready for the PC is paused* with a *Resume* button instead of the switch staying on while nothing waits.

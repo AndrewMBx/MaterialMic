@@ -39,10 +39,10 @@
     <string name="source_unprocessed_desc">Raw sound, fewer effects.</string>
 
     <string name="section_direction">Direction (experimental)</string>
-    <string name="direction_auto">Automatic</string>
-    <string name="direction_front">Towards you (front)</string>
-    <string name="direction_back">Away from you (back)</string>
-    <string name="direction_hint">Only some phones support this.</string>
+    <string name="direction_auto">Auto</string>
+    <string name="direction_front">Front</string>
+    <string name="direction_back">Back</string>
+    <string name="direction_hint">Front listens towards you, back away from you. Only some phones support this.</string>
 
     <string name="section_processing">Sound processing</string>
     <string name="effect_echo">Echo cancellation</string>
