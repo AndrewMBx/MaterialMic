@@ -3,6 +3,9 @@
 
 const RATE: u32 = 24_000;
 
+/// The drum has a soft tick with high content, so it is made at a higher rate.
+const DRUM_RATE: u32 = 48_000;
+
 /// Muting is always lower than unmuting, so the two are never confused: the base pitch is a few
 /// semitones down for muting and up for unmuting.
 const BASE_SHIFT: f32 = 2.5;
@@ -50,7 +53,7 @@ fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32, seed: 
     let shift = 2f32.powf(semitones / 12.0);
     let gap = gap * stretch;
     let tau = 0.28 * stretch;
-    let rate = RATE as f32;
+    let rate = DRUM_RATE as f32;
     let ring = 1.0 * stretch;
     let total = ((gap * (notes.len() as f32 - 1.0) + ring) * rate) as usize + 1;
     let mut mix = vec![0f32; total];
@@ -105,7 +108,7 @@ fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32, seed: 
             (v * scale * f * i16::MAX as f32) as i16
         })
         .collect();
-    wav_bytes(&samples)
+    wav_bytes(&samples, DRUM_RATE)
 }
 
 /// The sound as designed: no variation.
@@ -164,11 +167,11 @@ fn render(notes: &[(f32, f32)], semitones: f32, gain: f32, stretch: f32) -> Vec<
             samples.push((tone * attack * fade * 0.3 * gain * i16::MAX as f32) as i16);
         }
     }
-    wav_bytes(&samples)
+    wav_bytes(&samples, RATE)
 }
 
 /// A mono 16-bit WAV file from samples.
-fn wav_bytes(samples: &[i16]) -> Vec<u8> {
+fn wav_bytes(samples: &[i16], rate: u32) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
     let mut out = Vec::with_capacity(44 + data_len as usize);
     out.extend_from_slice(b"RIFF");
@@ -177,8 +180,8 @@ fn wav_bytes(samples: &[i16]) -> Vec<u8> {
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes()); // PCM
     out.extend_from_slice(&1u16.to_le_bytes()); // mono
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
     out.extend_from_slice(&2u16.to_le_bytes());
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
