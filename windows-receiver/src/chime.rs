@@ -39,16 +39,16 @@ fn drum_sound(notes: &[f32], gap: f32, vary: bool) -> Vec<u8> {
     if vary {
         use rand::Rng;
         let mut rng = rand::thread_rng();
-        drum(notes, gap, rng.gen_range(-0.7..0.7), rng.gen_range(0.8..1.0), rng.gen_range(0.92..1.1), rng.gen())
+        drum(notes, gap, rng.gen_range(-0.7..0.7), rng.gen_range(0.8..1.0), rng.gen_range(0.92..1.1))
     } else {
-        drum(notes, gap, 0.0, 1.0, 1.0, 0x9E37_79B9)
+        drum(notes, gap, 0.0, 1.0, 1.0)
     }
 }
 
-/// Soft tongue-drum notes: a round tone with a little overtone, a tiny fall in pitch and a soft
-/// wooden tick when struck. Each note is cut short as the next one starts, so they never blur;
+/// Soft tongue-drum notes: a round tone with a little overtone, a tiny fall in pitch and a short
+/// tonal knock when struck. Each note is cut short as the next one starts, so they never blur;
 /// the last one rings out.
-fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32, seed: u32) -> Vec<u8> {
+fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32) -> Vec<u8> {
     use std::f32::consts::PI;
     let shift = 2f32.powf(semitones / 12.0);
     let gap = gap * stretch;
@@ -57,16 +57,12 @@ fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32, seed: 
     let ring = 1.0 * stretch;
     let total = ((gap * (notes.len() as f32 - 1.0) + ring) * rate) as usize + 1;
     let mut mix = vec![0f32; total];
-    let mut rng = seed | 1;
-    // One-pole filters whose difference is a band of noise (about 700 Hz to 2.6 kHz).
-    let hi = 1.0 - (-2.0 * PI * 2600.0 / rate).exp();
-    let lo = 1.0 - (-2.0 * PI * 700.0 / rate).exp();
     for (i, &freq) in notes.iter().enumerate() {
         let last = i + 1 == notes.len();
         let len = ((if last { ring } else { gap + 0.05 }) * rate) as usize;
         let amp = if notes.len() == 3 && !last { 0.7 } else { 1.0 };
         let start = (i as f32 * gap * rate) as usize;
-        let (mut phase, mut hi_s, mut lo_s) = (0f32, 0f32, 0f32);
+        let mut phase = 0f32;
         let fade = (0.05 * rate) as usize;
         for j in 0..len {
             let t = j as f32 / rate;
@@ -75,13 +71,8 @@ fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32, seed: 
             let body = phase.sin() * (-t / tau).exp()
                 + 0.15 * (phase * 2.0 * 1.002).sin() * (-t / (tau * 0.5)).exp()
                 + 0.04 * (phase * 3.0).sin() * (-t / (tau * 0.25)).exp();
-            rng ^= rng << 13;
-            rng ^= rng >> 17;
-            rng ^= rng << 5;
-            let noise = (rng as f32 / u32::MAX as f32 * 2.0 - 1.0) * 1.7;
-            hi_s += hi * (noise - hi_s);
-            lo_s += lo * (noise - lo_s);
-            let tick = (hi_s - lo_s) * 0.25 * (-t / 0.012).exp();
+            // A very short knock a fifth above, so the strike has a tone and not a grain.
+            let tick = 0.30 * (2.0 * PI * freq * shift * 1.5 * t).sin() * (-t / 0.010).exp();
             let mut v = (body + tick) * (t / 0.004).min(1.0) * amp;
             if !last && j + fade > len {
                 v *= (len - j) as f32 / fade as f32;
