@@ -14,7 +14,7 @@
   <p data-pt="Abrindo o app para parear com o PC…" data-en="Opening the app to pair with your PC…">Abrindo o app para parear com o PC…</p>
   <div class="row">
     <a id="open" class="button" href="#" data-pt="Abrir no Material Mic" data-en="Open in Material Mic">Abrir no Material Mic</a>
-    <a id="get" class="button tonal" href="https://github.com/AndrewMBx/MaterialMic/releases" data-pt="Baixar o app" data-en="Get the app">Baixar o app</a>
+    <a id="get" class="button tonal" href="/#download" data-pt="Baixar o app" data-en="Get the app">Baixar o app</a>
   </div>
 </main>
 <script src="/site.js"></script>
@@ -22,14 +22,15 @@
 // With the app installed the phone opens it straight from the QR code (the app claims this address).
 // This page is what is seen when it is not installed or when the browser got the link first: the
 // offer is in the part after the "#", which never travels to the server, and is passed on to the app.
-// If the app is missing, the intent falls back to the download page.
+// If the app is missing, the intent falls back to the website's download section.
 (function () {
   var offer = location.hash.slice(1);
-  var releases = "https://github.com/AndrewMBx/MaterialMic/releases";
+  var releases = "https://materialmic.pages.dev/#download";
   var android = /android/i.test(navigator.userAgent);
   var open = document.getElementById("open");
   if (!offer || !android) {
-    open.style.display = "none";
+    // Nothing to open here (opened by hand, or not an Android phone): the website has everything.
+    location.replace("/");
     return;
   }
   var intent = "intent://p/" + offer + "#Intent;scheme=materialmic;package=io.github.andrewmbx.materialmic;" +

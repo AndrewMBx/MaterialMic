@@ -71,23 +71,38 @@ import io.github.andrewmbx.materialmic.settings.SettingsHub
  * reads the code and opens this app with the same link.
  */
 private fun scanQr(context: android.content.Context, onLink: (String?) -> Unit) {
-    val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
-        .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
-        .build()
-    com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options)
-        .startScan()
-        .addOnSuccessListener { onLink(it.rawValue) }
-        .addOnFailureListener { error ->
-            // Closing the scanner is not a failure to react to; anything else falls back to the camera app.
-            if (error is com.google.mlkit.common.MlKitException && error.errorCode == com.google.mlkit.common.MlKitException.CODE_SCANNER_CANCELLED) return@addOnFailureListener
-            try {
-                context.startActivity(
-                    Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            } catch (e: android.content.ActivityNotFoundException) {
-                // No camera app either.
+    // Google's scanner opens its own screen over an activity, so give it the activity itself (the
+    // composition's context can be a wrapper around it).
+    var host = context
+    while (host is android.content.ContextWrapper && host !is android.app.Activity) host = host.baseContext
+    // Anything going wrong in the scanner (a phone with no Google services, a module that is not
+    // there, an error inside it) ends in the camera app instead of closing this app.
+    try {
+        val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
+            .build()
+        com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(host, options)
+            .startScan()
+            .addOnSuccessListener { onLink(it.rawValue) }
+            .addOnFailureListener { error ->
+                // Closing the scanner is not a failure to react to.
+                if (error is com.google.mlkit.common.MlKitException && error.errorCode == com.google.mlkit.common.MlKitException.CODE_SCANNER_CANCELLED) return@addOnFailureListener
+                openCameraApp(context)
             }
-        }
+    } catch (e: Throwable) {
+        openCameraApp(context)
+    }
+}
+
+/** The camera app reads the code and opens this app (or the website, when it is not installed) with the link. */
+private fun openCameraApp(context: android.content.Context) {
+    try {
+        context.startActivity(
+            Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    } catch (e: Exception) {
+        // No camera app either.
+    }
 }
 
 @Composable
