@@ -45,8 +45,8 @@ fn drum_sound(notes: &[f32], gap: f32, vary: bool) -> Vec<u8> {
     }
 }
 
-/// Soft tongue-drum notes: a round tone with a little overtone, a tiny fall in pitch and a short
-/// tonal knock when struck. Each note is cut short as the next one starts, so they never blur;
+/// Soft tongue-drum notes: a round tone (two strings a few cents apart, for warmth) with a little
+/// overtone, a tiny fall in pitch and a short tonal knock when struck. Each note is cut short as the next one starts, so they never blur;
 /// the last one rings out.
 fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32) -> Vec<u8> {
     use std::f32::consts::PI;
@@ -62,18 +62,23 @@ fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32) -> Vec
         let len = ((if last { ring } else { gap + 0.05 }) * rate) as usize;
         let amp = if notes.len() == 3 && !last { 0.7 } else { 1.0 };
         let start = (i as f32 * gap * rate) as usize;
-        let mut phase = 0f32;
+        // Two strings a few cents apart: they beat slowly, which is the warmth.
+        let (mut phase, mut phase2) = (0f32, 0f32);
         let fade = (0.05 * rate) as usize;
         for j in 0..len {
             let t = j as f32 / rate;
             let drop = 1.0 + 0.04 * (-t / 0.02).exp();
             phase += 2.0 * PI * freq * shift * drop / rate;
-            let body = phase.sin() * (-t / tau).exp()
+            phase2 += 2.0 * PI * freq * shift * 1.0023 * drop / rate;
+            let first = phase.sin() * (-t / tau).exp()
                 + 0.15 * (phase * 2.0 * 1.002).sin() * (-t / (tau * 0.5)).exp()
                 + 0.04 * (phase * 3.0).sin() * (-t / (tau * 0.25)).exp();
+            let second = phase2.sin() * (-t / (tau * 1.1)).exp()
+                + 0.1 * (phase2 * 2.0).sin() * (-t / (tau * 0.5)).exp();
+            let body = 0.6 * first + 0.5 * second;
             // A very short knock a fifth above, so the strike has a tone and not a grain.
-            let tick = 0.30 * (2.0 * PI * freq * shift * 1.5 * t).sin() * (-t / 0.010).exp();
-            let mut v = (body + tick) * (t / 0.004).min(1.0) * amp;
+            let tick = 0.24 * (2.0 * PI * freq * shift * 1.5 * t).sin() * (-t / 0.010).exp();
+            let mut v = (body * (t / 0.004).min(1.0) + tick) * amp;
             if !last && j + fade > len {
                 v *= (len - j) as f32 / fade as f32;
             }

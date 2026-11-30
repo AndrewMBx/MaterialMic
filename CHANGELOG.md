@@ -40,7 +40,7 @@ Windows app share one version number.
 
 ### Windows
 - **New sounds:** muting, unmuting, and a phone connecting or leaving now play soft tongue-drum notes
-  (round tone, a short tonal knock, each note cut as the next starts). The first sounds are still there as
+  (a warm round tone from two slightly detuned strings, a short tonal knock, each note cut as the next starts). The first sounds are still there as
   *Classic sounds* in Preferences → Sounds.
 - **Stronger noise removal at any time:** *Audio > Advanced > Cleaning* has a *Download* button when the
   receiver is the light one. It downloads the strong receiver from the release, checks it, swaps it in
