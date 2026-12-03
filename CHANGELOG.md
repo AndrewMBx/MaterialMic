@@ -7,6 +7,8 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+## [0.1.0-rc1] - 2026-12-03
+
 ### Release process
 - The GitHub releases page used to show four similar test pages (`nightly-windows`, `nightly-android`,
   `windows-latest`, `android-latest`). Now there is **one** test page (*Test build*, tag `nightly`, with the
