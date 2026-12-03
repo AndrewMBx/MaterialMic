@@ -2,9 +2,9 @@
 // The defaults below are what everybody sees. To try the others, open the page with ?lab (a small panel appears);
 // what you pick there is remembered in your browser only. A link like ?cursor=snap&btn=squish also works.
 (function () {
-  var DEFAULTS = { cursor: "snapsoft", btn: "followsquish", sel: "soft" };
+  var DEFAULTS = { cursor: "snapflat", btn: "followsquish", sel: "soft" };
   var CHOICES = {
-    cursor: [["trail", "Trail"], ["ring", "Ring"], ["grow", "Grow"], ["snap", "Snap"], ["snapsoft", "Snap soft"], ["snapdot", "Snap + dot"],
+    cursor: [["trail", "Trail"], ["ring", "Ring"], ["grow", "Grow"], ["snap", "Snap"], ["snapsoft", "Snap soft"], ["snapflat", "Snap flat"], ["snapdot", "Snap + dot"],
       ["underline", "Underline"], ["magnet", "Magnet"], ["label", "Label"], ["morph", "Morph"], ["shape", "Shape"], ["invert", "Invert"],
       ["comet", "Comet"], ["arrow", "Arrow"], ["native", "Normal"]],
     btn: [["fade", "Fade"], ["sweep", "Sweep"], ["squish", "Squish"], ["follow", "Follow"], ["followsquish", "Follow + squish"]],

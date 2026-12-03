@@ -9,16 +9,26 @@ title="Test build (newest from main, not a release)"
 notes=$(cat <<'TXT'
 **This is a test build, not a release.** It is the newest work from the `main` branch and is replaced by every change, so it may be unfinished. To just use Material Mic, get the [latest release](../../releases/latest) instead.
 
+### Download
+
+| Windows | Android |
+| :---: | :---: |
+| **[MaterialMic-Setup.exe](BASE/MaterialMic-Setup.exe)** | **[MaterialMic.apk](BASE/MaterialMic.apk)** |
+
+<details>
+<summary>Other files (for testing, not needed to use the app)</summary>
+
 | File | What it is |
 | --- | --- |
-| `MaterialMic-Setup.exe` | Windows installer of this build |
-| `MaterialMic.apk` | Android app of this build |
-| `MaterialMic-debug.apk` | Android app of this build as a separate "debug" app (can sit beside the other one) |
-| `MaterialMic-Receiver.exe` | Windows app without the installer |
-| `MaterialMic-Receiver-Strong.exe` | Windows app with the experimental stronger noise removal |
-| `SHA256SUMS.txt` | Checksums of the Windows files |
+| `MaterialMic-debug.apk` | The Android app as a separate "debug" app, which can sit beside the other one |
+| `MaterialMic-Receiver.exe` | The Windows app without the installer |
+| `MaterialMic-Receiver-Strong.exe` | The Windows app with the experimental stronger noise removal |
+| `SHA256SUMS.txt` | Fingerprints of the Windows files. The apps use it to check an update by themselves; nothing to do with it |
+
+</details>
 TXT
 )
+notes=${notes//BASE/https://github.com/$GITHUB_REPOSITORY/releases/download/$tag}
 # Whoever gets here first makes the page (the other build may be doing the same right now).
 if ! gh release view "$tag" >/dev/null 2>&1; then
   gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$title" --notes "$notes" || true

@@ -414,11 +414,13 @@ img { height: auto; }
 [data-cursor="ring"] .cur.text { border-width: 0; background: var(--primary); border-radius: 1px; }
 
 /* snap soft: a soft shape behind the button, no outline */
-[data-cursor="snapsoft"] .cur-dot, [data-cursor="underline"] .cur-dot { display: none !important; }
+[data-cursor="snapsoft"] .cur-dot, [data-cursor="snapflat"] .cur-dot, [data-cursor="underline"] .cur-dot { display: none !important; }
 [data-cursor="snapsoft"] .cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
-[data-cursor="snapsoft"] .cur.hot { background: color-mix(in srgb, var(--primary) 16%, transparent); box-shadow: none; }
-[data-cursor="snapsoft"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 11%, transparent); }
-[data-cursor="snapsoft"] .cur.text, [data-cursor="underline"] .cur.text { border-radius: 1px; }
+/* snap flat: the same, but the little dot has no outline around it */
+[data-cursor="snapflat"] .cur { background: var(--primary); box-shadow: none; }
+[data-cursor="snapsoft"] .cur.hot, [data-cursor="snapflat"] .cur.hot { background: color-mix(in srgb, var(--primary) 16%, transparent); box-shadow: none; }
+[data-cursor="snapsoft"] .cur.hot.onfilled, [data-cursor="snapflat"] .cur.hot.onfilled { background: color-mix(in srgb, var(--on-primary) 11%, transparent); }
+[data-cursor="snapsoft"] .cur.text, [data-cursor="snapflat"] .cur.text, [data-cursor="underline"] .cur.text { border-radius: 1px; }
 /* snap + dot: the outline hugs the button and the little dot keeps marking the real pointer */
 [data-cursor="snapdot"] .cur { opacity: 0 !important; background: transparent; border: 2px solid var(--primary); }
 [data-cursor="snapdot"] .cur.hot.on { opacity: 1 !important; }

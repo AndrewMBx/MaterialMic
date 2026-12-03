@@ -46,6 +46,7 @@
     grow:   { w: 14, hot: 44, press: 0.78, k: 1300, c: 56 },
     snap:      { w: 14, hot: 44, press: 0.78, k: 900, c: 48, snap: 1 },
     snapsoft:  { w: 14, hot: 44, press: 0.78, k: 900, c: 48, snap: 1 },
+    snapflat:  { w: 14, hot: 44, press: 0.78, k: 900, c: 48, snap: 1 },
     snapdot:   { w: 14, hot: 44, press: 0.78, k: 900, c: 48, snap: 1 },
     underline: { w: 14, hot: 44, press: 0.78, k: 900, c: 48, snap: 2 },
     shape:  { w: 18, hot: 40, press: 0.8,  k: 700,  c: 40 },
@@ -59,7 +60,11 @@
 
   // One spring per number: it is pulled to its target and slowed by friction.
   function spring(v) { return { x: v, v: 0 }; }
-  function step(s, to, dt, k, c) { s.v += (k * (to - s.x) - c * s.v) * dt; s.x += s.v * dt; }
+  // Small sub-steps keep even a very stiff spring steady when a frame takes long.
+  function step(s, to, dt, k, c) {
+    var n = Math.ceil(dt / 0.008), h = dt / n;
+    for (var i = 0; i < n; i++) { s.v += (k * (to - s.x) - c * s.v) * h; s.x += s.v * h; }
+  }
   function resting(s, to) { return Math.abs(s.v) < 0.05 && Math.abs(to - s.x) < 0.05; }
 
   var px = -100, py = -100;            // where the pointer is
@@ -143,7 +148,7 @@
         // Snap: hug the button, drifting a little toward the pointer (underline: a bar under it instead).
         var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
         // The soft shape is a bit bigger and drifts like snap does, but never so far that the button peeks out of it.
-        var soft = style === "snapsoft", pad = soft ? 12 : 10, lim = soft ? pad / 2 - 1.5 : 999;
+        var soft = style === "snapsoft" || style === "snapflat", pad = soft ? 12 : 10, lim = soft ? pad / 2 - 1.5 : 999;
         tx = cx + Math.max(-lim, Math.min(lim, (px - cx) * 0.1));
         if (st.snap === 2) {
           ty = r.bottom + 6; tw = Math.max(r.width * 0.86, 24); th = 4; tr = 2;
@@ -157,7 +162,10 @@
     } else if (mode === "text" && style !== "trail") {
       tw = 2; th = 22; tr = 1;
     }
-    step(pos.x, tx, dt, st.k, st.c); step(pos.y, ty, dt, st.k, st.c);
+    // Over a button the shape settles softly; the rest of the time the pointer is followed almost directly (the trail and ring styles keep their lag on purpose).
+    var loose = mode === "hot" || style === "trail" || style === "ring" || style === "magnet" || style === "shape" || style === "comet";
+    var pk = loose ? st.k : 4200, pc = loose ? st.c : 110;
+    step(pos.x, tx, dt, pk, pc); step(pos.y, ty, dt, pk, pc);
     step(box.w, tw, dt, 600, 36); step(box.h, th, dt, 600, 36); step(box.r, tr, dt, 600, 36); step(box.s, ts, dt, 700, 30);
     step(box.a, ta, dt, 260, 20);
     var tailsAtRest = true;
