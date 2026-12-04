@@ -7,6 +7,8 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+## [0.1.0-rc3] - 2026-12-04
+
 ### Release process
 - Release pages show the two downloads as plain links with the version next to them, a Ko-fi link, and the other
   files folded.
