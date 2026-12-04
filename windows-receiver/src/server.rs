@@ -37,6 +37,8 @@ pub struct Controller {
     sender: Mutex<Option<Sender<Value>>>,
     state: Mutex<Value>,
     phone_name: Mutex<String>,
+    /// The id of the phone that is connected (names can repeat, e.g. after reinstalling the phone app).
+    phone_id: Mutex<String>,
     mute_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
     link_hook: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
     /// True once `link_hook(true)` was called and `link_hook(false)` was not yet.
@@ -105,6 +107,10 @@ impl Controller {
             Some((at, state)) if at.elapsed() < GRACE => Some(state.clone()),
             _ => None,
         }
+    }
+
+    pub fn phone_id(&self) -> String {
+        self.phone_id.lock().unwrap().clone()
     }
 
     pub fn phone_name(&self) -> String {
@@ -459,6 +465,7 @@ impl Server {
         }
         *self.controller.sender.lock().unwrap() = Some(set_tx);
         *self.controller.phone_name.lock().unwrap() = phone_name.clone();
+        *self.controller.phone_id.lock().unwrap() = phone_id.to_string();
         self.store.rename_phone(phone_id, &phone_name);
         self.controller.link_changed(true, false);
 

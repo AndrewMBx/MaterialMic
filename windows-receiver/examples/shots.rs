@@ -34,6 +34,7 @@ fn snapshot(connected: bool) -> Snapshot {
         invite_result: None,
         pc_name: "DESKTOP-ANDREW".into(),
         phone_name: "Galaxy S20 FE".into(),
+        phone_id: String::new(),
         phone: connected.then(|| phone(false)),
         levels: [34, 20, 30],
         spectrum: Vec::new(),

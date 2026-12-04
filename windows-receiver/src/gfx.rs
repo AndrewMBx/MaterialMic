@@ -852,6 +852,15 @@ impl Canvas {
         self.stroke_poly(&[(cx - 1.5 * k, cy - 6.5 * k), (cx - 8.0 * k, cy), (cx - 1.5 * k, cy + 6.5 * k)], w, c);
     }
 
+    /// An arrow going down onto a line (get something, e.g. the new version).
+    pub fn icon_download(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
+        let k = s / 24.0;
+        let w = 2.2 * k;
+        self.line(cx, cy - 7.5 * k, cx, cy + 3.5 * k, w, c);
+        self.stroke_poly(&[(cx - 5.5 * k, cy - 1.8 * k), (cx, cy + 4.0 * k), (cx + 5.5 * k, cy - 1.8 * k)], w, c);
+        self.line(cx - 7.0 * k, cy + 8.5 * k, cx + 7.0 * k, cy + 8.5 * k, w, c);
+    }
+
     /// An arrow going round (start over).
     pub fn icon_restore(&mut self, cx: f32, cy: f32, s: f32, c: Color) {
         let k = s / 24.0;

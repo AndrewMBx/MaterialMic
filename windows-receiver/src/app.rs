@@ -131,6 +131,8 @@ pub struct Snapshot {
     pub invite_result: Option<(String, bool)>,
     pub pc_name: String,
     pub phone_name: String,
+    /// The id of the connected phone (empty when none, or in the demo).
+    pub phone_id: String,
     /// Set while a phone is connected.
     pub phone: Option<PhoneState>,
     /// Levels, 0 to 64: left and right as they are played, and the sound just before the audio
@@ -525,6 +527,7 @@ impl App {
             },
             pc_name: self.server.display_name(),
             phone_name,
+            phone_id: if self.demo.is_none() { self.server.controller.phone_id() } else { String::new() },
             phone: phone_state,
             levels: self.levels(),
             spectrum: Vec::new(),

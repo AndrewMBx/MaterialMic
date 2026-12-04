@@ -1099,16 +1099,22 @@ impl Frame<'_> {
 
     /// A round button with an icon drawn by `icon(canvas, cx, cy, color)`.
     fn icon_button(&mut self, name: &str, r: Rect, icon: fn(&mut Canvas, f32, f32, f32, Color)) -> bool {
+        self.icon_button_with(name, r, icon, false)
+    }
+
+    /// An icon button; `filled` makes it the strong color (for the one thing worth noticing).
+    fn icon_button_with(&mut self, name: &str, r: Rect, icon: fn(&mut Canvas, f32, f32, f32, Color), filled: bool) -> bool {
         let wid = id(name);
         let (hover, clicked) = self.click_area(wid, r, true);
         let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
         let glow = self.anim(wid ^ 2, hover as u8 as f32);
         let p = self.pal;
         let radius = r.h / 2.0 - (r.h / 2.0 - 12.0) * press;
-        self.cv.fill_rrect(r, radius, p.secondary_container);
-        self.cv.fill_rrect(r, radius, with_alpha(p.on_secondary_container, (22.0 * glow) as u8));
+        let (bg, fg) = if filled { (p.primary, p.on_primary) } else { (p.secondary_container, p.on_secondary_container) };
+        self.cv.fill_rrect(r, radius, bg);
+        self.cv.fill_rrect(r, radius, with_alpha(fg, (22.0 * glow) as u8));
         // The icon sinks a little when pressed and grows a little when the mouse is near.
-        icon(self.cv, r.cx(), r.cy(), r.h * 0.56 * (1.0 + 0.08 * glow - 0.14 * press), p.on_secondary_container);
+        icon(self.cv, r.cx(), r.cy(), r.h * 0.56 * (1.0 + 0.08 * glow - 0.14 * press), fg);
         clicked
     }
 
@@ -1721,7 +1727,7 @@ impl Frame<'_> {
         let connected = self.snap.phone.is_some();
         let text = if connected { self.snap.phone_name.clone() } else { self.s.waiting.to_string() };
         // A newer version was found and is waiting for the person: a button for it sits beside the chip.
-        let update_w = 92.0;
+        let update_w = 36.0;
         let update_ready = matches!(self.snap.update, crate::update::Status::Available(_));
         let update_room = if update_ready { update_w + 8.0 } else { 0.0 };
         let max = (prefs.x - 8.0 - title_right - 74.0 - update_room).max(60.0);
@@ -1769,11 +1775,12 @@ impl Frame<'_> {
             self.ui.phones_open = true;
         }
         if update_ready {
-            let r = Rect::new(chip.x - 8.0 - update_w, chip.y + 2.0, update_w, 32.0);
+            let r = Rect::new(chip.x - 8.0 - update_w, chip.y, update_w, 36.0);
             self.ui.nodrag.push(r);
-            if self.button("update-top", r, self.s.update_short, true) {
+            if self.icon_button_with("update-top", r, Canvas::icon_download, true) {
                 self.out.actions.push(Action::UpdateInstall);
             }
+            self.tip(id("update-top"), r, self.s.update_now);
         }
     }
 
@@ -2747,10 +2754,14 @@ impl Frame<'_> {
     fn phones_body(&mut self) {
         let p = self.pal;
         let all = self.snap.phones.clone();
-        let connected_name = self.snap.phone.is_some().then(|| self.snap.phone_name.clone());
+        // Which one is connected goes by its id: two saved phones can have the same name (the phone app
+        // was reinstalled, so the old one is still listed), and only one of them is the connected one.
+        let connected = self.snap.phone.is_some();
+        let (connected_id, connected_name) = (self.snap.phone_id.clone(), self.snap.phone_name.clone());
+        let is_connected = move |pid: &str, name: &str| connected && if connected_id.is_empty() { name == connected_name } else { pid == connected_id };
         // Connected first, then the ones near, then the rest (already the most used first).
         let rank = |pid: &String, name: &String| -> u8 {
-            if connected_name.as_deref() == Some(name.as_str()) { 0 } else if self.snap.nearby.contains(pid) { 1 } else { 2 }
+            if is_connected(pid, name) { 0 } else if self.snap.nearby.contains(pid) { 1 } else { 2 }
         };
         let mut phones: Vec<(String, String)> = all.clone();
         phones.sort_by_key(|(pid, name)| rank(pid, name));
@@ -2798,7 +2809,7 @@ impl Frame<'_> {
                 if row.bottom() < area.y || row.y > area.bottom() {
                     continue;
                 }
-                let here = connected_name.as_deref() == Some(name.as_str());
+                let here = is_connected(pid, name);
                 let near = self.snap.nearby.contains(pid);
                 self.phone_row(i, row, pid, name, here, near, area);
             }

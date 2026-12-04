@@ -17,7 +17,8 @@ Windows app share one version number.
   the app instead of falling back to the camera app.
 
 ### Windows
-- When a new version is found while the app is open, an **Update** button shows up in the title bar (next to the phone chip).
+- When a new version is found while the app is open, an **Update** icon (a down arrow) shows up in the title bar, next to the phone chip.
+- The list of paired phones tells the connected phone by its id, not its name: after reinstalling the phone app the old entry (same name) is no longer shown as connected too.
 - The installer says *Already installed* on the stronger noise removal switch when that is what is installed.
 - The new sounds are softer (lower level, gentler start), so they do not sound overloaded.
 
