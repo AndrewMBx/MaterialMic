@@ -1,7 +1,11 @@
 # Changelog
 
 All notable changes to this project are documented here.
-Notes of what is coming go under `## [Unreleased]
+Notes of what is coming go under `## [Unreleased]`; `scripts/release.sh X.Y.Z` turns them into the section of a release.
+The project used `0.0.x` numbers until the first usable release (`0.1.0`); from then on the phone app and the
+Windows app share one version number.
+
+## [Unreleased]
 
 ### Release process
 - Release pages show the two downloads as plain links with the version next to them, a Ko-fi link, and the other
