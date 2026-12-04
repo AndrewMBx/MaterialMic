@@ -61,15 +61,20 @@ jobs:
         shell: bash
         run: |
           cargo run --release --locked --example pack_setup -- target/dist/setup-stub.exe target/dist/MaterialMic-Receiver.exe target/installer/MaterialMic-Setup.exe
+      - name: Gather the files in one folder
+        shell: bash
+        run: |
+          # Files from two folders would be stored under their folder names and the publish step
+          # would not find them where it expects, so they go in one folder first.
+          mkdir -p target/out
+          cp target/dist/MaterialMic-Receiver.exe target/dist/MaterialMic-Receiver-Strong.exe target/installer/MaterialMic-Setup.exe target/out/
+          ls -l target/out
       - uses: actions/upload-artifact@v4
         with:
           name: windows-files
           if-no-files-found: error
           retention-days: 1
-          path: |
-            windows-receiver/target/dist/MaterialMic-Receiver.exe
-            windows-receiver/target/dist/MaterialMic-Receiver-Strong.exe
-            windows-receiver/target/installer/MaterialMic-Setup.exe
+          path: windows-receiver/target/out/*
 
   android:
     needs: check
@@ -126,6 +131,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           cd dist
+          ls -lR .
           # Every file the notes talk about has to be here.
           for f in MaterialMic-Setup.exe MaterialMic.apk MaterialMic-Receiver.exe MaterialMic-Receiver-Strong.exe; do
             [ -f "$f" ] || { echo "::error::$f was not built"; exit 1; }
