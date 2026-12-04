@@ -87,6 +87,8 @@ private fun scanQr(context: android.content.Context, onLink: (String?) -> Unit) 
             .addOnFailureListener { error ->
                 // Closing the scanner is not a failure to react to.
                 if (error is com.google.mlkit.common.MlKitException && error.errorCode == com.google.mlkit.common.MlKitException.CODE_SCANNER_CANCELLED) return@addOnFailureListener
+                // The reason stays in Logcat (tag MaterialMic) so a phone where this happens can be looked into.
+                android.util.Log.w("MaterialMic", "QR scanner failed, opening the camera app", error)
                 openCameraApp(context)
             }
     } catch (e: Throwable) {

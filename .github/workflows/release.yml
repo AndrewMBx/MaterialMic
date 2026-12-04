@@ -134,31 +134,42 @@ jobs:
           cat SHA256SUMS.txt
           cd ..
           base="https://github.com/$REPO/releases/download/v$VERSION"
-          # The notes: what to download first, how to start, then this version's part of the changelog.
-          {
-            echo "## Download"
-            echo
-            echo "| For | Get |"
-            echo "| --- | --- |"
-            echo "| **Windows** | [MaterialMic-Setup.exe]($base/MaterialMic-Setup.exe) |"
-            echo "| **Android phone** | [MaterialMic.apk]($base/MaterialMic.apk) |"
-            echo
-            echo "1. Run **MaterialMic-Setup.exe** on the PC."
-            echo "2. Install **MaterialMic.apk** on the phone (Android asks once to allow installs from where you downloaded it)."
-            echo "3. Open both on the same Wi-Fi and pair with the QR code the PC shows."
-            echo
-            echo "The apps look for newer versions by themselves and tell you."
-            echo
-            echo "## What's new"
-            echo
-            awk -v v="## [$VERSION]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md | sed 's/^### /#### /'
-            echo
-            echo "## Other files"
-            echo
-            echo "- \`MaterialMic-Receiver.exe\`: the Windows app without the installer (it runs from wherever you put it)."
-            echo "- \`MaterialMic-Receiver-Strong.exe\`: the Windows app with the experimental stronger noise removal (about 25 MB bigger). You do not have to pick it: turn it on in the installer, or later in *Audio > Cleaning*."
-            echo "- \`SHA256SUMS.txt\`: checksums of every file above, to check a download (the apps check them by themselves)."
-          } > notes.md
+          # The notes: the two downloads as big buttons, how to start, this version's changelog, the rest folded.
+          changes=$(awk -v v="## [$VERSION]" 'index($0, v) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md | sed 's/^### /#### /')
+          cat > notes.md <<NOTES
+          <p align="center">
+            <a href="$base/MaterialMic-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-for%20Windows-6750A4?style=for-the-badge&logo=windows11&logoColor=white"></a>
+            <a href="$base/MaterialMic.apk"><img alt="Download for Android" src="https://img.shields.io/badge/Download-for%20Android-6750A4?style=for-the-badge&logo=android&logoColor=white"></a>
+          </p>
+
+          1. Run **MaterialMic-Setup.exe** on the PC.
+          2. Install **MaterialMic.apk** on the phone (Android asks once to allow installs from where you downloaded it).
+          3. Open both on the same Wi-Fi and pair with the QR code the PC shows.
+
+          The apps look for newer versions by themselves and tell you.
+
+          ## What's new
+
+          $changes
+
+          <p align="center">
+            Free and open source. If it is useful to you, you can support it:<br>
+            <a href="https://ko-fi.com/andrewmb"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white"></a>
+          </p>
+
+          <details>
+          <summary>Other files (you do not need them to use the app)</summary>
+
+          <br>
+
+          | File | What it is |
+          | --- | --- |
+          | \`MaterialMic-Receiver.exe\` | The Windows app without the installer (it runs from wherever you put it) |
+          | \`MaterialMic-Receiver-Strong.exe\` | The Windows app with the experimental stronger noise removal (about 25 MB bigger). Turn it on in the installer, or later in *Audio > Cleaning* |
+          | \`SHA256SUMS.txt\` | Fingerprints of the files. The apps use it to check an update by themselves |
+
+          </details>
+          NOTES
           flags=""
           case "$VERSION" in 0.0.*|*-*) flags="--prerelease" ;; esac
           gh release create "v$VERSION" $flags --title "Material Mic $VERSION" --notes-file notes.md dist/*

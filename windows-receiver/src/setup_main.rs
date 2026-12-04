@@ -181,7 +181,8 @@ mod win {
         setup.shortcut_exists = setup_os::start_menu_link().exists();
         // An update offers to open the app again only if it was open.
         setup.was_running = materialmic::winshell::is_running();
-        setup.strong = setup_os::installed_strong() || strong_flag();
+        setup.strong_installed = setup_os::installed_strong();
+        setup.strong = setup.strong_installed || strong_flag();
         if matches!(setup.kind, Kind::Update(_) | Kind::Reinstall | Kind::Downgrade(_)) {
             setup.launch = setup.was_running;
         }

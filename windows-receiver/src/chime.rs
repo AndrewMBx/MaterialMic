@@ -77,8 +77,8 @@ fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32) -> Vec
                 + 0.1 * (phase2 * 2.0).sin() * (-t / (tau * 0.5)).exp();
             let body = 0.6 * first + 0.5 * second;
             // A very short knock a fifth above, so the strike has a tone and not a grain.
-            let tick = 0.24 * (2.0 * PI * freq * shift * 1.5 * t).sin() * (-t / 0.010).exp();
-            let mut v = (body * (t / 0.004).min(1.0) + tick) * amp;
+            let tick = 0.15 * (2.0 * PI * freq * shift * 1.5 * t).sin() * (-t / 0.010).exp();
+            let mut v = (body * (t / 0.007).min(1.0) + tick) * amp;
             if !last && j + fade > len {
                 v *= (len - j) as f32 / fade as f32;
             }
@@ -93,7 +93,7 @@ fn drum(notes: &[f32], gap: f32, semitones: f32, gain: f32, stretch: f32) -> Vec
         *v = (*v * 1.05).tanh();
         peak = peak.max(v.abs());
     }
-    let scale = if peak > 0.0 { 0.29 * gain / peak } else { 0.0 };
+    let scale = if peak > 0.0 { 0.19 * gain / peak } else { 0.0 };
     let tail = (0.02 * rate) as usize;
     let n = mix.len();
     let samples: Vec<i16> = mix
@@ -222,7 +222,7 @@ mod tests {
         // Never louder than the level meant, and not silent.
         let w = super::mute_sound(false, false, false);
         let peak = w[44..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs()).max().unwrap();
-        assert!(peak > 5000 && peak < 12000, "peak {peak}");
+        assert!(peak > 4000 && peak < 9000, "peak {peak}");
         assert_eq!(&super::link(true, true)[..4], b"RIFF");
         // Variations are valid too, and not all the same.
         let a = super::varied(true);

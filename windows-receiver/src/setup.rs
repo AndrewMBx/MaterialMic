@@ -226,6 +226,8 @@ pub struct Setup {
     pub auto_update: bool,
     /// Use the receiver with strong isolation (downloaded while installing, about 25 MB).
     pub strong: bool,
+    /// The strong receiver is what is installed now (an update then replaces it with the new strong one).
+    pub strong_installed: bool,
     /// It was asked for, but could not be downloaded: the light one was kept.
     pub strong_failed: bool,
     /// The receiver is running now (an update then offers to open it again afterwards).
@@ -311,6 +313,7 @@ impl Setup {
             autostart: false,
             auto_update: true,
             strong: false,
+            strong_installed: false,
             strong_failed: false,
             was_running: false,
             focus: None,
@@ -1040,7 +1043,13 @@ impl Setup {
                         oy += 48.0;
                     }
                     self.with_rise(cv, base, 0.25);
-                    let (a, b) = (self.t("Remoção de ruído mais forte", "Stronger noise removal"), self.t("Baixa cerca de 25 MB a mais (experimental)", "Downloads about 25 MB more (experimental)"));
+                    let b = if self.strong_installed {
+                        // Already there: the switch only says so, and turning it off goes back to the light one.
+                        self.t("Já instalada. Desligue para voltar à versão leve", "Already installed. Turn off to go back to the light version")
+                    } else {
+                        self.t("Baixa cerca de 25 MB a mais (experimental)", "Downloads about 25 MB more (experimental)")
+                    };
+                    let (a, b) = (self.t("Remoção de ruído mais forte", "Stronger noise removal"), b);
                     self.switch(cv, pal, Id::Strong, Rect::new(x, oy, cw, 44.0), a, Some(b));
                     oy += 48.0;
                     self.with_rise(cv, base, 0.28);

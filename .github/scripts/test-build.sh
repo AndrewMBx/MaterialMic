@@ -11,9 +11,10 @@ notes=$(cat <<'TXT'
 
 ### Download
 
-| Windows | Android |
-| :---: | :---: |
-| **[MaterialMic-Setup.exe](BASE/MaterialMic-Setup.exe)** | **[MaterialMic.apk](BASE/MaterialMic.apk)** |
+<p align="center">
+  <a href="BASE/MaterialMic-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-for%20Windows-6750A4?style=for-the-badge&logo=windows11&logoColor=white"></a>
+  <a href="BASE/MaterialMic.apk"><img alt="Download for Android" src="https://img.shields.io/badge/Download-for%20Android-6750A4?style=for-the-badge&logo=android&logoColor=white"></a>
+</p>
 
 <details>
 <summary>Other files (for testing, not needed to use the app)</summary>

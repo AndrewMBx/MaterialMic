@@ -7,6 +7,17 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+### Release process
+- Release pages have the two downloads as buttons, a Ko-fi button and the other files folded.
+
+### Android
+- Google's QR scanner module is fetched when the app is installed, so *Scan QR code* opens the scanner over
+  the app instead of falling back to the camera app.
+
+### Windows
+- The installer says *Already installed* on the stronger noise removal switch when that is what is installed.
+- The new sounds are softer (lower level, gentler start), so they do not sound overloaded.
+
 ## [0.1.0-rc1] - 2026-12-03
 
 ### Release process

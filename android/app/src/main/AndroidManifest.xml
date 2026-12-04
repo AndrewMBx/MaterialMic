@@ -25,6 +25,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MaterialMic">
 
+        <!-- Google's QR scanner module is fetched when the app is installed, so the first scan does not
+             have to wait for (or fail on) the download. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
