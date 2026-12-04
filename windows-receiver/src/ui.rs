@@ -1720,7 +1720,11 @@ impl Frame<'_> {
         // One chip for the phone: who is connected, and a click opens the list of paired phones.
         let connected = self.snap.phone.is_some();
         let text = if connected { self.snap.phone_name.clone() } else { self.s.waiting.to_string() };
-        let max = (prefs.x - 8.0 - title_right - 74.0).max(60.0);
+        // A newer version was found and is waiting for the person: a button for it sits beside the chip.
+        let update_w = 92.0;
+        let update_ready = matches!(self.snap.update, crate::update::Status::Available(_));
+        let update_room = if update_ready { update_w + 8.0 } else { 0.0 };
+        let max = (prefs.x - 8.0 - title_right - 74.0 - update_room).max(60.0);
         let text = self.cv.fit(&text, max, 13.5, Weight::Semi);
         let cw = self.cv.text_width(&text, 13.5, Weight::Semi) + 70.0;
         let chip = Rect::new(prefs.x - 8.0 - cw, prefs.y, cw, 36.0);
@@ -1763,6 +1767,13 @@ impl Frame<'_> {
         self.tip(cid, chip, self.s.phones);
         if clicked {
             self.ui.phones_open = true;
+        }
+        if update_ready {
+            let r = Rect::new(chip.x - 8.0 - update_w, chip.y + 2.0, update_w, 32.0);
+            self.ui.nodrag.push(r);
+            if self.button("update-top", r, self.s.update_short, true) {
+                self.out.actions.push(Action::UpdateInstall);
+            }
         }
     }
 

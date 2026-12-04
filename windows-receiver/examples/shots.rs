@@ -112,6 +112,9 @@ fn main() {
     stereo.monitor.enabled = true;
     stereo.output.devices.remove(0);
     shot(&dir, "stereo-listen-nocable-light", &stereo, blue, false, 1.0, (640.0, 548.0), nothing);
+    let mut update = snapshot(true);
+    update.update = materialmic::update::Status::Available("0.1.1".into());
+    shot(&dir, "update-dark", &update, blue, true, 1.0, size, nothing);
     let mut pairing = snapshot(true);
     pairing.pairing = Some(("Galaxy S20 FE".into(), "482913".into()));
     shot(&dir, "pairing-dark", &pairing, blue, true, 1.0, size, nothing);

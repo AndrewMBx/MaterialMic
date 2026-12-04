@@ -17,6 +17,7 @@ Windows app share one version number.
   the app instead of falling back to the camera app.
 
 ### Windows
+- When a new version is found while the app is open, an **Update** button shows up in the title bar (next to the phone chip).
 - The installer says *Already installed* on the stronger noise removal switch when that is what is installed.
 - The new sounds are softer (lower level, gentler start), so they do not sound overloaded.
 
