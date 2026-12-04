@@ -1,24 +1,29 @@
 # Changelog
 
 All notable changes to this project are documented here.
-Notes of what is coming go under `## [Unreleased]`; `scripts/release.sh X.Y.Z` turns them into the section of a release.
-The project used `0.0.x` numbers until the first usable release (`0.1.0`); from then on the phone app and the
-Windows app share one version number.
+Notes of what is coming go under `## [Unreleased]
 
-## [Unreleased]
+### Release process
+- Release pages show the two downloads as plain links with the version next to them, a Ko-fi link, and the other
+  files folded.
+
+### Windows
+- When a new version is found while the app is open, an **Update** icon (a down arrow) shows up in the title bar,
+  next to the phone chip.
+- The list of paired phones tells the connected phone by its id, not its name: after reinstalling the phone app,
+  the old entry (same name) is no longer shown as connected too.
 
 ## [0.1.0-rc2] - 2026-12-04
 
 ### Release process
-- Release pages have the two downloads as buttons, a Ko-fi button and the other files folded.
+- The Windows files are gathered in one folder before the release is published, so the installer is found
+  (the first release try failed on that).
 
 ### Android
 - Google's QR scanner module is fetched when the app is installed, so *Scan QR code* opens the scanner over
   the app instead of falling back to the camera app.
 
 ### Windows
-- When a new version is found while the app is open, an **Update** icon (a down arrow) shows up in the title bar, next to the phone chip.
-- The list of paired phones tells the connected phone by its id, not its name: after reinstalling the phone app the old entry (same name) is no longer shown as connected too.
 - The installer says *Already installed* on the stronger noise removal switch when that is what is installed.
 - The new sounds are softer (lower level, gentler start), so they do not sound overloaded.
 
