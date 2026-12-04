@@ -9,12 +9,10 @@ title="Test build (newest from main, not a release)"
 notes=$(cat <<'TXT'
 **This is a test build, not a release.** It is the newest work from the `main` branch and is replaced by every change, so it may be unfinished. To just use Material Mic, get the [latest release](../../releases/latest) instead.
 
-### Download
+## Download
 
-<p align="center">
-  <a href="BASE/MaterialMic-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-for%20Windows-6750A4?style=for-the-badge&logo=windows11&logoColor=white"></a>
-  <a href="BASE/MaterialMic.apk"><img alt="Download for Android" src="https://img.shields.io/badge/Download-for%20Android-6750A4?style=for-the-badge&logo=android&logoColor=white"></a>
-</p>
+- **Windows (PC):** [MaterialMic-Setup.exe](BASE/MaterialMic-Setup.exe)
+- **Android (phone):** [MaterialMic.apk](BASE/MaterialMic.apk)
 
 <details>
 <summary>Other files (for testing, not needed to use the app)</summary>
