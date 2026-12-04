@@ -11,8 +11,8 @@ notes=$(cat <<'TXT'
 
 ## Download
 
-- **Windows (PC):** [MaterialMic-Setup.exe](BASE/MaterialMic-Setup.exe)
-- **Android (phone):** [MaterialMic.apk](BASE/MaterialMic.apk)
+- **Windows (PC):** [MaterialMic-Setup.exe](BASE/MaterialMic-Setup.exe), version NUMBER (build BUILDID)
+- **Android (phone):** [MaterialMic.apk](BASE/MaterialMic.apk), version NUMBER (build BUILDID)
 
 <details>
 <summary>Other files (for testing, not needed to use the app)</summary>
@@ -27,7 +27,11 @@ notes=$(cat <<'TXT'
 </details>
 TXT
 )
+# The version the files carry (the next release's number, until it is released) and the build they are from.
+version=$(grep -m1 '^version' "$(dirname "$0")/../../windows-receiver/Cargo.toml" | sed 's/.*"\(.*\)".*/\1/')
 notes=${notes//BASE/https://github.com/$GITHUB_REPOSITORY/releases/download/$tag}
+notes=${notes//NUMBER/$version}
+notes=${notes//BUILDID/${GITHUB_SHA:0:7}}
 # Whoever gets here first makes the page (the other build may be doing the same right now).
 if ! gh release view "$tag" >/dev/null 2>&1; then
   gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$title" --notes "$notes" || true

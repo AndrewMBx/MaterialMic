@@ -145,8 +145,8 @@ jobs:
           cat > notes.md <<NOTES
           ## Download
 
-          - **Windows (PC):** [MaterialMic-Setup.exe]($base/MaterialMic-Setup.exe)
-          - **Android (phone):** [MaterialMic.apk]($base/MaterialMic.apk)
+          - **Windows (PC):** [MaterialMic-Setup.exe]($base/MaterialMic-Setup.exe), version $VERSION
+          - **Android (phone):** [MaterialMic.apk]($base/MaterialMic.apk), version $VERSION
 
           ## How to start
 
