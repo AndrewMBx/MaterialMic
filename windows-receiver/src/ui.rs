@@ -29,6 +29,8 @@ const CHEVRON: (f32, f32) = (320.0, 0.62);
 const PAD: f32 = 16.0;
 const GAP: f32 = 12.0;
 const FOOTER: f32 = 26.0;
+/// How long a move between screens takes.
+const TRANSITION_MS: f32 = 300.0;
 const POPUP_ITEM_H: f32 = 40.0;
 const BOTTOM_H: f32 = 156.0;
 const ROW_H: f32 = 38.0;
@@ -264,7 +266,7 @@ pub struct Ui {
     trans: Option<Trans>,
     /// Whether the audio page is in its advanced mode (changes when the switch is clicked).
     adv_shown: bool,
-    /// The simple page shows the equalizer as a graph (true) or as five sliders.
+    /// The audio page shows the equalizer as a curve (true, the way it opens) or as five sliders.
     eq_graph_view: bool,
     /// A band was just added and has not reached the settings yet: until then it is not missing.
     eq_wait_until: u64,
@@ -471,7 +473,7 @@ impl Ui {
             drawn_key: None,
             trans: None,
             adv_shown: false,
-            eq_graph_view: false,
+            eq_graph_view: true,
             eq_wait_until: 0,
             spectrum_wanted: false,
             live_wanted: false,
@@ -1568,24 +1570,35 @@ impl Frame<'_> {
         }
     }
 
-    /// The old picture, over the new one, fading out and sliding a little away.
+    /// Going into a screen (or back out of it): the old picture fades out and slides away, then the new one
+    /// fades in sliding from the other side (a shared axis, the way Material moves between related screens).
     fn transition_layer(&mut self) {
         if self.cv.is_dry() {
             return;
         }
         let Some(tr) = self.ui.trans.as_ref() else { return };
-        let t = (self.input.now_ms.saturating_sub(tr.start) as f32 / 240.0).clamp(0.0, 1.0);
+        let t = (self.input.now_ms.saturating_sub(tr.start) as f32 / TRANSITION_MS).clamp(0.0, 1.0);
         let scale = self.cv.scale;
         if t >= 1.0 || tr.img.width() as f32 != (tr.rect.w * scale).round() {
             self.ui.trans = None;
             return;
         }
-        let e = 1.0 - (1.0 - t).powi(3);
-        let dx = -tr.dir * 22.0 * e;
-        let (img, rect) = (&tr.img, tr.rect);
+        let (img, rect, dir) = (&tr.img, tr.rect, tr.dir);
+        let ease = |x: f32| 1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3);
+        // The old one leaves quickly; the new one arrives a little after, so the two are never both half there.
+        let out = ease(t / 0.4);
+        let arrive = ease((t - 0.2) / 0.8);
+        let fresh = self.cv.copy_rect(rect);
         self.cv.set_clip(Some(rect));
-        self.cv.set_alpha(1.0 - e);
-        self.cv.composite(img, ((rect.x + dx) * scale).round() as i32, (rect.y * scale).round() as i32);
+        if let Some(fresh) = fresh {
+            self.cv.fill_rrect(rect, 0.0, self.pal.surface);
+            self.cv.set_alpha(arrive);
+            self.cv.composite(&fresh, ((rect.x + dir * 40.0 * (1.0 - arrive)) * scale).round() as i32, (rect.y * scale).round() as i32);
+        }
+        if out < 1.0 {
+            self.cv.set_alpha(1.0 - out);
+            self.cv.composite(img, ((rect.x - dir * 40.0 * out) * scale).round() as i32, (rect.y * scale).round() as i32);
+        }
         self.cv.set_alpha(1.0);
         self.cv.set_clip(None);
         self.out.animating = true;

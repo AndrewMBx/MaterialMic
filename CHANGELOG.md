@@ -25,6 +25,9 @@ Windows app share one version number.
   Level the volume and Noise removal opens the page with more of that setting; the back arrow returns to the main
   screen of the treatment.
 - "All phones" lines up with the text under it.
+- Going into a setting's page (and back) is animated: the old screen slides and fades away, the new one comes
+  in from the other side.
+- The equalizer opens as a curve; the Bars | Curve switch remembers nothing between runs.
 - The simple page can show the equalizer as a graph too (switch **Bars | Curve** on its card); the same bands,
   with points to drag.
 - In the equalizer graph the rumble filter is a dashed line apart from the bands' curve, so a flat equalizer
@@ -35,6 +38,8 @@ Windows app share one version number.
   0.1 s per frame).
 
 ### Website
+- The download numbers under the buttons are a link to the page with the chart.
+- The pointer is easier to see over the strong colored download button.
 - Under the download buttons: how many times the app was downloaded, for Windows and for Android (shown once
   there are some).
 - A page that is not linked from anywhere (`/numbers`) draws the downloads over time. A daily job writes the

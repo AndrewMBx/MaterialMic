@@ -819,6 +819,7 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     // A band's slider: pressing high up on the 1 kHz band lifts it.
     let mut probe = Screen::new(demo_snapshot());
     probe.ui.set_page_for_tests(1);
+    probe.ui.set_eq_graph_view_for_tests(false);
     let actions = probe.click((184.0, 320.0));
     assert!(
         actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Eq(2, v)) if *v > 3.0)),
@@ -827,6 +828,7 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     // The arrow beside "Equalizer" opens the page with the whole equalizer: a click on its graph adds a band.
     let mut probe = Screen::new(demo_snapshot());
     probe.ui.set_page_for_tests(1);
+    probe.ui.set_eq_graph_view_for_tests(false);
     settle(&mut probe);
     probe.click(EQ_MORE);
     settle(&mut probe);
