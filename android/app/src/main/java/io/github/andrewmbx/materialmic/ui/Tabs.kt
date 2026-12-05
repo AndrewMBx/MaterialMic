@@ -338,7 +338,7 @@ private enum class SettingsCategory(@DrawableRes val icon: Int, @StringRes val t
     APPEARANCE(R.drawable.ic_palette, R.string.cat_appearance),
     BACKGROUND(R.drawable.ic_battery, R.string.section_battery),
     CONNECTION(R.drawable.ic_bolt, R.string.section_connection),
-    READY(R.drawable.ic_computer, R.string.ready_title),
+    READY(R.drawable.ic_ready, R.string.ready_title),
     NOTIFICATIONS(R.drawable.ic_bell, R.string.cat_notifications),
     ABOUT(R.drawable.ic_heart, R.string.cat_about),
 }
@@ -501,7 +501,7 @@ private fun SettingsPage(
             item { shape ->
                 SwitchOption(
                     shape = shape,
-                    icon = R.drawable.ic_computer,
+                    icon = R.drawable.ic_ready,
                     title = stringResource(R.string.ready_title),
                     subtitle = stringResource(R.string.ready_desc),
                     checked = settings.ready,

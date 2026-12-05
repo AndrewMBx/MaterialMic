@@ -267,7 +267,7 @@ internal fun HomeTab(
         // in the Microphone tab.
         QuickTile(
             checked = settings.ready,
-            icon = R.drawable.ic_computer,
+            icon = R.drawable.ic_ready,
             label = stringResource(R.string.tile_ready),
             modifier = Modifier.weight(1f),
             onCheckedChange = { value -> onChange { it.withReady(value) } },

@@ -349,7 +349,7 @@ class MicCaptureService : Service() {
         if (!capturing) {
             return NotificationCompat.Builder(this, CHANNEL_WAITING)
                 // Not the microphone: nothing is being picked up, the phone only waits for the PC.
-                .setSmallIcon(R.drawable.ic_computer)
+                .setSmallIcon(R.drawable.ic_ready)
                 .setContentTitle(getString(R.string.notification_ready))
                 .setContentIntent(openApp)
                 .addAction(0, getString(R.string.action_start), connectPending())

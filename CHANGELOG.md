@@ -41,6 +41,8 @@ Windows app share one version number.
   numbers into the `stats` branch; the first numbers (the maker's own tests) are taken away.
 
 ### Android
+- "Ready for the PC" has its own icon (waves around a dot) instead of a computer, in the tile, the settings
+  and the notification.
 - The notification now has the highest priority (still silent). Its channel is new, so the old notification
   settings do not carry over.
 
