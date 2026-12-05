@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Material Mic numbers</title>
+<link rel="icon" href="/img/icon.png" type="image/png">
+<style>
+:root { --bg: #fef7ff; --fg: #1d1b20; --soft: #49454f; --line: #cac4d0; --card: #f3edf7; --win: #6750a4; --and: #386a20; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #141218; --fg: #e6e0e9; --soft: #cac4d0; --line: #49454f; --card: #211f26; --win: #d0bcff; --and: #a3d78a; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+main { width: min(760px, 100% - 32px); margin: 0 auto; padding: 32px 0 56px; }
+h1 { margin: 0 0 4px; font-size: 26px; }
+.sub { margin: 0 0 24px; color: var(--soft); font-size: 14px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--card); border-radius: 24px; padding: 16px 20px; }
+.tile span { display: block; color: var(--soft); font-size: 14px; }
+.tile b { font-size: 34px; font-weight: 650; }
+.tile.w b { color: var(--win); }
+.tile.a b { color: var(--and); }
+.chart { background: var(--card); border-radius: 24px; padding: 16px; position: relative; }
+svg { width: 100%; height: auto; display: block; }
+svg text { fill: var(--soft); font-size: 11px; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.line.w { stroke: var(--win); } .line.a { stroke: var(--and); }
+.dot.w { fill: var(--win); } .dot.a { fill: var(--and); }
+.legend { display: flex; gap: 16px; margin: 0 0 8px 4px; font-size: 14px; color: var(--soft); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+#tip { position: absolute; pointer-events: none; background: var(--fg); color: var(--bg); border-radius: 12px; padding: 6px 10px; font-size: 13px; opacity: 0; transition: opacity .12s; white-space: nowrap; }
+.note { color: var(--soft); font-size: 13px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Downloads</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <div class="tiles">
+    <div class="tile w"><span>Windows</span><b id="tw">–</b></div>
+    <div class="tile a"><span>Android</span><b id="ta">–</b></div>
+  </div>
+  <div class="chart">
+    <div class="legend"><span><i style="background:var(--win)"></i>Windows</span><span><i style="background:var(--and)"></i>Android</span></div>
+    <svg id="svg" viewBox="0 0 700 280" role="img" aria-label="Downloads over time"></svg>
+    <div id="tip"></div>
+  </div>
+  <p class="note">Counted by GitHub: every download of the installers and the APK, updates included, without the first numbers (see <code>baseline.json</code> on the <code>stats</code> branch) and the test build. Updated once a day.</p>
+</main>
+<script>
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+  var fmt = new Intl.NumberFormat(navigator.language || "en");
+  var svg = document.getElementById("svg"), tip = document.getElementById("tip");
+  function el(name, attrs, text) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function niceMax(v) {
+    if (v <= 5) return 5;
+    var p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+  }
+  fetch("https://raw.githubusercontent.com/AndrewMBx/MaterialMic/stats/downloads.json", { cache: "no-cache" })
+    .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+    .then(draw)
+    .catch(function () { document.getElementById("sub").textContent = "No numbers yet: the daily job has not run."; });
+
+  function draw(d) {
+    document.getElementById("sub").textContent = "Updated " + d.updated;
+    document.getElementById("tw").textContent = fmt.format(d.windows || 0);
+    document.getElementById("ta").textContent = fmt.format(d.android || 0);
+    var h = d.history || [];
+    if (h.length < 2) { svg.appendChild(el("text", { x: 350, y: 140, "text-anchor": "middle" }, "The chart needs at least two days.")); return; }
+    var L = 44, R = 686, T = 12, B = 250;
+    var max = niceMax(Math.max.apply(null, h.map(function (p) { return Math.max(p.w, p.a); })));
+    var t0 = Date.parse(h[0].d), t1 = Date.parse(h[h.length - 1].d), span = Math.max(t1 - t0, 1);
+    function X(p) { return L + (Date.parse(p.d) - t0) / span * (R - L); }
+    function Y(v) { return B - v / max * (B - T); }
+    for (var i = 0; i <= 4; i++) {
+      var v = max * i / 4, y = Y(v);
+      svg.appendChild(el("line", { x1: L, x2: R, y1: y, y2: y, "class": "grid" }));
+      svg.appendChild(el("text", { x: L - 8, y: y + 4, "text-anchor": "end" }, fmt.format(Math.round(v))));
+    }
+    [h[0], h[h.length - 1]].forEach(function (p, k) {
+      svg.appendChild(el("text", { x: X(p), y: B + 20, "text-anchor": k ? "end" : "start" }, p.d));
+    });
+    [["w", "w"], ["a", "a"]].forEach(function (s) {
+      svg.appendChild(el("polyline", { "class": "line " + s[0], points: h.map(function (p) { return X(p) + "," + Y(p[s[1]]); }).join(" ") }));
+    });
+    var cursor = el("line", { y1: T, y2: B, "class": "grid", opacity: 0 });
+    svg.appendChild(cursor);
+    var dots = [el("circle", { r: 4.5, "class": "dot w", opacity: 0 }), el("circle", { r: 4.5, "class": "dot a", opacity: 0 })];
+    dots.forEach(function (c) { svg.appendChild(c); });
+    svg.addEventListener("pointermove", function (e) {
+      var box = svg.getBoundingClientRect(), sx = (e.clientX - box.left) / box.width * 700, best = h[0];
+      h.forEach(function (p) { if (Math.abs(X(p) - sx) < Math.abs(X(best) - sx)) best = p; });
+      cursor.setAttribute("x1", X(best)); cursor.setAttribute("x2", X(best)); cursor.setAttribute("opacity", 1);
+      dots[0].setAttribute("cx", X(best)); dots[0].setAttribute("cy", Y(best.w)); dots[0].setAttribute("opacity", 1);
+      dots[1].setAttribute("cx", X(best)); dots[1].setAttribute("cy", Y(best.a)); dots[1].setAttribute("opacity", 1);
+      tip.textContent = best.d + " · Windows " + fmt.format(best.w) + " · Android " + fmt.format(best.a);
+      tip.style.left = Math.min(Math.max(X(best) / 700 * box.width - 20, 0), box.width - 230) + "px";
+      tip.style.top = "36px";
+      tip.style.opacity = 1;
+    });
+    svg.addEventListener("pointerleave", function () {
+      tip.style.opacity = 0; cursor.setAttribute("opacity", 0); dots.forEach(function (c) { c.setAttribute("opacity", 0); });
+    });
+  }
+})();
+</script>
+</body>
+</html>

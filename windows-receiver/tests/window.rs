@@ -824,21 +824,32 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
         actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Eq(2, v)) if *v > 3.0)),
         "the 1 kHz band went up: {actions:?}"
     );
-    // The mode switch asks for the advanced page.
+    // The arrow beside "Equalizer" opens the page with the whole equalizer: a click on its graph adds a band.
     let mut probe = Screen::new(demo_snapshot());
     probe.ui.set_page_for_tests(1);
-    let actions = probe.click((240.0, 76.0));
-    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Advanced(true)))), "{actions:?}");
+    settle(&mut probe);
+    probe.click(EQ_MORE);
+    settle(&mut probe);
+    let actions = probe.click((300.0, 250.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::AddBand(_)))), "{actions:?}");
+    // The way back goes to the main screen of the treatment (the equalizer's sliders are there again).
+    probe.click((36.0, 76.0));
+    settle(&mut probe);
+    let actions = probe.click((184.0, 320.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Eq(2, _)))), "{actions:?}");
 }
+
+/// The name "Equalizer" (with its arrow) on the main screen of the audio treatment.
+const EQ_MORE: (f32, f32) = (60.0, 245.0);
 
 #[test]
 fn dragging_a_point_of_the_equalizer_changes_its_band_and_the_buttons_ask_for_their_changes() {
     use materialmic::fx::FxSet;
     let mut snap = demo_snapshot();
-    snap.prefs.fx.advanced = true;
     snap.spectrum = fake_spectrum();
     let mut screen = Screen::new(snap);
     screen.ui.set_page_for_tests(1);
+    screen.ui.set_audio_tab_for_tests(0);
     settle(&mut screen);
     screen.frame(Input { mouse: (300.0, 250.0), ..Input::default() });
     save(&screen, "audio_adv_hover");
@@ -852,12 +863,9 @@ fn dragging_a_point_of_the_equalizer_changes_its_band_and_the_buttons_ask_for_th
     assert!(lifted, "the third band went up: {actions:?}");
     save(&screen, "audio_adv_drag");
     // A ready-made setting and the voice match ask for theirs.
-    let mut screen = Screen::new({
-        let mut s = demo_snapshot();
-        s.prefs.fx.advanced = true;
-        s
-    });
+    let mut screen = Screen::new(demo_snapshot());
     screen.ui.set_page_for_tests(1);
+    screen.ui.set_audio_tab_for_tests(0);
     // Clicking an empty place of the graph makes a band there (a bell at that pitch and level).
     let actions = screen.click((300.0, 250.0));
     let made = actions.iter().find_map(|a| match a {
@@ -919,12 +927,15 @@ fn the_home_has_a_tile_for_the_audio_treatment_that_turns_it_on_and_opens_its_pa
     // The tile is the fourth of the sound card (below "Ganho"): its button asks to turn it on.
     let actions = screen.click((560.0, 196.0));
     assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Enabled(true)))), "{actions:?}");
-    // Its arrow opens the audio page: the mode switch is there now.
+    // Its arrow opens the audio page: the arrow beside "Equalizer" is there now.
     let mut screen = Screen::new(demo_snapshot());
     settle(&mut screen);
     screen.click((666.0, 196.0));
-    let actions = screen.click((240.0, 76.0));
-    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Advanced(true)))), "{actions:?}");
+    settle(&mut screen);
+    screen.click(EQ_MORE);
+    settle(&mut screen);
+    let actions = screen.click((300.0, 250.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::AddBand(_)))), "{actions:?}");
     // With it on and something set, the tile asks to turn it off.
     let mut snap = demo_snapshot();
     snap.prefs.fx.apply(FxSet::Preset(0));

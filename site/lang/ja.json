@@ -10,6 +10,7 @@
 "dl_win": "Windows版をダウンロード",
 "dl_and": "Android版をダウンロード",
 "fine": "ベータ版です。Windows 10/11、Android 11以降、同じWi-Fiが必要です。",
+"dl_word": "ダウンロード",
 "c_wifi": "Wi-Fi接続、IP入力なし",
 "c_enc": "暗号化",
 "c_light": "PC側は 4 MB",

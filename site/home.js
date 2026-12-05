@@ -4,6 +4,22 @@
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
+  // ---- download numbers: written once a day into the `stats` branch by a workflow; shown when there are some ----
+  (function () {
+    var box = document.getElementById("counts");
+    if (!box) return;
+    fetch("https://raw.githubusercontent.com/AndrewMBx/MaterialMic/stats/downloads.json", { cache: "no-cache" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || (d.windows || 0) + (d.android || 0) < 20) return;
+        var fmt = new Intl.NumberFormat(root.lang || "en", { notation: "compact", maximumFractionDigits: 1 });
+        document.getElementById("n-win").textContent = fmt.format(d.windows || 0);
+        document.getElementById("n-and").textContent = fmt.format(d.android || 0);
+        box.hidden = false;
+      })
+      .catch(function () {});
+  })();
+
   // ---- languages: the page is written in English; the others are loaded from /lang/xx.json ----
   var LANGS = [
     ["en", "English"], ["pt", "Português"], ["es", "Español"], ["fr", "Français"], ["de", "Deutsch"],

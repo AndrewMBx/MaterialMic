@@ -84,6 +84,8 @@ pub struct Strings {
     pub gate_hint: &'static str,
     pub comp_hint: &'static str,
     pub eq_hint: &'static str,
+    /// The tip on the arrow beside a setting that opens its page.
+    pub more_settings: &'static str,
     /// The two ways the simple page shows the equalizer.
     pub eq_view: [&'static str; 2],
     pub fx_on: &'static str,
@@ -376,6 +378,7 @@ pub static PT: Strings = Strings {
     gate_hint: "Silencia o microfone nas pausas, quando só há barulho de fundo.",
     comp_hint: "Deixa o volume parecido: abaixa o que está alto e levanta o que está baixo.",
     eq_hint: "Clique cria uma banda · botão direito remove",
+    more_settings: "Mais ajustes",
     eq_view: ["Barras", "Curva"],
     fx_on: "Ligado",
     val_auto: "Auto",
@@ -669,6 +672,7 @@ pub static EN: Strings = Strings {
     gate_hint: "Mutes the microphone in pauses, when there is only background noise.",
     comp_hint: "Keeps the volume even: lowers what is loud and lifts what is quiet.",
     eq_hint: "Click adds a band · right-click removes",
+    more_settings: "More settings",
     eq_view: ["Sliders", "Curve"],
     fx_on: "On",
     val_auto: "Auto",

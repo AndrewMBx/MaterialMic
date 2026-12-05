@@ -10,6 +10,7 @@
 "dl_win": "下载 Windows 版",
 "dl_and": "下载 Android 版",
 "fine": "测试版。需要 Windows 10/11 和 Android 11 或更高版本，并连接同一 Wi-Fi。",
+"dl_word": "次下载",
 "c_wifi": "Wi-Fi 连接，无需输入 IP",
 "c_enc": "加密传输",
 "c_light": "电脑端仅 4 MB",

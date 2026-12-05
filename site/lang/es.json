@@ -10,6 +10,7 @@
 "dl_win": "Descargar para Windows",
 "dl_and": "Descargar para Android",
 "fine": "Beta. Requiere Windows 10/11 y Android 11 o superior, en la misma red Wi-Fi.",
+"dl_word": "descargas",
 "c_wifi": "Wi-Fi, sin escribir IP",
 "c_enc": "Cifrado",
 "c_light": "4 MB en el PC",

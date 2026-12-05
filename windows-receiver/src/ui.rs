@@ -266,7 +266,6 @@ pub struct Ui {
     adv_shown: bool,
     /// The simple page shows the equalizer as a graph (true) or as five sliders.
     eq_graph_view: bool,
-    adv_init: bool,
     /// A band was just added and has not reached the settings yet: until then it is not missing.
     eq_wait_until: u64,
     /// The page is showing the spectrum (so the window should ask for it).
@@ -473,7 +472,6 @@ impl Ui {
             trans: None,
             adv_shown: false,
             eq_graph_view: false,
-            adv_init: false,
             eq_wait_until: 0,
             spectrum_wanted: false,
             live_wanted: false,
@@ -661,6 +659,7 @@ impl Ui {
 
     pub fn set_audio_tab_for_tests(&mut self, tab: u8) {
         self.audio_tab = tab;
+        self.adv_shown = true;
     }
 
     /// The same, for the tray menu's window.
@@ -1554,10 +1553,6 @@ impl Frame<'_> {
         if self.cv.is_dry() {
             return;
         }
-        if !self.ui.adv_init {
-            self.ui.adv_init = true;
-            self.ui.adv_shown = self.snap.prefs.fx.advanced;
-        }
         let audio = self.ui.page == 1;
         let key = (self.ui.page, audio && self.ui.adv_shown, if audio && self.ui.adv_shown { self.ui.audio_tab } else { 0 });
         let Some(old) = self.ui.drawn_key.replace(key) else { return };
@@ -1684,8 +1679,10 @@ impl Frame<'_> {
                 self.ui.editing = None;
             } else if self.ui.prefs_open {
                 self.ui.prefs_open = false;
-            } else {
+            } else if self.ui.phones_open {
                 self.ui.phones_open = false;
+            } else if self.ui.page == 1 && self.ui.adv_shown {
+                self.ui.adv_shown = false;
             }
         }
     }
@@ -2099,7 +2096,9 @@ impl Frame<'_> {
             y += 62.0;
         }
         if phones.len() > 3 {
-            let all = Rect::new(r.x + 28.0, y - 2.0, 150.0, 32.0);
+            // Its text starts where the lines under it do (the button is a little wider than the text).
+            let all_w = self.cv.text_width(self.s.all_phones, 13.5, Weight::Semi) + 24.0;
+            let all = Rect::new(r.x + 28.0 - 12.0, y - 2.0, all_w, 32.0);
             if self.text_button("all-phones", all, self.s.all_phones) {
                 self.ui.phones_open = true;
             }

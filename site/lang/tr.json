@@ -10,6 +10,7 @@
 "dl_win": "Windows için indir",
 "dl_and": "Android için indir",
 "fine": "Beta sürümü. Windows 10/11 ve Android 11 veya üzeri gerekir; ikisi de aynı Wi-Fi'de olmalı.",
+"dl_word": "indirme",
 "c_wifi": "Wi-Fi, IP yazmadan",
 "c_enc": "Şifreli",
 "c_light": "PC'de 4 MB",

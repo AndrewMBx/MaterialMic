@@ -233,14 +233,16 @@ impl Frame<'_> {
         // Back to the main window.
         let back = Rect::new(head.x, head.y, 40.0, 40.0);
         if self.icon_button("fx-back", back, Canvas::icon_back) {
-            self.ui.page = 0;
+            if advanced {
+                self.ui.adv_shown = false;
+            } else {
+                self.ui.page = 0;
+            }
         }
         self.tip(id("fx-back"), back, t.tip_back);
-        let seg = Rect::new(back.right() + 10.0, head.y, 230.0, 40.0);
-        if let Some(i) = self.segmented("fx-mode", seg, [t.tab_simple, t.tab_advanced], advanced as usize, true) {
-            self.ui.adv_shown = i == 1;
-            push(self, FxSet::Advanced(i == 1));
-        }
+        // The page has no modes: the main screen has what most people want, and an arrow beside each
+        // setting opens the page with more of it (the way back goes to the main screen of the treatment).
+        self.text(t.audio_title, back.right() + 14.0, head.cy(), 17.0, Weight::Semi, self.pal.on_surface, Align::Left);
         // On the right: the treatment as a whole (on or off, the settings are kept), and the
         // settings of the whole treatment (ready-made, saved, and back to the default).
         let on_now = self.held(id("fx-power"), fx.active() as u8 as f32) > 0.5;
@@ -275,6 +277,28 @@ impl Frame<'_> {
     }
 
     // ----- simple ------------------------------------------------------------------------------
+
+    /// A name followed by an arrow: it opens the page with more settings for it. Returns true when clicked.
+    fn more_link(&mut self, name: &str, x: f32, cy: f32, label: &str, size: f32, color: Color) -> bool {
+        let p = self.pal;
+        let wid = id(name);
+        let w = self.cv.text_width(label, size, Weight::Semi);
+        let r = Rect::new(x - 6.0, cy - 14.0, w + 12.0 + 24.0, 28.0);
+        let (hover, clicked) = self.click_area(wid, r, true);
+        let glow = self.anim(wid ^ 2, hover as u8 as f32);
+        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        self.cv.fill_rrect(r, 14.0, with_alpha(p.primary, (30.0 * glow) as u8));
+        self.text(label, x + press, cy, size, Weight::Semi, color, Align::Left);
+        self.cv.icon_chevron(x + w + 13.0 + 3.0 * glow - 2.0 * press, cy, 15.0, lerp(p.on_surface_variant, p.primary, glow));
+        self.tip(wid ^ 0x51, r, self.s.more_settings);
+        clicked
+    }
+
+    /// Opens the page with more settings: 0 equalizer, 1 gate, 2 leveling, 3 noise removal.
+    fn open_detail(&mut self, tab: u8) {
+        self.ui.audio_tab = tab;
+        self.ui.adv_shown = true;
+    }
 
     fn audio_simple(&mut self, body: Rect, fx: &Fx) {
         let t = self.s;
@@ -330,9 +354,11 @@ impl Frame<'_> {
         self.card(fx_card);
 
         // The equalizer: five sliders with names, or the graph (the same bands, seen as a curve).
-        self.text(t.eq_title, eq_card.x + 20.0, eq_card.y + 28.0, 15.0, Weight::Semi, p.on_surface, Align::Left);
+        if self.more_link("eq-more", eq_card.x + 20.0, eq_card.y + 28.0, t.eq_title, 15.0, p.on_surface) {
+            self.open_detail(0);
+        }
         let standard = fx.is_standard_layout();
-        let seg = Rect::new(eq_card.right() - 16.0 - 116.0, eq_card.y + 12.0, 116.0, 32.0);
+        let seg = Rect::new(eq_card.right() - 16.0 - 104.0, eq_card.y + 12.0, 104.0, 32.0);
         if let Some(i) = self.segmented("eq-view", seg, t.eq_view, self.ui.eq_graph_view as usize, true) {
             self.ui.eq_graph_view = i == 1;
         }
@@ -341,7 +367,7 @@ impl Frame<'_> {
             self.eq_graph(g, fx);
             self.tip(id("eq-graph-tip"), Rect::new(g.x, g.y - 6.0, g.w, 6.0), t.eq_hint);
         } else if standard {
-            let flat = Rect::new(seg.x - 8.0 - 74.0, eq_card.y + 12.0, 74.0, 32.0);
+            let flat = Rect::new(seg.x - 8.0 - 64.0, eq_card.y + 12.0, 64.0, 32.0);
             if fx.bands.iter().any(|b| b.gain.abs() > 0.05) && self.text_button("eq-flat", flat, t.eq_flat) {
                 push(self, FxSet::EqFlat);
             }
@@ -403,7 +429,13 @@ impl Frame<'_> {
             let mid = y + row_h / 2.0;
             self.tip(id(&format!("fx-row-tip{i}")), Rect::new(x, mid - 24.0, w, 22.0), tip);
             let name = self.cv.fit(label, w - 70.0, 13.0, Weight::Semi);
-            self.text(&name, x, mid - 14.0, 13.0, Weight::Semi, p.on_surface, Align::Left);
+            if i > 0 {
+                if self.more_link(&format!("fx-more{i}"), x, mid - 14.0, &name, 13.0, p.on_surface) {
+                    self.open_detail(i as u8);
+                }
+            } else {
+                self.text(&name, x, mid - 14.0, 13.0, Weight::Semi, p.on_surface, Align::Left);
+            }
             let sl = Rect::new(x + 2.0, mid + 2.0, w - 4.0, 22.0);
             if !held_on {
                 self.cv.set_alpha(before * 0.55);

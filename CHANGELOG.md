@@ -21,6 +21,10 @@ Windows app share one version number.
 - Keyboard: the arrow keys move the focus toward the nearest control in that direction (Tab still works; Enter or
   Space activates).
 - The list of phones shows when each one connected last and how many times.
+- The audio treatment is one page now (no Simple/Advanced switch): an arrow beside Equalizer, Silence pauses,
+  Level the volume and Noise removal opens the page with more of that setting; the back arrow returns to the main
+  screen of the treatment.
+- "All phones" lines up with the text under it.
 - The simple page can show the equalizer as a graph too (switch **Bars | Curve** on its card); the same bands,
   with points to drag.
 - In the equalizer graph the rumble filter is a dashed line apart from the bands' curve, so a flat equalizer
@@ -29,6 +33,12 @@ Windows app share one version number.
 - Pressing **Undo** in the "phone forgotten" notice no longer closes the phones list under it.
 - Fixed a crash in the drawing code when the window had been frozen for a while (animations now advance at most
   0.1 s per frame).
+
+### Website
+- Under the download buttons: how many times the app was downloaded, for Windows and for Android (shown once
+  there are some).
+- A page that is not linked from anywhere (`/numbers`) draws the downloads over time. A daily job writes the
+  numbers into the `stats` branch; the first numbers (the maker's own tests) are taken away.
 
 ### Android
 - The notification now has the highest priority (still silent). Its channel is new, so the old notification

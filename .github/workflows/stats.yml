@@ -1,0 +1,40 @@
+name: Download numbers
+
+# Once a day, writes how many times the app was downloaded (Windows and Android) into the `stats` branch,
+# where the website reads it. Nothing is committed to main.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Get the stats branch (or start it)
+        run: |
+          mkdir -p ../stats
+          if git ls-remote --exit-code --heads origin stats >/dev/null 2>&1; then
+            git clone --branch stats --single-branch "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ../stats
+          else
+            git -C ../stats init -b stats
+            git -C ../stats remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          fi
+      - name: Count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/download-stats.sh ../stats
+      - name: Save
+        working-directory: ../stats
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add downloads.json baseline.json
+          git commit -m "Download numbers $(date -u +%F)" || exit 0
+          git push origin stats
