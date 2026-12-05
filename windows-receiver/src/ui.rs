@@ -59,6 +59,9 @@ pub struct Input {
     pub escape: bool,
     /// Tab (1) or Shift+Tab (-1) was pressed this frame: the keyboard focus moves.
     pub tab: i8,
+    /// An arrow key was pressed this frame, as (right, down) with -1, 0 or 1: the keyboard focus moves to the
+    /// nearest thing in that direction.
+    pub arrow: (i8, i8),
     /// Enter or Space was pressed this frame: the widget with the keyboard focus is activated.
     pub activate: bool,
     pub now_ms: u64,
@@ -128,6 +131,8 @@ pub struct FrameOut {
     pub menu: Option<MenuCmd>,
     /// The tray menu has done its job and should go away.
     pub close_menu: bool,
+    /// Text the person copied or cut in a field: it goes to the clipboard.
+    pub copy: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -634,6 +639,11 @@ impl Ui {
         self.phones_open = true;
     }
 
+    /// Opens the window that names a saved setting (with `text` in the field), for the tests.
+    pub fn open_name_dialog_for_tests(&mut self, text: &str) {
+        self.renaming = Some(Renaming { part: crate::fx::Part::All, index: 0, text: text.to_string(), fresh: true });
+    }
+
     pub fn open_qr_for_tests(&mut self) {
         self.qr_open = true;
     }
@@ -902,7 +912,7 @@ impl Frame<'_> {
         (hover || focused, clicked)
     }
 
-    /// Tab and Shift+Tab move the keyboard focus through what was drawn; the focused widget gets a ring.
+    /// Tab and Shift+Tab (or the arrow keys, toward what is nearest in that direction) move the keyboard focus through what was drawn; the focused widget gets a ring.
     fn keyboard_focus(&mut self) {
         if self.input.pressed {
             // The mouse takes over again.
@@ -920,6 +930,33 @@ impl Frame<'_> {
                 (None, false) => n - 1,
             };
             self.ui.focus = Some(list[next].0);
+            self.ui.focus_ring = true;
+            self.out.animating = true;
+        }
+        if self.input.arrow != (0, 0) && !list.is_empty() {
+            let (ax, ay) = (self.input.arrow.0 as f32, self.input.arrow.1 as f32);
+            let current = self.ui.focus.and_then(|f| list.iter().find(|(id, _)| *id == f)).map(|(_, r)| *r);
+            let target = match current {
+                // Nothing has the focus yet: the first thing drawn gets it.
+                None => Some(list[0].0),
+                Some(cur) => {
+                    let (cx, cy) = (cur.cx(), cur.cy());
+                    list.iter()
+                        .filter(|(id, _)| Some(*id) != self.ui.focus)
+                        .filter_map(|(id, r)| {
+                            // How far it is along the arrow, and how far to the side of it.
+                            let (dx, dy) = (r.cx() - cx, r.cy() - cy);
+                            let along = dx * ax + dy * ay;
+                            let aside = (dx * ay).abs() + (dy * ax).abs();
+                            (along > 2.0).then_some((*id, along + 2.5 * aside))
+                        })
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(id, _)| id)
+                }
+            };
+            if let Some(t) = target {
+                self.ui.focus = Some(t);
+            }
             self.ui.focus_ring = true;
             self.out.animating = true;
         }
@@ -2873,8 +2910,28 @@ impl Frame<'_> {
         let room = row.w - 12.0 - 44.0 - 14.0 - 10.0 - 36.0 - 8.0 - if want_pill { 96.0 } else { 0.0 };
         let shown = self.cv.fit(name, room, 15.0, Weight::Semi);
         self.text(&shown, row.x + 70.0, row.cy() - 9.0, 15.0, Weight::Semi, fg, Align::Left);
-        let sub = if here { self.s.connected } else if near { self.s.phone_nearby } else { self.s.paired };
-        self.text(sub, row.x + 70.0, row.cy() + 11.0, 12.5, Weight::Regular, sub_color, Align::Left);
+        let state = if here { self.s.connected } else if near { self.s.phone_nearby } else { self.s.paired };
+        // How it was: when it connected last and how many times (a phone that never connected has no time).
+        let (uses, last) = self.snap.phone_stats.iter().find(|(sid, ..)| sid == pid).map(|(_, u, l)| (*u, *l)).unwrap_or((0, 0));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        // The longest text that fits (the label and the count are the first to go when there is no room).
+        let mut options: Vec<String> = Vec::new();
+        if here {
+            if uses > 0 {
+                options.push(format!("{} · {}", state, self.s.connections(uses)));
+            }
+        } else if last > 0 {
+            let ago = self.s.ago(now.saturating_sub(last));
+            if uses > 1 {
+                options.push(format!("{} · {} {} · {}", state, self.s.last_connection, ago, self.s.connections(uses)));
+            }
+            options.push(format!("{} · {} {}", state, self.s.last_connection, ago));
+            options.push(format!("{} · {}", state, ago));
+        }
+        options.push(state.to_string());
+        let sub = options.iter().find(|o| self.cv.text_width(o, 12.5, Weight::Regular) <= room).cloned().unwrap_or_else(|| state.to_string());
+        let sub = self.cv.fit(&sub, room, 12.5, Weight::Regular);
+        self.text(&sub, row.x + 70.0, row.cy() + 11.0, 12.5, Weight::Regular, sub_color, Align::Left);
 
         // The pill that says a click here connects.
         if want_pill {
@@ -2977,7 +3034,7 @@ impl Frame<'_> {
         let field = Rect::new(r.x + 24.0, r.y + 64.0, r.w - 48.0, 56.0);
         // The field starts with the cursor in it, so the person can type at once.
         if self.ui.renaming.is_some() && self.ui.editing.is_none() && !self.ui.rename_started {
-            self.ui.editing = Some(prefs::Edit { id: id("rename-preset"), text: state.text.clone(), caret: state.text.chars().count() });
+            self.ui.editing = Some(prefs::Edit::new(id("rename-preset"), &state.text));
         }
         self.ui.rename_started = self.ui.renaming.is_some();
         let enter = self.input.key.map(|k| k.1) == Some(0x0D);

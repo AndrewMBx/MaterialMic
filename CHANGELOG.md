@@ -13,6 +13,14 @@ Windows app share one version number.
 - Saving a setting asks for its name (free text, up to 32 characters, shown exactly as typed) instead of
   "My setting N". The pencil renames it later.
 - A saved setting can be updated with the new **Update** icon in its row (it keeps the name).
+- A saved setting also keeps the strong noise-removal engine, when this version has it (the light version leaves
+  it as it is).
+- The icon that overwrites a saved setting now says "Overwrite with the current setting".
+- Text fields: Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, Shift with the arrows, Ctrl with the arrows or Backspace/Delete (by
+  word), Home and End, and a click puts the cursor where it lands (dragging selects).
+- Keyboard: the arrow keys move the focus toward the nearest control in that direction (Tab still works; Enter or
+  Space activates).
+- The list of phones shows when each one connected last and how many times.
 - When the phone asks to pair, the window comes to the front.
 - Pressing **Undo** in the "phone forgotten" notice no longer closes the phones list under it.
 - Fixed a crash in the drawing code when the window had been frozen for a while (animations now advance at most

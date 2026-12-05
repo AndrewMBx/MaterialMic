@@ -8,6 +8,45 @@ pub(super) struct Edit {
     pub id: u32,
     pub text: String,
     pub caret: usize,
+    /// The other end of the selection (the caret is the moving end); none when nothing is selected.
+    pub anchor: Option<usize>,
+    /// The mouse went down inside the field and is still down: moving it selects.
+    pub dragging: bool,
+}
+
+impl Edit {
+    pub(super) fn new(id: u32, text: &str) -> Self {
+        Edit { id, text: text.to_string(), caret: text.chars().count(), anchor: None, dragging: false }
+    }
+
+    /// The selected part as (start, end), when there is one.
+    fn selection(&self) -> Option<(usize, usize)> {
+        self.anchor.filter(|a| *a != self.caret).map(|a| (a.min(self.caret), a.max(self.caret)))
+    }
+}
+
+/// Where the word before `at` starts (Ctrl+Left, Ctrl+Backspace).
+fn word_start(chars: &[char], at: usize) -> usize {
+    let mut i = at.min(chars.len());
+    while i > 0 && chars[i - 1].is_whitespace() {
+        i -= 1;
+    }
+    while i > 0 && !chars[i - 1].is_whitespace() {
+        i -= 1;
+    }
+    i
+}
+
+/// Where the word after `at` ends, past the spaces that follow it (Ctrl+Right, Ctrl+Delete).
+fn word_end(chars: &[char], at: usize) -> usize {
+    let mut i = at.min(chars.len());
+    while i < chars.len() && !chars[i].is_whitespace() {
+        i += 1;
+    }
+    while i < chars.len() && chars[i].is_whitespace() {
+        i += 1;
+    }
+    i
 }
 
 const DIALOG: (f32, f32) = (600.0, 480.0);
@@ -773,43 +812,146 @@ impl Frame<'_> {
         let (hover, clicked) = self.click_area(wid, r, true);
         let mut done: Option<String> = None;
         let focused = matches!(&self.ui.editing, Some(e) if e.id == wid);
-        if !focused && clicked {
-            self.ui.editing = Some(Edit { id: wid, text: value.to_string(), caret: value.chars().count() });
+        let (mx, my) = self.input.mouse;
+        // Where in the text a mouse position falls (the nearest gap between two letters).
+        let caret_at = |f: &Self, text: &str| -> usize {
+            let n = text.chars().count();
+            let mut best = (f32::MAX, 0);
+            for i in 0..=n {
+                let before: String = text.chars().take(i).collect();
+                let x = r.x + 16.0 + f.cv.text_width(&before, 14.5, Weight::Regular);
+                if (mx - x).abs() < best.0 {
+                    best = ((mx - x).abs(), i);
+                }
+            }
+            best.1
+        };
+        if !focused && self.input.pressed && r.contains(mx, my) {
+            let mut e = Edit::new(wid, value);
+            e.caret = caret_at(self, value);
+            e.anchor = Some(e.caret);
+            e.dragging = true;
+            self.ui.editing = Some(e);
         } else if focused {
-            let (mx, my) = self.input.mouse;
             if self.input.pressed && !r.contains(mx, my) {
                 done = self.ui.editing.take().map(|e| e.text);
+            } else if self.input.pressed {
+                let text = self.ui.editing.as_ref().map(|e| e.text.clone()).unwrap_or_default();
+                let at = caret_at(self, &text);
+                if let Some(e) = self.ui.editing.as_mut() {
+                    e.caret = at;
+                    e.anchor = Some(at);
+                    e.dragging = true;
+                }
+            } else if self.input.down {
+                let dragging = self.ui.editing.as_ref().map(|e| e.dragging).unwrap_or(false);
+                if dragging {
+                    let text = self.ui.editing.as_ref().map(|e| e.text.clone()).unwrap_or_default();
+                    let at = caret_at(self, &text);
+                    if let Some(e) = self.ui.editing.as_mut() {
+                        e.caret = at;
+                    }
+                }
+            } else if let Some(e) = self.ui.editing.as_mut() {
+                e.dragging = false;
             }
         }
+        let _ = clicked;
+        let mut copy: Option<String> = None;
         if let Some(edit) = self.ui.editing.as_mut().filter(|e| e.id == wid) {
             let mut chars: Vec<char> = edit.text.chars().collect();
+            // Replaces the selection (if any) with nothing and puts the caret where it was.
+            let cut = |edit: &mut Edit, chars: &mut Vec<char>| -> bool {
+                match edit.selection() {
+                    Some((a, b)) => {
+                        chars.drain(a..b);
+                        edit.caret = a;
+                        edit.anchor = None;
+                        true
+                    }
+                    None => false,
+                }
+            };
             for ch in self.input.typed.chars() {
-                if !ch.is_control() && chars.len() < 40 {
+                if ch.is_control() {
+                    continue;
+                }
+                cut(edit, &mut chars);
+                if chars.len() < 40 {
                     chars.insert(edit.caret.min(chars.len()), ch);
                     edit.caret += 1;
                 }
+                edit.anchor = None;
             }
-            if let Some((_, vk)) = self.input.key {
+            if let Some((mods, vk)) = self.input.key {
+                let ctrl = mods & 0b10 != 0;
+                let shift = mods & 0b100 != 0;
+                // Moves the caret; with Shift the selection grows, without it the selection goes away.
+                let go = |edit: &mut Edit, to: usize| {
+                    if shift {
+                        edit.anchor.get_or_insert(edit.caret);
+                    } else {
+                        edit.anchor = None;
+                    }
+                    edit.caret = to;
+                };
                 match vk {
-                    0x08 if edit.caret > 0 => {
-                        chars.remove(edit.caret - 1);
-                        edit.caret -= 1;
+                    0x08 => {
+                        if !cut(edit, &mut chars) && edit.caret > 0 {
+                            let from = if ctrl { word_start(&chars, edit.caret) } else { edit.caret - 1 };
+                            chars.drain(from..edit.caret);
+                            edit.caret = from;
+                        }
                     }
-                    0x2E if edit.caret < chars.len() => {
-                        chars.remove(edit.caret);
+                    0x2E => {
+                        if !cut(edit, &mut chars) && edit.caret < chars.len() {
+                            let to = if ctrl { word_end(&chars, edit.caret) } else { edit.caret + 1 };
+                            chars.drain(edit.caret..to);
+                        }
                     }
-                    0x25 => edit.caret = edit.caret.saturating_sub(1),
-                    0x27 => edit.caret = (edit.caret + 1).min(chars.len()),
-                    0x24 => edit.caret = 0,
-                    0x23 => edit.caret = chars.len(),
+                    0x25 => {
+                        let to = match edit.selection() {
+                            Some((a, _)) if !shift && !ctrl => a,
+                            _ if ctrl => word_start(&chars, edit.caret),
+                            _ => edit.caret.saturating_sub(1),
+                        };
+                        go(edit, to);
+                    }
+                    0x27 => {
+                        let to = match edit.selection() {
+                            Some((_, b)) if !shift && !ctrl => b,
+                            _ if ctrl => word_end(&chars, edit.caret),
+                            _ => (edit.caret + 1).min(chars.len()),
+                        };
+                        go(edit, to);
+                    }
+                    0x24 => go(edit, 0),
+                    0x23 => go(edit, chars.len()),
+                    // Ctrl+A selects everything, Ctrl+C copies, Ctrl+X cuts (Ctrl+V is the shell's: it types the clipboard).
+                    0x41 if ctrl => {
+                        edit.anchor = Some(0);
+                        edit.caret = chars.len();
+                    }
+                    0x43 | 0x58 if ctrl => {
+                        if let Some((a, b)) = edit.selection() {
+                            copy = Some(chars[a..b].iter().collect());
+                            if vk == 0x58 {
+                                cut(edit, &mut chars);
+                            }
+                        }
+                    }
                     0x0D => done = Some(chars.iter().collect()),
                     _ => {}
                 }
             }
+            edit.caret = edit.caret.min(chars.len());
             edit.text = chars.into_iter().collect();
             if done.is_some() {
                 self.ui.editing = None;
             }
+        }
+        if copy.is_some() {
+            self.out.copy = copy;
         }
 
         let editing = self.ui.editing.as_ref().filter(|e| e.id == wid);
@@ -826,6 +968,14 @@ impl Frame<'_> {
         }
         let label_color = if caret.is_some() { p.primary } else { p.on_surface_variant };
         self.text(label, r.x + 16.0, r.y + 15.0, 11.5, Weight::Regular, label_color, Align::Left);
+        if let Some((a, b)) = self.ui.editing.as_ref().filter(|e| e.id == wid).and_then(|e| e.selection()) {
+            let x = |n: usize| {
+                let before: String = shown.chars().take(n).collect();
+                r.x + 16.0 + self.cv.text_width(&before, 14.5, Weight::Regular)
+            };
+            let (x0, x1) = (x(a), x(b));
+            self.cv.fill_rrect(Rect::new(x0, r.y + 25.0, x1 - x0, 22.0), 4.0, p.primary_container);
+        }
         self.text(&shown, r.x + 16.0, r.y + 36.0, 14.5, Weight::Regular, p.on_surface, Align::Left);
         if let Some(c) = caret {
             let before: String = shown.chars().take(c).collect();

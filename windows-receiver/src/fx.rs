@@ -113,14 +113,18 @@ pub struct CompSet {
     pub makeup: Option<f32>,
 }
 
-/// The whole treatment as one setting: the rumble filter, the equalizer, the gate, the compressor and how much
-/// of the suppressor's work is kept (only the page's mode and the strong engine are left out).
+/// The whole treatment as one setting: the rumble filter, the equalizer, the gate, the compressor, how much
+/// of the suppressor's work is kept and the strong engine (only the page's mode is left out).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AllSet {
     /// How much of the suppressor's work is kept. Settings saved before this was kept have none (`None`:
     /// loading them leaves the strength as it is).
     #[serde(default)]
     pub strength: Option<f32>,
+    /// Whether the strong engine does the cleaning. Settings saved before this was kept, or by the light version
+    /// (which does not have it), have none: loading them leaves the engine as it is.
+    #[serde(default)]
+    pub deep: Option<bool>,
     pub high_pass: bool,
     pub high_pass_hz: f32,
     pub eq_on: bool,
@@ -132,11 +136,15 @@ pub struct AllSet {
 }
 
 impl AllSet {
-    /// The same setting (one saved before the strength was kept has none, so that is not compared).
+    /// The same setting (one saved before the strength was kept has none, so that is not compared; the strong
+    /// engine is not compared either where this version does not have it).
     pub fn same_as(&self, now: &AllSet) -> bool {
         let mut saved = self.clone();
         if saved.strength.is_none() {
             saved.strength = now.strength;
+        }
+        if saved.deep.is_none() || !cfg!(feature = "deep") {
+            saved.deep = now.deep;
         }
         saved == *now
     }
@@ -631,6 +639,7 @@ impl Fx {
     pub fn all_set(&self) -> AllSet {
         AllSet {
             strength: Some(self.strength),
+            deep: if cfg!(feature = "deep") { Some(self.deep) } else { None },
             high_pass: self.high_pass,
             high_pass_hz: self.high_pass_hz,
             eq_on: self.eq_on,
@@ -645,6 +654,10 @@ impl Fx {
     fn apply_all(&mut self, s: &AllSet) {
         if let Some(v) = s.strength {
             self.strength = v;
+        }
+        // The light version has no strong engine: a setting saved with it keeps the engine as it is here.
+        if let (Some(v), true) = (s.deep, cfg!(feature = "deep")) {
+            self.deep = v;
         }
         self.high_pass = s.high_pass;
         self.high_pass_hz = s.high_pass_hz;
@@ -699,8 +712,8 @@ impl Fx {
             Part::All => {
                 let now = self.all_set();
                 let ready = (0..PRESETS.len()).position(|i| {
-                    // A ready-made one leaves the strength alone, so the same strength is given to it here.
-                    let mut f = Fx { strength: self.strength, ..Fx::default() };
+                    // A ready-made one leaves the strength and the engine alone, so the same ones are given to it here.
+                    let mut f = Fx { strength: self.strength, deep: self.deep, ..Fx::default() };
                     f.preset(i as u8);
                     f.all_set() == now
                 });
@@ -1508,6 +1521,30 @@ mod tests {
         assert!(fx.deep);
         let json = serde_json::to_string(&fx).unwrap();
         assert!(serde_json::from_str::<Fx>(&json).unwrap().deep);
+    }
+
+    #[test]
+    fn a_saved_setting_keeps_the_strong_engine_where_there_is_one() {
+        let mut fx = Fx::default();
+        fx.apply(FxSet::Deep(true));
+        fx.apply(FxSet::Save(Part::All));
+        let saved = fx.saved.all[0].set.clone();
+        assert_eq!(saved.deep.is_some(), cfg!(feature = "deep"));
+        // The light version does not have the engine: a setting that came with it still matches there.
+        let mut other = saved.clone();
+        other.deep = Some(!saved.deep.unwrap_or(false));
+        assert_eq!(other.same_as(&fx.all_set()), !cfg!(feature = "deep"));
+        // One saved without it (before, or by the light version) leaves the engine as it is.
+        let mut without = saved.clone();
+        without.deep = None;
+        fx.deep = false;
+        fx.apply_all(&without);
+        assert!(!fx.deep);
+        if cfg!(feature = "deep") {
+            fx.apply_all(&saved);
+            assert!(fx.deep, "saved with the engine on");
+        }
+        assert!(without.same_as(&fx.all_set()));
     }
 
     #[test]

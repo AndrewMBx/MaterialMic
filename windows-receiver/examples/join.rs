@@ -46,6 +46,7 @@ fn snapshot(connected: bool) -> Snapshot {
             error: false,
         },
         monitor: Monitor { enabled: false, device: String::new(), volume: 1.0, error: false },
+        phone_stats: Vec::new(),
         phones: vec![("a".into(), "Galaxy S20 FE".into()), ("b".into(), "Redmi Note 12".into())],
         nearby: vec!["a".into()],
         trying: None,

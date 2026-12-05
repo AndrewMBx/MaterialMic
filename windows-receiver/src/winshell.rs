@@ -1566,6 +1566,7 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     win.input.wheel = 0.0;
     win.input.escape = false;
     win.input.tab = 0;
+    win.input.arrow = (0, 0);
     win.input.activate = false;
     win.input.key = None;
     win.input.typed.clear();
@@ -1602,6 +1603,9 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     }
     if out.close_menu {
         unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+    }
+    if let Some(text) = out.copy.take() {
+        set_clipboard_text(&text);
     }
     if !out.actions.is_empty() {
         for action in out.actions {
@@ -2379,9 +2383,23 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let vk = wparam as u32;
             let editing = with_shell(|sh| sh.win.as_ref().map(|w| w.ui.editing())).flatten().unwrap_or(false);
-            if editing && matches!(vk, 0x08 | 0x2E | 0x25 | 0x27 | 0x24 | 0x23 | 0x0D) {
-                with_shell(|sh| pump(sh, false, |i| i.key = Some((0, vk))));
-                return 0;
+            if editing {
+                let mods = modifiers_now();
+                // Ctrl+V types what is on the clipboard; Ctrl+A, C and X (selecting, copying, cutting) go to the field.
+                if vk == 0x56 && mods & 0b10 != 0 {
+                    if let Some(text) = clipboard_text() {
+                        with_shell(|sh| pump(sh, false, |i| i.typed.push_str(&text)));
+                    }
+                    return 0;
+                }
+                // Up and Down have nothing to do in a one-line field, and must not take the focus away from it.
+                if matches!(vk, 0x26 | 0x28) {
+                    return 0;
+                }
+                if matches!(vk, 0x08 | 0x2E | 0x25 | 0x27 | 0x24 | 0x23 | 0x0D) || (matches!(vk, 0x41 | 0x43 | 0x58) && mods & 0b10 != 0) {
+                    with_shell(|sh| pump(sh, false, |i| i.key = Some((mods & 0b110, vk))));
+                    return 0;
+                }
             }
             if vk == VK_ESCAPE {
                 with_shell(|sh| pump(sh, false, |i| i.escape = true));
@@ -2401,6 +2419,17 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     let mods = modifiers_now();
                     with_shell(|sh| pump(sh, false, |i| i.key = Some((mods, vk))));
                 }
+                return 0;
+            }
+            // The arrow keys move the keyboard focus toward what is nearest in that direction.
+            if matches!(vk, 0x25..=0x28) && modifiers_now() & 0b1011 == 0 {
+                let dir = match vk {
+                    0x25 => (-1, 0),
+                    0x26 => (0, -1),
+                    0x27 => (1, 0),
+                    _ => (0, 1),
+                };
+                with_shell(|sh| pump(sh, false, |i| i.arrow = dir));
                 return 0;
             }
             // Tab (Shift+Tab backwards) moves the keyboard focus, Enter or Space activates it.
@@ -2526,5 +2555,58 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         }
         WM_DESTROY => 0,
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// The text on the clipboard, if there is any (one line: line breaks and other control characters are dropped).
+fn clipboard_text() -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(null_mut()) == 0 {
+            return None;
+        }
+        let mut text = None;
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        if !handle.is_null() {
+            let ptr = GlobalLock(handle) as *const u16;
+            if !ptr.is_null() {
+                let mut len = 0;
+                while *ptr.add(len) != 0 && len < 4096 {
+                    len += 1;
+                }
+                let wide = std::slice::from_raw_parts(ptr, len);
+                text = Some(String::from_utf16_lossy(wide).chars().filter(|c| !c.is_control()).collect::<String>());
+                GlobalUnlock(handle);
+            }
+        }
+        CloseClipboard();
+        text
+    }
+}
+
+/// Puts `text` on the clipboard.
+fn set_clipboard_text(text: &str) {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    const CF_UNICODETEXT: u32 = 13;
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        if OpenClipboard(null_mut()) == 0 {
+            return;
+        }
+        EmptyClipboard();
+        let mem = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+        if !mem.is_null() {
+            let dest = GlobalLock(mem) as *mut u16;
+            if !dest.is_null() {
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), dest, wide.len());
+                GlobalUnlock(mem);
+                // The clipboard owns the memory from here on.
+                SetClipboardData(CF_UNICODETEXT, mem);
+            }
+        }
+        CloseClipboard();
     }
 }

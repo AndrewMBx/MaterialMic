@@ -159,6 +159,8 @@ pub struct Snapshot {
     pub monitor: Monitor,
     /// Paired phones: (id, name), the most used first.
     pub phones: Vec<(String, String)>,
+    /// For each paired phone: its id, how many times it connected and when last (seconds since 1970, 0 if never).
+    pub phone_stats: Vec<(String, u32, u64)>,
     /// Ids of the paired phones that are ready to be called from the PC.
     pub nearby: Vec<String>,
     /// The phone being asked to connect, and one that did not answer.
@@ -557,6 +559,7 @@ impl App {
                 error: status.monitor_error.is_some(),
             },
             phones: self.server.store.phones().iter().map(|p| (p.id.clone(), p.name.clone())).collect(),
+            phone_stats: self.server.store.phones().iter().map(|p| (p.id.clone(), p.uses, p.last_used)).collect(),
             nearby: if self.demo.is_some() { self.server.store.phones().iter().map(|p| p.id.clone()).collect() } else { self.wake.nearby() },
             trying: match self.wake.state() {
                 WakeState::Trying(id) => Some(id),

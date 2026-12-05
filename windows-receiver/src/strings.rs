@@ -201,6 +201,15 @@ pub struct Strings {
     pub tray_quit: &'static str,
     pub connected: &'static str,
     pub paired: &'static str,
+    /// "Last connection" and how long ago ("{}" is the number), then how many times it connected.
+    pub last_connection: &'static str,
+    pub ago_now: &'static str,
+    pub ago_min: &'static str,
+    pub ago_hour: &'static str,
+    pub ago_day: &'static str,
+    pub ago_month: &'static str,
+    pub connections_one: &'static str,
+    pub connections_many: &'static str,
     pub prefs: &'static str,
     pub shortcut: &'static str,
     pub shortcut_press: &'static str,
@@ -379,7 +388,7 @@ pub static PT: Strings = Strings {
     preset_rename: "Renomear este ajuste",
     rename_title: "Renomear ajuste",
     name_title: "Dê um nome ao ajuste",
-    preset_update: "Atualizar com o que está agora",
+    preset_update: "Salvar por cima com o ajuste atual",
     rename_label: "Nome",
     rename_cancel: "Cancelar",
     rename_save: "Salvar",
@@ -485,6 +494,14 @@ pub static PT: Strings = Strings {
     tray_quit: "Sair",
     connected: "Conectado",
     paired: "Pareado",
+    last_connection: "Última conexão",
+    ago_now: "agora há pouco",
+    ago_min: "há {} min",
+    ago_hour: "há {} h",
+    ago_day: "há {} d",
+    ago_month: "há {} meses",
+    connections_one: "1 conexão",
+    connections_many: "{} conexões",
     prefs: "Preferências",
     shortcut: "Atalho para silenciar",
     shortcut_press: "Pressione as teclas…",
@@ -663,7 +680,7 @@ pub static EN: Strings = Strings {
     preset_rename: "Rename this setting",
     rename_title: "Rename setting",
     name_title: "Name this setting",
-    preset_update: "Update with what is set now",
+    preset_update: "Overwrite with the current setting",
     rename_label: "Name",
     rename_cancel: "Cancel",
     rename_save: "Save",
@@ -769,6 +786,14 @@ pub static EN: Strings = Strings {
     tray_quit: "Quit",
     connected: "Connected",
     paired: "Paired",
+    last_connection: "Last connection",
+    ago_now: "just now",
+    ago_min: "{} min ago",
+    ago_hour: "{} h ago",
+    ago_day: "{} d ago",
+    ago_month: "{} months ago",
+    connections_one: "1 connection",
+    connections_many: "{} connections",
     prefs: "Preferences",
     shortcut: "Mute shortcut",
     shortcut_press: "Press the keys…",
@@ -855,5 +880,42 @@ pub fn for_language(tag: &str) -> &'static Strings {
         &PT
     } else {
         &EN
+    }
+}
+
+impl Strings {
+    /// "3 h ago" for a moment `secs` seconds ago.
+    pub fn ago(&self, secs: u64) -> String {
+        let (template, n) = match secs {
+            0..=59 => return self.ago_now.to_string(),
+            60..=3599 => (self.ago_min, secs / 60),
+            3600..=172_799 => (self.ago_hour, secs / 3600),
+            172_800..=5_183_999 => (self.ago_day, secs / 86_400),
+            _ => (self.ago_month, secs / 2_592_000),
+        };
+        template.replace("{}", &n.to_string())
+    }
+
+    /// "12 connections".
+    pub fn connections(&self, n: u32) -> String {
+        if n == 1 { self.connections_one.to_string() } else { self.connections_many.replace("{}", &n.to_string()) }
+    }
+}
+
+#[cfg(test)]
+mod ago_tests {
+    use super::*;
+
+    #[test]
+    fn how_long_ago_is_said_in_the_biggest_fitting_unit() {
+        let s = for_language("pt-BR");
+        assert_eq!(s.ago(10), "agora há pouco");
+        assert_eq!(s.ago(5 * 60), "há 5 min");
+        assert_eq!(s.ago(3 * 3600 + 5), "há 3 h");
+        assert_eq!(s.ago(3 * 86_400), "há 3 d");
+        assert_eq!(s.ago(90 * 86_400), "há 3 meses");
+        assert_eq!(s.connections(1), "1 conexão");
+        assert_eq!(s.connections(12), "12 conexões");
+        assert_eq!(for_language("en-US").ago(2 * 3600), "2 h ago");
     }
 }

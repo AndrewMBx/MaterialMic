@@ -1230,6 +1230,42 @@ fn tab_moves_a_focus_ring_and_enter_activates_what_has_it() {
 }
 
 #[test]
+fn the_arrow_keys_move_the_focus_ring_toward_what_is_nearest() {
+    let mut screen = Screen::new(demo_snapshot());
+    settle(&mut screen);
+    let pixels = |screen: &Screen| screen.cv.pixmap().data().to_vec();
+    let plain = pixels(&screen);
+    let mut arrow = |screen: &mut Screen, dir: (i8, i8)| {
+        screen.frame(Input { arrow: dir, mouse: (5.0, 300.0), ..Input::default() });
+        settle(screen);
+        pixels(screen)
+    };
+    // The first arrow lands somewhere (the ring shows up).
+    let first = arrow(&mut screen, (1, 0));
+    assert!(first != plain, "no focus ring after the first arrow");
+    // Down moves it somewhere else; Up moves it again; Left and Right too (the ring never stays still while
+    // there is something in that direction, and never disappears).
+    let down = arrow(&mut screen, (0, 1));
+    assert!(down != first, "Down did not move the ring");
+    save(&screen, "focus_arrows");
+    let up = arrow(&mut screen, (0, -1));
+    assert!(up != down, "Up did not move the ring");
+    assert!(up != plain);
+    let mut seen = vec![up.clone()];
+    for dir in [(1, 0), (0, 1), (-1, 0), (0, 1), (0, 1)] {
+        let now = arrow(&mut screen, dir);
+        assert!(now != plain, "the ring went away");
+        seen.push(now);
+    }
+    assert!(seen.windows(2).any(|w| w[0] != w[1]), "the ring never moved");
+    // Enter on the one that has the focus does what a click does.
+    let before = pixels(&screen);
+    let actions = screen.frame(Input { activate: true, mouse: (5.0, 300.0), ..Input::default() });
+    settle(&mut screen);
+    assert!(!actions.is_empty() || pixels(&screen) != before, "Enter did nothing");
+}
+
+#[test]
 fn nothing_behind_a_dialog_gets_the_keyboard_focus() {
     let mut snap = demo_snapshot();
     snap.phones = vec![("id1".into(), "Galaxy".into())];
@@ -1461,4 +1497,75 @@ fn the_update_buttons_and_choice_send_their_actions() {
     settle(&mut screen);
     let got = screen.click((546.0, 346.0));
     assert!(got.iter().any(|a| matches!(a, Action::UpdateCheck)), "the button looks for a new version: {got:?}");
+}
+
+/// A key with modifiers (2 Ctrl, 4 Shift) in the naming window's field.
+fn key_in_field(screen: &mut Screen, mods: u32, vk: u32) -> materialmic::ui::FrameOut {
+    screen.now += 200;
+    let input = Input { mouse: (5.0, 300.0), key: Some((mods, vk)), now_ms: screen.now, dt: 0.2, ..Input::default() };
+    screen.ui.frame(&mut screen.cv, &screen.snap, &input)
+}
+
+#[test]
+fn text_fields_select_copy_cut_and_jump_by_words() {
+    let mut screen = Screen::new(demo_snapshot());
+    screen.ui.open_name_dialog_for_tests("one two three");
+    settle(&mut screen);
+    save(&screen, "field_start");
+    // Ctrl+A then Ctrl+C: the whole text goes to the clipboard.
+    key_in_field(&mut screen, 0b10, 0x41);
+    save(&screen, "field_selected");
+    let out = key_in_field(&mut screen, 0b10, 0x43);
+    assert_eq!(out.copy.as_deref(), Some("one two three"));
+    // Typing over a selection replaces it.
+    screen.frame(Input { typed: "x".into(), ..Input::default() });
+    let out = key_in_field(&mut screen, 0b10, 0x41);
+    assert!(out.copy.is_none(), "Ctrl+A alone copies nothing");
+    assert_eq!(key_in_field(&mut screen, 0b10, 0x43).copy.as_deref(), Some("x"));
+    // Back to the three words: Ctrl+Backspace takes the last word, Shift+Left selects letters, Ctrl+X cuts them.
+    key_in_field(&mut screen, 0, 0x08);
+    screen.frame(Input { typed: "one two three".into(), ..Input::default() });
+    key_in_field(&mut screen, 0b10, 0x08);
+    key_in_field(&mut screen, 0b10, 0x41);
+    assert_eq!(key_in_field(&mut screen, 0b10, 0x43).copy.as_deref(), Some("one two "));
+    key_in_field(&mut screen, 0, 0x23); // End
+    key_in_field(&mut screen, 0b100, 0x25); // Shift+Left
+    key_in_field(&mut screen, 0b100, 0x25);
+    let out = key_in_field(&mut screen, 0b10, 0x58);
+    assert_eq!(out.copy.as_deref(), Some("o "));
+    key_in_field(&mut screen, 0b10, 0x41);
+    assert_eq!(key_in_field(&mut screen, 0b10, 0x43).copy.as_deref(), Some("one tw"));
+    // Ctrl+Left jumps a word, Shift+Home selects to the start.
+    key_in_field(&mut screen, 0, 0x23);
+    key_in_field(&mut screen, 0b10, 0x25);
+    key_in_field(&mut screen, 0b100, 0x24);
+    assert_eq!(key_in_field(&mut screen, 0b10, 0x43).copy.as_deref(), Some("one "));
+    save(&screen, "field_selection");
+}
+
+#[test]
+fn a_click_in_a_text_field_puts_the_caret_there() {
+    let mut screen = Screen::new(demo_snapshot());
+    screen.ui.open_name_dialog_for_tests("abcdef");
+    settle(&mut screen);
+    // The field starts where the dialog does; a click at its far left puts the caret before the first letter.
+    let at = (DEFAULT_SIZE.0 / 2.0 - 180.0 + 24.0 + 17.0, DEFAULT_SIZE.1 / 2.0 - 107.0 + 64.0 + 36.0);
+    screen.click(at);
+    screen.frame(Input { typed: "X".into(), ..Input::default() });
+    key_in_field(&mut screen, 0b10, 0x41);
+    assert_eq!(key_in_field(&mut screen, 0b10, 0x43).copy.as_deref(), Some("Xabcdef"));
+}
+
+#[test]
+fn the_phones_list_says_when_each_phone_connected_last() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.phones = vec![("id1".into(), "Galaxy".into()), ("id2".into(), "Pixel".into()), ("id3".into(), "Old tablet".into())];
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    snap.phone_stats = vec![("id1".into(), 12, now - 3 * 3600), ("id2".into(), 1, now - 5 * 86_400), ("id3".into(), 0, 0)];
+    snap.nearby = vec!["id1".into()];
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    save(&screen, "phones_last_seen");
 }
