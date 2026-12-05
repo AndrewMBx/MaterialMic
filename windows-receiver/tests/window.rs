@@ -1569,3 +1569,20 @@ fn the_phones_list_says_when_each_phone_connected_last() {
     settle(&mut screen);
     save(&screen, "phones_last_seen");
 }
+
+#[test]
+fn the_simple_page_shows_the_equalizer_as_bars_or_as_a_graph() {
+    for (dark, name) in [(false, "light"), (true, "dark")] {
+        let mut snap = demo_snapshot();
+        snap.prefs.fx.high_pass = true;
+        let mut screen = Screen::sized(snap, DEFAULT_SIZE, dark);
+        screen.ui.set_page_for_tests(1);
+        settle(&mut screen);
+        let bars = screen.cv.pixmap().data().to_vec();
+        save(&screen, &format!("simple_eq_bars_{name}"));
+        screen.ui.set_eq_graph_view_for_tests(true);
+        settle(&mut screen);
+        assert!(screen.cv.pixmap().data() != &bars[..], "the graph did not replace the bars");
+        save(&screen, &format!("simple_eq_graph_{name}"));
+    }
+}

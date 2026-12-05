@@ -329,11 +329,19 @@ impl Frame<'_> {
         self.card(eq_card);
         self.card(fx_card);
 
-        // The equalizer: five sliders with names.
+        // The equalizer: five sliders with names, or the graph (the same bands, seen as a curve).
         self.text(t.eq_title, eq_card.x + 20.0, eq_card.y + 28.0, 15.0, Weight::Semi, p.on_surface, Align::Left);
         let standard = fx.is_standard_layout();
-        if standard {
-            let flat = Rect::new(eq_card.right() - 16.0 - 74.0, eq_card.y + 12.0, 74.0, 32.0);
+        let seg = Rect::new(eq_card.right() - 16.0 - 116.0, eq_card.y + 12.0, 116.0, 32.0);
+        if let Some(i) = self.segmented("eq-view", seg, t.eq_view, self.ui.eq_graph_view as usize, true) {
+            self.ui.eq_graph_view = i == 1;
+        }
+        if self.ui.eq_graph_view {
+            let g = Rect::new(eq_card.x + 42.0, eq_card.y + 62.0, eq_card.w - 42.0 - 18.0, (eq_card.h - 62.0 - 34.0).max(40.0));
+            self.eq_graph(g, fx);
+            self.tip(id("eq-graph-tip"), Rect::new(g.x, g.y - 6.0, g.w, 6.0), t.eq_hint);
+        } else if standard {
+            let flat = Rect::new(seg.x - 8.0 - 74.0, eq_card.y + 12.0, 74.0, 32.0);
             if fx.bands.iter().any(|b| b.gain.abs() > 0.05) && self.text_button("eq-flat", flat, t.eq_flat) {
                 push(self, FxSet::EqFlat);
             }
@@ -591,51 +599,13 @@ impl Frame<'_> {
 
     // ----- the equalizer -----------------------------------------------------------------------
 
-    fn eq_tab(&mut self, panel: Rect, fx: &Fx) {
+    /// The graph of the equalizer: grid, the spectrum of the sound, the curve, and the points that make,
+    /// move and remove bands. Returns the bands as they are shown now (what the mouse has just set wins).
+    fn eq_graph(&mut self, g: Rect, fx: &Fx) -> Vec<Band> {
         let t = self.s;
         let p = self.pal;
-        let strip_h = 120.0;
-        let graph_card = Rect::new(panel.x, panel.y, panel.w, (panel.h - strip_h - 10.0).max(120.0));
-        let strip = Rect::new(panel.x, graph_card.bottom() + 10.0, panel.w, strip_h);
-        self.card(graph_card);
-        self.card(strip);
         self.ui.spectrum_wanted = true;
         self.ui.eq_sel = self.ui.eq_sel.min(fx.bands.len().saturating_sub(1));
-
-        // The line above the graph: how to use it, and the two automatic things.
-        let top_row = graph_card.y + 8.0;
-        let hint = self.cv.fit(t.eq_hint, graph_card.w * 0.4, 12.5, Weight::Regular);
-        self.text(&hint, graph_card.x + 20.0, top_row + 14.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
-        let mut rx = graph_card.right() - 14.0;
-        let touched = !fx.is_standard_layout() || fx.bands.iter().any(|b| b.gain.abs() > 0.05);
-        if touched {
-            let w = self.cv.text_width(t.band_default, 13.5, Weight::Semi) + 28.0;
-            rx -= w;
-            if self.text_button("eq-standard-adv", Rect::new(rx, top_row, w, 28.0), t.band_default) {
-                push(self, FxSet::EqStandard);
-            }
-            rx -= 6.0;
-        }
-        {
-            let connected = self.snap.phone.is_some();
-            let busy = self.snap.stats.calib_left_ms > 0;
-            let label = if busy { format!("{} {}", t.voice_speak, (self.snap.stats.calib_left_ms as f32 / 1000.0).ceil()) } else { t.my_voice.to_string() };
-            let w = self.cv.text_width(&label, 13.5, Weight::Semi) + 28.0 + 22.0;
-            rx -= w;
-            let r = Rect::new(rx, top_row, w, 28.0);
-            let pill = self.pill("eq-voice", r, busy, connected && !busy);
-            let fg = if connected { self.pill_fg(pill.t) } else { with_alpha(self.pill_fg(pill.t), 110) };
-            self.tile_icon(TileIcon::Magic, pill.rect.x + 18.0, pill.rect.cy(), 16.0, fg, pill.t);
-            self.text(&label, pill.rect.x + 32.0, pill.rect.cy(), 13.0, Weight::Semi, fg, Align::Left);
-            self.tip(id("eq-voice-tip"), r, if connected { t.voice_hint } else { t.voice_need_phone });
-            if pill.clicked && connected && !busy {
-                self.out.actions.push(Action::VoiceCalibrate);
-            }
-            rx -= 6.0;
-        }
-        self.presets_button(Part::Eq, rx, top_row, fx, 150.0);
-
-        let g = Rect::new(graph_card.x + 46.0, graph_card.y + 44.0, graph_card.w - 46.0 - 22.0, (graph_card.h - 44.0 - 30.0).max(40.0));
         let fx_of = |hz: f32| g.x + (hz / 20.0).ln() / std::f32::consts::LN_2 / OCTAVES * g.w;
         let fy_of = |db: f32| g.cy() - db / GRAPH_DB * g.h / 2.0;
         let hz_of = |x: f32| 20.0 * 2f32.powf(((x - g.x) / g.w).clamp(0.0, 1.0) * OCTAVES);
@@ -663,7 +633,10 @@ impl Frame<'_> {
             let x = fx_of(hz);
             self.cv.line(x, g.y, x, g.bottom(), 1.0, grid);
             let label = if hz >= 1000.0 { format!("{}k", hz / 1000.0) } else { format!("{hz}") };
-            self.text(&label, x, g.bottom() + 16.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Center);
+            // A narrow graph names only some of them.
+            if g.w >= 420.0 || [100.0f32, 1000.0, 10000.0].contains(&hz) {
+                self.text(&label, x, g.bottom() + 16.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Center);
+            }
         }
         for db in [-12.0f32, -6.0, 0.0, 6.0, 12.0] {
             let y = fy_of(db);
@@ -699,8 +672,8 @@ impl Frame<'_> {
             self.cv.stroke_poly(&line, 1.4, with_alpha(p.on_surface_variant, 150));
         }
 
-        // The curve the equalizer makes (the rumble filter included).
-        let shown = Fx { bands: bands.clone(), ..fx.clone() };
+        // The curve the bands make; the rumble filter is drawn apart (dashed), so a flat equalizer looks flat.
+        let shown = Fx { bands: bands.clone(), high_pass: false, ..fx.clone() };
         let steps = 140;
         let mut curve: Vec<(f32, f32)> = Vec::with_capacity(steps + 1);
         for k in 0..=steps {
@@ -711,6 +684,27 @@ impl Frame<'_> {
         area.push((g.right(), fy_of(0.0)));
         area.push((g.x, fy_of(0.0)));
         self.cv.fill_poly(&area, with_alpha(p.primary, 26));
+        if fx.high_pass {
+            let rumble = Fx { eq_on: false, high_pass: true, ..fx.clone() };
+            let pts: Vec<(f32, f32, f32)> = (0..=steps)
+                .map(|k| {
+                    let hz = 20.0 * 1000f32.powf(k as f32 / steps as f32);
+                    let db = fx::curve_db(&rumble, hz).clamp(-GRAPH_DB, GRAPH_DB);
+                    (fx_of(hz), fy_of(db), db)
+                })
+                .collect();
+            let color = with_alpha(p.on_surface_variant, 200);
+            // Dashes: two steps drawn, two skipped; nothing where it does not change the sound.
+            for (i, w) in pts.windows(2).enumerate() {
+                if (i / 2) % 2 == 0 && w[0].2 < -0.25 {
+                    self.cv.line(w[0].0, w[0].1, w[1].0, w[1].1, 2.0, color);
+                }
+            }
+            let label = self.cv.fit(t.fx_highpass, g.w * 0.45, 11.5, Weight::Regular);
+            self.cv.line(g.x + 10.0, g.y + 12.0, g.x + 18.0, g.y + 12.0, 2.0, color);
+            self.cv.line(g.x + 22.0, g.y + 12.0, g.x + 30.0, g.y + 12.0, 2.0, color);
+            self.text(&label, g.x + 36.0, g.y + 12.0, 11.5, Weight::Regular, p.on_surface_variant, Align::Left);
+        }
         // The band being edited, alone.
         if let Some(b) = bands.get(self.ui.eq_sel).filter(|b| b.on) {
             let mut one: Vec<(f32, f32)> = Vec::with_capacity(steps + 1);
@@ -828,6 +822,55 @@ impl Frame<'_> {
             self.cv.fill_circle(x, y, r - 2.0, fill);
             self.text(&format!("{}", i + 1), x, y, 9.5, Weight::Semi, lerp(p.on_primary_container, p.on_primary, sel_t), Align::Center);
         }
+        bands
+    }
+
+    fn eq_tab(&mut self, panel: Rect, fx: &Fx) {
+        let t = self.s;
+        let p = self.pal;
+        let strip_h = 120.0;
+        let graph_card = Rect::new(panel.x, panel.y, panel.w, (panel.h - strip_h - 10.0).max(120.0));
+        let strip = Rect::new(panel.x, graph_card.bottom() + 10.0, panel.w, strip_h);
+        self.card(graph_card);
+        self.card(strip);
+        self.ui.spectrum_wanted = true;
+        self.ui.eq_sel = self.ui.eq_sel.min(fx.bands.len().saturating_sub(1));
+
+        // The line above the graph: how to use it, and the two automatic things.
+        let top_row = graph_card.y + 8.0;
+        let hint = self.cv.fit(t.eq_hint, graph_card.w * 0.4, 12.5, Weight::Regular);
+        self.text(&hint, graph_card.x + 20.0, top_row + 14.0, 12.5, Weight::Regular, p.on_surface_variant, Align::Left);
+        let mut rx = graph_card.right() - 14.0;
+        let touched = !fx.is_standard_layout() || fx.bands.iter().any(|b| b.gain.abs() > 0.05);
+        if touched {
+            let w = self.cv.text_width(t.band_default, 13.5, Weight::Semi) + 28.0;
+            rx -= w;
+            if self.text_button("eq-standard-adv", Rect::new(rx, top_row, w, 28.0), t.band_default) {
+                push(self, FxSet::EqStandard);
+            }
+            rx -= 6.0;
+        }
+        {
+            let connected = self.snap.phone.is_some();
+            let busy = self.snap.stats.calib_left_ms > 0;
+            let label = if busy { format!("{} {}", t.voice_speak, (self.snap.stats.calib_left_ms as f32 / 1000.0).ceil()) } else { t.my_voice.to_string() };
+            let w = self.cv.text_width(&label, 13.5, Weight::Semi) + 28.0 + 22.0;
+            rx -= w;
+            let r = Rect::new(rx, top_row, w, 28.0);
+            let pill = self.pill("eq-voice", r, busy, connected && !busy);
+            let fg = if connected { self.pill_fg(pill.t) } else { with_alpha(self.pill_fg(pill.t), 110) };
+            self.tile_icon(TileIcon::Magic, pill.rect.x + 18.0, pill.rect.cy(), 16.0, fg, pill.t);
+            self.text(&label, pill.rect.x + 32.0, pill.rect.cy(), 13.0, Weight::Semi, fg, Align::Left);
+            self.tip(id("eq-voice-tip"), r, if connected { t.voice_hint } else { t.voice_need_phone });
+            if pill.clicked && connected && !busy {
+                self.out.actions.push(Action::VoiceCalibrate);
+            }
+            rx -= 6.0;
+        }
+        self.presets_button(Part::Eq, rx, top_row, fx, 150.0);
+
+        let g = Rect::new(graph_card.x + 46.0, graph_card.y + 44.0, graph_card.w - 46.0 - 22.0, (graph_card.h - 44.0 - 30.0).max(40.0));
+        let bands = self.eq_graph(g, fx);
 
         // --- the band being edited
         let pad = 16.0;

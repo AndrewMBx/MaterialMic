@@ -264,6 +264,8 @@ pub struct Ui {
     trans: Option<Trans>,
     /// Whether the audio page is in its advanced mode (changes when the switch is clicked).
     adv_shown: bool,
+    /// The simple page shows the equalizer as a graph (true) or as five sliders.
+    eq_graph_view: bool,
     adv_init: bool,
     /// A band was just added and has not reached the settings yet: until then it is not missing.
     eq_wait_until: u64,
@@ -470,6 +472,7 @@ impl Ui {
             drawn_key: None,
             trans: None,
             adv_shown: false,
+            eq_graph_view: false,
             adv_init: false,
             eq_wait_until: 0,
             spectrum_wanted: false,
@@ -650,6 +653,10 @@ impl Ui {
 
     pub fn set_page_for_tests(&mut self, page: u8) {
         self.page = page;
+    }
+
+    pub fn set_eq_graph_view_for_tests(&mut self, graph: bool) {
+        self.eq_graph_view = graph;
     }
 
     pub fn set_audio_tab_for_tests(&mut self, tab: u8) {

@@ -21,6 +21,10 @@ Windows app share one version number.
 - Keyboard: the arrow keys move the focus toward the nearest control in that direction (Tab still works; Enter or
   Space activates).
 - The list of phones shows when each one connected last and how many times.
+- The simple page can show the equalizer as a graph too (switch **Bars | Curve** on its card); the same bands,
+  with points to drag.
+- In the equalizer graph the rumble filter is a dashed line apart from the bands' curve, so a flat equalizer
+  looks flat.
 - When the phone asks to pair, the window comes to the front.
 - Pressing **Undo** in the "phone forgotten" notice no longer closes the phones list under it.
 - Fixed a crash in the drawing code when the window had been frozen for a while (animations now advance at most
