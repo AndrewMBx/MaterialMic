@@ -7,6 +7,21 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+### Windows
+- Settings you save (presets) now keep the noise-removal strength too, not only the equalizer, gate and
+  compressor. Old saved ones without it still load.
+- Saving a setting asks for its name (free text, up to 32 characters, shown exactly as typed) instead of
+  "My setting N". The pencil renames it later.
+- A saved setting can be updated with the new **Update** icon in its row (it keeps the name).
+- When the phone asks to pair, the window comes to the front.
+- Pressing **Undo** in the "phone forgotten" notice no longer closes the phones list under it.
+- Fixed a crash in the drawing code when the window had been frozen for a while (animations now advance at most
+  0.1 s per frame).
+
+### Android
+- The notification now has the highest priority (still silent). Its channel is new, so the old notification
+  settings do not carry over.
+
 ## [0.1.0-rc3] - 2026-12-04
 
 ### Release process

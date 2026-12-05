@@ -121,7 +121,8 @@ impl Frame<'_> {
             Part::All => (t.presets.to_vec(), "presets-all"),
         };
         let saved = fx.saved.names(part);
-        let mine = |n: &str| format!("{} {}", t.preset_mine, n);
+        // A number is the name it got when saved ("My setting 3"); a name of the person's own shows as it is.
+        let mine = |n: &str| if n.parse::<u32>().is_ok() { format!("{} {}", t.preset_mine, n) } else { n.to_string() };
         let current = fx.current(part);
         let label = match current {
             Some(Which::Ready(i)) => names[i].to_string(),

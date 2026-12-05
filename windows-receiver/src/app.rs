@@ -21,11 +21,18 @@ struct Pending {
 pub struct PairingUi {
     pending: Mutex<Option<Pending>>,
     console: bool,
+    /// Called when a phone asks to pair, so the window can come to the front.
+    ask_hook: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl PairingUi {
     pub fn new(console: bool) -> Arc<Self> {
-        Arc::new(Self { pending: Mutex::new(None), console })
+        Arc::new(Self { pending: Mutex::new(None), console, ask_hook: Mutex::new(None) })
+    }
+
+    /// Calls `hook` whenever a phone asks to pair (the person has to answer, so the window is brought forward).
+    pub fn on_ask(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.ask_hook.lock().unwrap() = Some(Box::new(hook));
     }
 
     /// The pairing the window should ask about, if any: (phone name, code).
@@ -55,6 +62,9 @@ impl Ui for PairingUi {
         let (tx, rx) = mpsc::channel();
         *self.pending.lock().unwrap() =
             Some(Pending { phone_name: phone_name.into(), code: code.into(), answer: tx });
+        if let Some(hook) = &*self.ask_hook.lock().unwrap() {
+            hook();
+        }
         if self.console {
             if code.is_empty() {
                 println!("\nPairing with \"{phone_name}\" (it read the code on screen). Type y and press Enter to accept (n to refuse).");

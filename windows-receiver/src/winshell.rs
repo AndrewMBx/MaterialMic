@@ -525,6 +525,10 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
         app.server.controller.on_link_change(move |connected| {
             PostMessageW(tray_id as HWND, WM_LINK_CHANGED, connected as usize, 0);
         });
+        // A phone asking to pair needs an answer: the window comes forward (or opens, from the tray).
+        app.ui.on_ask(move || {
+            PostMessageW(tray_id as HWND, WM_SHOW_WINDOW, 0, 0);
+        });
         SHELL.with(|cell| {
             *cell.borrow_mut() = Some(Shell {
                 app,

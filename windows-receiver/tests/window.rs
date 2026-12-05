@@ -219,29 +219,34 @@ fn a_phone_is_forgotten_after_a_few_seconds_unless_it_is_brought_back() {
     screen.ui.open_phones_for_tests();
     settle(&mut screen);
     save(&screen, "phones_two");
-    // The cross turns the row into an offer to undo; nothing is forgotten yet.
+    // The cross takes the row out of the list at once and a notice offers to undo; nothing is forgotten yet.
     let first = screen.click(forget_cross_at(2, 0));
     assert!(first.is_empty(), "got {first:?}");
     screen.out(1200);
     save(&screen, "phones_undo");
-    // Undo brings it back.
-    let undo = (forget_cross_at(2, 0).0 - 40.0, phone_row_at(2, 0).1);
+    // Undo (in the notice) brings it back.
+    let undo = (UNDO_AT.0, UNDO_AT.1);
     assert!(screen.click(undo).is_empty());
-    for _ in 0..40 {
+    for _ in 0..500 {
         assert!(screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() }).is_empty());
     }
-    // Again, and this time nobody undoes it: five seconds later it is forgotten.
-    screen.click(forget_cross_at(2, 0));
+    // Again, and this time nobody undoes it: six seconds later it is forgotten.
+    let again = screen.click(forget_cross_at(2, 0));
+    assert!(again.is_empty(), "got {again:?}");
+    save(&screen, "phones_undo_again");
     let mut forgotten = Vec::new();
-    for _ in 0..40 {
+    for _ in 0..500 {
         forgotten.extend(screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() }));
     }
     assert!(forgotten.contains(&Action::Forget("id1".into())), "got {forgotten:?}");
     assert!(!forgotten.contains(&Action::Forget("id2".into())));
 }
 
+/// Where the "Undo" button of the notice after forgetting a phone is (the notice is at the top, in the middle).
+const UNDO_AT: (f32, f32) = (494.0, 89.0);
+
 #[test]
-fn closing_the_list_right_after_forgetting_forgets_for_real() {
+fn closing_the_list_right_after_forgetting_still_forgets_when_the_time_to_undo_ends() {
     let mut snap = demo_snapshot();
     snap.phone = None;
     snap.phones = vec![("id1".into(), "Galaxy".into())];
@@ -250,7 +255,10 @@ fn closing_the_list_right_after_forgetting_forgets_for_real() {
     settle(&mut screen);
     screen.click(forget_cross_at(1, 0));
     let mut out = screen.frame(Input { escape: true, mouse: (5.0, 300.0), ..Input::default() });
-    out.extend(screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() }));
+    assert!(!out.contains(&Action::Forget("id1".into())), "not yet: the notice still offers to undo");
+    for _ in 0..500 {
+        out.extend(screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() }));
+    }
     assert!(out.contains(&Action::Forget("id1".into())), "got {out:?}");
 }
 
@@ -1292,7 +1300,7 @@ fn a_saved_setting_is_renamed_with_the_pencil_in_its_row() {
     settle(&mut screen);
     // Again: type a name and press Enter.
     click_saved_row(&mut screen, dx);
-    for _ in 0..6 {
+    for _ in 0..20 {
         screen.frame(Input { key: Some((0, 0x08)), ..Input::default() });
     }
     screen.frame(Input { typed: "Live".into(), ..Input::default() });

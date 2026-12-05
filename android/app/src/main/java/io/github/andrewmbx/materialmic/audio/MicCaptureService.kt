@@ -292,26 +292,24 @@ class MicCaptureService : Service() {
 
     private fun startInForeground(capturing: Boolean) {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ),
-        )
-        // Waiting for the PC is not worth the person's attention: this channel has no icon in the
-        // status bar, no sound, and sits at the very bottom of the shade. (Android needs some
-        // notification for a service that keeps running; this is the quietest it can be.)
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_WAITING,
-                getString(R.string.notification_channel_waiting),
-                NotificationManager.IMPORTANCE_MIN,
-            ).apply {
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_SECRET
-            },
-        )
+        // The highest importance a channel can have, kept silent: the notification has its icon in the status
+        // bar and sits at the top of the shade (a channel's importance cannot be raised from code once it
+        // exists, which is why these channels have new ids; the old ones are removed).
+        manager.deleteNotificationChannel("capture")
+        manager.deleteNotificationChannel("waiting")
+        for ((id, name) in listOf(
+            CHANNEL_ID to getString(R.string.notification_channel_name),
+            CHANNEL_WAITING to getString(R.string.notification_channel_waiting),
+        )) {
+            manager.createNotificationChannel(
+                NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    enableLights(false)
+                    setShowBadge(false)
+                },
+            )
+        }
         showingCapture = capturing
         startForeground(NOTIFICATION_ID, buildNotification(capturing), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         if (capturing) {
@@ -358,9 +356,9 @@ class MicCaptureService : Service() {
                 .addAction(0, getString(R.string.action_turn_off), servicePending(2, ACTION_QUIT))
                 .setOngoing(true)
                 .setSilent(true)
+                .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setPriority(NotificationCompat.PRIORITY_MIN)
-                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .build()
@@ -392,6 +390,7 @@ class MicCaptureService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (!connected) {
@@ -879,8 +878,8 @@ class MicCaptureService : Service() {
         private const val ACTION_STOP = "io.github.andrewmbx.materialmic.action.STOP"
         private const val ACTION_MUTE = "io.github.andrewmbx.materialmic.action.MUTE"
         private const val ACTION_NOISE = "io.github.andrewmbx.materialmic.action.NOISE"
-        private const val CHANNEL_ID = "capture"
-        private const val CHANNEL_WAITING = "waiting"
+        private const val CHANNEL_ID = "capture_high"
+        private const val CHANNEL_WAITING = "waiting_high"
         private const val NOTIFICATION_ID = 1
 
         private const val SAMPLE_RATE = 48_000

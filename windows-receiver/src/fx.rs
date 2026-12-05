@@ -113,9 +113,14 @@ pub struct CompSet {
     pub makeup: Option<f32>,
 }
 
-/// The whole treatment as one setting (the suppressor's strength and the page's mode are not in it).
+/// The whole treatment as one setting: the rumble filter, the equalizer, the gate, the compressor and how much
+/// of the suppressor's work is kept (only the page's mode and the strong engine are left out).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AllSet {
+    /// How much of the suppressor's work is kept. Settings saved before this was kept have none (`None`:
+    /// loading them leaves the strength as it is).
+    #[serde(default)]
+    pub strength: Option<f32>,
     pub high_pass: bool,
     pub high_pass_hz: f32,
     pub eq_on: bool,
@@ -124,6 +129,17 @@ pub struct AllSet {
     pub gate: GateSet,
     pub comp_on: bool,
     pub comp: CompSet,
+}
+
+impl AllSet {
+    /// The same setting (one saved before the strength was kept has none, so that is not compared).
+    pub fn same_as(&self, now: &AllSet) -> bool {
+        let mut saved = self.clone();
+        if saved.strength.is_none() {
+            saved.strength = now.strength;
+        }
+        saved == *now
+    }
 }
 
 /// A setting the person saved, with its name.
@@ -135,7 +151,7 @@ pub struct Named<T> {
 
 /// How many settings of each part can be saved, and how long a name can be.
 pub const MAX_SAVED: usize = 8;
-pub const MAX_NAME: usize = 24;
+pub const MAX_NAME: usize = 32;
 
 /// The settings the person saved (they stay when everything else is set back).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -305,8 +321,10 @@ pub enum FxSet {
     /// A setting the person saved.
     Load(Part, usize),
     /// Keeps what a part has now. It gets a number as its name ("1", "2", ...): the window writes
-    /// "My setting 1" in the language it is in.
+    /// "My setting 1" in the language it is in, and asks for a name of the person's own.
     Save(Part),
+    /// Puts what a part has now into a setting that was saved (it keeps its name).
+    Update(Part, usize),
     Delete(Part, usize),
     /// Nothing set (the suppressor's strength and the page's mode stay): a ready-made setting taken back.
     Clear,
@@ -559,6 +577,13 @@ impl Fx {
                     }
                 }
             }
+            FxSet::Update(part, i) => match part {
+                Part::Eq if i < self.saved.eq.len() => self.saved.eq[i].set = self.eq_set(),
+                Part::Gate if i < self.saved.gate.len() => self.saved.gate[i].set = self.gate_set(),
+                Part::Comp if i < self.saved.comp.len() => self.saved.comp[i].set = self.comp_set(),
+                Part::All if i < self.saved.all.len() => self.saved.all[i].set = self.all_set(),
+                _ => {}
+            },
             FxSet::Delete(part, i) => match part {
                 Part::Eq if i < self.saved.eq.len() => {
                     self.saved.eq.remove(i);
@@ -605,6 +630,7 @@ impl Fx {
 
     pub fn all_set(&self) -> AllSet {
         AllSet {
+            strength: Some(self.strength),
             high_pass: self.high_pass,
             high_pass_hz: self.high_pass_hz,
             eq_on: self.eq_on,
@@ -617,6 +643,9 @@ impl Fx {
     }
 
     fn apply_all(&mut self, s: &AllSet) {
+        if let Some(v) = s.strength {
+            self.strength = v;
+        }
         self.high_pass = s.high_pass;
         self.high_pass_hz = s.high_pass_hz;
         self.apply_eq(&s.eq);
@@ -670,11 +699,12 @@ impl Fx {
             Part::All => {
                 let now = self.all_set();
                 let ready = (0..PRESETS.len()).position(|i| {
-                    let mut f = Fx::default();
+                    // A ready-made one leaves the strength alone, so the same strength is given to it here.
+                    let mut f = Fx { strength: self.strength, ..Fx::default() };
                     f.preset(i as u8);
                     f.all_set() == now
                 });
-                ready.map(Which::Ready).or_else(|| self.saved.all.iter().position(|n| n.set == now).map(Which::Saved))
+                ready.map(Which::Ready).or_else(|| self.saved.all.iter().position(|n| n.set.same_as(&now)).map(Which::Saved))
             }
             _ => None,
         }
@@ -1548,5 +1578,53 @@ mod tests {
         assert!(fx.is_neutral() && fx.saved.all.len() == 1);
         fx.apply(FxSet::Delete(Part::All, 0));
         assert!(fx.saved.all.is_empty());
+    }
+
+    #[test]
+    fn a_saved_setting_can_be_updated_and_keeps_its_name() {
+        let mut fx = Fx::default();
+        fx.apply(FxSet::GateOn(true));
+        fx.apply(FxSet::GateDb(-40.0));
+        fx.apply(FxSet::Save(Part::Gate));
+        fx.saved.rename(Part::Gate, 0, "Podcast");
+        fx.apply(FxSet::GateDb(-30.0));
+        fx.apply(FxSet::Update(Part::Gate, 0));
+        assert_eq!(fx.saved.gate[0].name, "Podcast");
+        assert_eq!(fx.saved.gate[0].set.db, -30.0);
+        assert_eq!(fx.saved.gate.len(), 1);
+        // A place that is not there changes nothing.
+        fx.apply(FxSet::Update(Part::Gate, 5));
+        assert_eq!(fx.saved.gate.len(), 1);
+    }
+
+    #[test]
+    fn the_whole_setting_keeps_the_strength_and_old_ones_without_it_still_load() {
+        let mut fx = Fx { strength: 0.4, ..Fx::default() };
+        fx.apply(FxSet::HighPass(true));
+        fx.apply(FxSet::Save(Part::All));
+        assert_eq!(fx.saved.all[0].set.strength, Some(0.4));
+        fx.apply(FxSet::Strength(1.0));
+        fx.apply(FxSet::Load(Part::All, 0));
+        assert_eq!(fx.strength, 0.4);
+        // Saved by an older version: no strength in the file, and loading leaves the strength alone.
+        let mut json = serde_json::to_value(&fx.saved.all[0].set).unwrap();
+        json.as_object_mut().unwrap().remove("strength");
+        let old: AllSet = serde_json::from_value(json).unwrap();
+        assert_eq!(old.strength, None);
+        fx.saved.all[0].set = old;
+        fx.apply(FxSet::Strength(0.9));
+        assert!(fx.saved.all[0].set.same_as(&fx.all_set()), "an old setting still counts as the one in use");
+        fx.apply(FxSet::Load(Part::All, 0));
+        assert_eq!(fx.strength, 0.9);
+    }
+
+    #[test]
+    fn a_name_can_be_longer_and_free() {
+        let mut saved = Saved::default();
+        saved.all.push(Named { name: "1".into(), set: Fx::default().all_set() });
+        saved.rename(Part::All, 0, "  Voz de podcast (noite) ☾  ");
+        assert_eq!(saved.all[0].name, "Voz de podcast (noite) ☾");
+        saved.rename(Part::All, 0, &"x".repeat(80));
+        assert_eq!(saved.all[0].name.chars().count(), MAX_NAME);
     }
 }

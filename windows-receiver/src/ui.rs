@@ -87,6 +87,8 @@ struct Renaming {
     part: crate::fx::Part,
     index: usize,
     text: String,
+    /// Asked right after saving (a title that says so), not a rename of an old one.
+    fresh: bool,
 }
 
 /// What the title bar's round buttons ask the window to do.
@@ -968,8 +970,11 @@ impl Frame<'_> {
             x = target;
             speed = 0.0;
         } else {
-            let steps = (self.input.dt * 240.0).ceil().clamp(0.0, 24.0) as u32;
-            let h = if steps > 0 { self.input.dt / steps as f32 } else { 0.0 };
+            // A frame that took very long (a busy computer) counts as at most 100 ms: with bigger steps the
+            // spring overshoots more and more instead of settling, and what it draws goes wild.
+            let dt = self.input.dt.min(0.1);
+            let steps = (dt * 240.0).ceil().clamp(0.0, 24.0) as u32;
+            let h = if steps > 0 { dt / steps as f32 } else { 0.0 };
             for _ in 0..steps {
                 speed += (stiffness * (target - x) - damping * speed) * h;
                 x += speed * h;
@@ -2445,7 +2450,7 @@ impl Frame<'_> {
             PopKind::Codec => 290.0,
             PopKind::Bitrate => 170.0,
             PopKind::Channels => 130.0,
-            PopKind::FxPreset(_) => 230.0,
+            PopKind::FxPreset(_) => 280.0,
             _ => 0.0,
         };
         let width = pop.anchor.w.max(want);
@@ -2497,18 +2502,29 @@ impl Frame<'_> {
                             let n = value[1..].parse::<usize>().unwrap_or(0);
                             let cross = mx > r.right() - 8.0 - 40.0;
                             let pen = !cross && mx > r.right() - 8.0 - 76.0;
+                            let refresh = !cross && !pen && mx > r.right() - 8.0 - 112.0;
                             use crate::fx::FxSet;
                             // A whole setting arrives at once: what was held from the mouse is stale.
                             self.ui.holds.clear();
                             if value.starts_with('s') && value != "save" && pen {
                                 // The pencil opens a small window to rename it (an empty name changes nothing).
                                 let name = self.snap.prefs.fx.saved.names(part).get(n).cloned().unwrap_or_default();
-                                self.ui.renaming = Some(Renaming { part, index: n, text: name });
+                                // A number is the name it got when saved: the box starts with how it is shown.
+                                let name = if name.parse::<u32>().is_ok() { format!("{} {}", self.s.preset_mine, name) } else { name };
+                                self.ui.renaming = Some(Renaming { part, index: n, text: name, fresh: false });
                                 self.ui.editing = None;
                                 Action::FxRename(part, n, String::new())
                             } else {
+                                if value == "save" {
+                                    // The setting is kept at once with a number; the window then asks for a name.
+                                    let fx = &self.snap.prefs.fx;
+                                    let next = fx.saved.names(part).iter().filter_map(|n| n.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+                                    self.ui.renaming = Some(Renaming { part, index: fx.saved.count(part), text: format!("{} {}", self.s.preset_mine, next), fresh: true });
+                                    self.ui.editing = None;
+                                }
                                 Action::Fx(match value.as_str() {
                                     "save" => FxSet::Save(part),
+                                    v if v.starts_with('s') && v != "save" && refresh => FxSet::Update(part, n),
                                     "reset" => FxSet::Reset,
                                     v if v.starts_with('s') && cross => FxSet::Delete(part, n),
                                     v if v.starts_with('s') => FxSet::Load(part, n),
@@ -2587,13 +2603,20 @@ impl Frame<'_> {
                 self.overlay(item, 14.0, 20);
             }
             let color = if selected { p.on_secondary_container } else { p.on_surface };
-            let room = if pop.items[index].1.starts_with('s') && pop.items[index].1 != "save" { item.w - 90.0 } else { item.w - 50.0 };
+            let room = if pop.items[index].1.starts_with('s') && pop.items[index].1 != "save" { item.w - 126.0 } else { item.w - 50.0 };
             let text = self.cv.fit(&pop.items[index].0, room, 13.5, Weight::Regular);
             self.text(&text, item.x + 14.0, item.cy(), 13.5, Weight::Regular, color, Align::Left);
             if pop.items[index].1.starts_with('s') && pop.items[index].1 != "save" {
                 // A saved setting has a cross to delete it.
                 let x = Rect::new(item.right() - 40.0, item.y, 40.0, item.h);
                 let pen = Rect::new(x.x - 36.0, item.y, 36.0, item.h);
+                let refresh = Rect::new(pen.x - 36.0, item.y, 36.0, item.h);
+                let on_refresh = hover && refresh.contains(mx, my);
+                if on_refresh {
+                    self.cv.fill_rrect(Rect::new(refresh.cx() - 14.0, refresh.cy() - 14.0, 28.0, 28.0), 14.0, with_alpha(p.primary, 40));
+                    self.tip(id("popup-update"), refresh, self.s.preset_update);
+                }
+                self.cv.icon_restore(refresh.cx(), refresh.cy(), 15.0, if on_refresh { p.primary } else { with_alpha(color, 150) });
                 let on_pen = hover && pen.contains(mx, my);
                 if on_pen {
                     self.cv.fill_rrect(Rect::new(pen.cx() - 14.0, pen.cy() - 14.0, 28.0, 28.0), 14.0, with_alpha(p.primary, 40));
@@ -2645,7 +2668,15 @@ impl Frame<'_> {
     /// A press outside the dialog's panel (but not in the title bar) while it is open.
     fn pressed_outside(&self, panel: Rect) -> bool {
         let (mx, my) = self.input.mouse;
-        self.input.pressed && my > TITLE_H && !panel.contains(mx, my) && self.ui.popup.is_none()
+        let on_notice = self.ui.forgetting.is_some() && self.undo_box().contains(mx, my);
+        self.input.pressed && my > TITLE_H && !panel.contains(mx, my) && self.ui.popup.is_none() && !on_notice
+    }
+
+    /// Where the notice that offers to undo forgetting a phone sits (a press on it is not a press outside a dialog).
+    fn undo_box(&self) -> Rect {
+        let (sw, _) = self.size;
+        let w = (sw - 2.0 * PAD - 24.0).min(380.0);
+        Rect::new((sw - w) / 2.0, TITLE_H + 8.0, w, 52.0)
     }
 
     fn dialog_frame(&mut self, w: f32, h: f32) -> Rect {
@@ -2941,7 +2972,8 @@ impl Frame<'_> {
         let p = self.pal;
         let Some(state) = self.ui.renaming.clone().or_else(|| self.ui.last_rename.clone()) else { return };
         let r = self.dialog_frame(360.0, 214.0);
-        self.text(self.s.rename_title, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
+        let title = if state.fresh { self.s.name_title } else { self.s.rename_title };
+        self.text(title, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
         let field = Rect::new(r.x + 24.0, r.y + 64.0, r.w - 48.0, 56.0);
         // The field starts with the cursor in it, so the person can type at once.
         if self.ui.renaming.is_some() && self.ui.editing.is_none() && !self.ui.rename_started {
