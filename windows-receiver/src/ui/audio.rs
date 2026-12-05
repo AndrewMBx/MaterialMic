@@ -278,18 +278,21 @@ impl Frame<'_> {
 
     // ----- simple ------------------------------------------------------------------------------
 
-    /// A name followed by an arrow: it opens the page with more settings for it. Returns true when clicked.
+    /// A name followed by a round button with an arrow: it opens the page with more settings (the button and the
+    /// name are one target). Returns true when clicked.
     fn more_link(&mut self, name: &str, x: f32, cy: f32, label: &str, size: f32, color: Color) -> bool {
         let p = self.pal;
         let wid = id(name);
         let w = self.cv.text_width(label, size, Weight::Semi);
-        let r = Rect::new(x - 6.0, cy - 14.0, w + 12.0 + 24.0, 28.0);
+        let r = Rect::new(x - 6.0, cy - 15.0, w + 8.0 + 26.0 + 10.0, 30.0);
         let (hover, clicked) = self.click_area(wid, r, true);
         let glow = self.anim(wid ^ 2, hover as u8 as f32);
         let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
-        self.cv.fill_rrect(r, 14.0, with_alpha(p.primary, (30.0 * glow) as u8));
-        self.text(label, x + press, cy, size, Weight::Semi, color, Align::Left);
-        self.cv.icon_chevron(x + w + 13.0 + 3.0 * glow - 2.0 * press, cy, 15.0, lerp(p.on_surface_variant, p.primary, glow));
+        let d = 26.0 * (1.0 - 0.12 * press);
+        let (bx, by) = (x + w + 8.0 + 13.0, cy);
+        self.cv.fill_circle(bx, by, d / 2.0, lerp(p.secondary_container, p.primary, glow));
+        self.cv.icon_chevron(bx + 1.0 + 2.0 * glow, by, 14.0, lerp(p.on_secondary_container, p.on_primary, glow));
+        self.text(label, x, cy, size, Weight::Semi, lerp(color, p.primary, 0.7 * glow), Align::Left);
         self.tip(wid ^ 0x51, r, self.s.more_settings);
         clicked
     }
@@ -303,17 +306,16 @@ impl Frame<'_> {
     fn audio_simple(&mut self, body: Rect, fx: &Fx) {
         let t = self.s;
         let p = self.pal;
-        // --- the ready-made settings and the voice match: five tiles
-        let gap = 10.0;
-        let ph = (body.h * 0.23).clamp(76.0, 96.0);
-        let tw = (body.w - 4.0 * gap) / 5.0;
+        // --- the ready-made settings and the voice match: a row of chips
+        let gap = 8.0;
+        let ph = 44.0;
         let icons = [TileIcon::Sparkle, TileIcon::Mic, TileIcon::Headphones, TileIcon::Gain, TileIcon::Magic];
         let left_ms = self.snap.stats.calib_left_ms;
         let busy = left_ms > 0;
         let connected = self.snap.phone.is_some();
+        let mut items: Vec<(bool, bool, String, String)> = Vec::new();
         for i in 0..5usize {
-            let r = Rect::new(body.x + (tw + gap) * i as f32, body.y, tw, ph);
-            let (selected, enabled, label, tip) = if i < 4 {
+            items.push(if i < 4 {
                 let mut probe = fx.clone();
                 probe.apply(FxSet::Preset(i as u8));
                 (probe == *fx, true, t.presets[i].to_string(), t.preset_tips[i].to_string())
@@ -321,18 +323,23 @@ impl Frame<'_> {
                 (true, false, format!("{} {}", t.voice_speak, (left_ms as f32 / 1000.0).ceil()), t.voice_hint.to_string())
             } else {
                 (false, connected, t.my_voice.to_string(), if connected { t.voice_hint } else { t.voice_need_phone }.to_string())
-            };
+            });
+        }
+        // Each chip is as wide as its icon and name; when they do not all fit, they shrink together.
+        let natural: Vec<f32> = items.iter().map(|it| 14.0 + 20.0 + 8.0 + self.cv.text_width(&it.2, 13.0, Weight::Semi) + 18.0).collect();
+        let room = body.w - gap * 4.0;
+        let k = (room / natural.iter().sum::<f32>()).min(1.0);
+        let mut x = body.x;
+        for (i, (selected, enabled, label, tip)) in items.into_iter().enumerate() {
+            let w = if k < 1.0 { natural[i] * k } else { natural[i] + (room - natural.iter().sum::<f32>()) / 5.0 };
+            let r = Rect::new(x, body.y, w, ph);
+            x += w + gap;
             let pill = self.pill(&format!("fx-auto{i}"), r, selected, enabled);
             let fg = self.pill_fg(pill.t);
             let fg = if enabled || busy { fg } else { with_alpha(fg, 110) };
-            let lines = self.cv.wrap(&label, r.w - 14.0, 12.5, Weight::Semi);
-            let lines: Vec<String> = lines.into_iter().take(2).collect();
-            let block = 26.0 + 6.0 + 15.0 * lines.len() as f32;
-            let top = r.cy() - block / 2.0;
-            self.tile_icon(icons[i], r.cx(), top + 13.0, 26.0, fg, pill.t);
-            for (k, line) in lines.iter().enumerate() {
-                self.text(line, r.cx(), top + 32.0 + 7.5 + 15.0 * k as f32, 12.5, Weight::Semi, fg, Align::Center);
-            }
+            self.tile_icon(icons[i], r.x + 14.0 + 10.0, r.cy(), 20.0, fg, pill.t);
+            let text = self.cv.fit(&label, w - 14.0 - 20.0 - 8.0 - 12.0, 13.0, Weight::Semi);
+            self.text(&text, r.x + 14.0 + 28.0, r.cy(), 13.0, Weight::Semi, fg, Align::Left);
             self.tip(id(&format!("fx-auto-tip{i}")), r, &tip);
             if pill.clicked && enabled {
                 if i < 4 {
@@ -367,7 +374,7 @@ impl Frame<'_> {
             self.eq_graph(g, fx);
             self.tip(id("eq-graph-tip"), Rect::new(g.x, g.y - 6.0, g.w, 6.0), t.eq_hint);
         } else if standard {
-            let flat = Rect::new(seg.x - 8.0 - 64.0, eq_card.y + 12.0, 64.0, 32.0);
+            let flat = Rect::new(seg.x - 6.0 - 56.0, eq_card.y + 12.0, 56.0, 32.0);
             if fx.bands.iter().any(|b| b.gain.abs() > 0.05) && self.text_button("eq-flat", flat, t.eq_flat) {
                 push(self, FxSet::EqFlat);
             }

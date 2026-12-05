@@ -837,12 +837,13 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     // The way back goes to the main screen of the treatment (the equalizer's sliders are there again).
     probe.click((36.0, 76.0));
     settle(&mut probe);
+    save(&probe, "audio_after_back");
     let actions = probe.click((184.0, 320.0));
     assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Eq(2, _)))), "{actions:?}");
 }
 
 /// The name "Equalizer" (with its arrow) on the main screen of the audio treatment.
-const EQ_MORE: (f32, f32) = (60.0, 245.0);
+const EQ_MORE: (f32, f32) = (60.0, 193.0);
 
 #[test]
 fn dragging_a_point_of_the_equalizer_changes_its_band_and_the_buttons_ask_for_their_changes() {
@@ -878,10 +879,10 @@ fn dragging_a_point_of_the_equalizer_changes_its_band_and_the_buttons_ask_for_th
     assert!(made.hz > 200.0 && made.hz < 700.0 && made.gain > 0.0, "{made:?}");
     let mut simple = Screen::new(demo_snapshot());
     simple.ui.set_page_for_tests(1);
-    assert!(simple.click((80.0, 150.0)).iter().any(|a| matches!(a, Action::Fx(FxSet::Preset(0)))));
+    assert!(simple.click((80.0, 130.0)).iter().any(|a| matches!(a, Action::Fx(FxSet::Preset(0)))));
     let mut voice = Screen::new(demo_snapshot());
     voice.ui.set_page_for_tests(1);
-    assert!(voice.click((640.0, 150.0)).iter().any(|a| matches!(a, Action::VoiceCalibrate)));
+    assert!(voice.click((640.0, 130.0)).iter().any(|a| matches!(a, Action::VoiceCalibrate)));
 }
 
 #[test]
@@ -955,7 +956,7 @@ fn a_chosen_ready_made_setting_is_taken_back_and_the_back_button_leaves_the_page
     let mut screen = Screen::new(snap);
     screen.ui.set_page_for_tests(1);
     settle(&mut screen);
-    let actions = screen.click((80.0, 150.0));
+    let actions = screen.click((80.0, 130.0));
     assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::Clear))), "the chosen one is taken back: {actions:?}");
     // The back button (top left of the page) goes home: the home's audio tile is there again.
     screen.click((36.0, 76.0));
