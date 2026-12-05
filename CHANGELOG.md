@@ -16,6 +16,9 @@ Windows app share one version number.
 ### Windows
 - When a new version is found while the app is open, an **Update** icon (a down arrow) shows up in the title bar,
   next to the phone chip.
+- Forgetting a phone: the row leaves the list at once and a notice with **Undo** drops in from the top (the
+  list used to redraw nonstop while the row waited for the undo, which made the app lag, and a second click on
+  the same spot undid the forgetting). It is forgotten for real when the notice ends.
 - The list of paired phones tells the connected phone by its id, not its name: after reinstalling the phone app,
   the old entry (same name) is no longer shown as connected too.
 

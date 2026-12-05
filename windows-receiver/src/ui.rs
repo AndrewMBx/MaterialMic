@@ -22,7 +22,7 @@ pub const TITLE_H: f32 = 52.0;
 /// A row of the list of phones, how many show before it scrolls, and how long a forgotten phone can be brought back.
 const PHONE_ROW_H: f32 = 72.0;
 const PHONE_ROWS_MAX: usize = 5;
-const FORGET_UNDO_MS: u64 = 5000;
+const FORGET_UNDO_MS: u64 = 6000;
 /// The arrows of dropdowns turn with a spring: (stiffness, damping ratio); a little overshoot.
 const CHEVRON: (f32, f32) = (320.0, 0.62);
 
@@ -1615,6 +1615,7 @@ impl Frame<'_> {
         self.window_controls();
         self.tooltip_layer();
         self.toast_layer();
+        self.undo_toast();
         self.keyboard_focus();
 
         if self.input.escape {
@@ -2734,19 +2735,9 @@ impl Frame<'_> {
         }
     }
 
-    /// The list of paired phones. A row connects the phone when it is near; the cross forgets it
-    /// (the row then offers to undo for a few seconds before it is really forgotten).
+    /// The list of paired phones. A row connects the phone when it is near; the cross forgets it (the row
+    /// goes at once, and a notice offers to undo for a few seconds before it is really forgotten).
     fn phones_dialog(&mut self) {
-        // A forgotten phone is gone for real when the time to undo ends or the list closes.
-        if let Some((pid, since)) = self.ui.forgetting.clone() {
-            let waited = self.input.now_ms.saturating_sub(since);
-            if waited >= FORGET_UNDO_MS || !self.ui.phones_open {
-                self.out.actions.push(Action::Forget(pid));
-                self.ui.forgetting = None;
-            } else {
-                self.out.animating = true; // Time has to keep passing.
-            }
-        }
         let open = self.ui.phones_open && self.snap.pairing.is_none();
         self.dialog_anim("phones-open", open, |f| f.phones_body());
     }
@@ -2763,7 +2754,8 @@ impl Frame<'_> {
         let rank = |pid: &String, name: &String| -> u8 {
             if is_connected(pid, name) { 0 } else if self.snap.nearby.contains(pid) { 1 } else { 2 }
         };
-        let mut phones: Vec<(String, String)> = all.clone();
+        let pending = self.ui.forgetting.as_ref().map(|f| f.0.clone());
+        let mut phones: Vec<(String, String)> = all.iter().filter(|(pid, _)| pending.as_deref() != Some(pid.as_str())).cloned().collect();
         phones.sort_by_key(|(pid, name)| rank(pid, name));
         let count = phones.len();
         let shown_rows = count.min(PHONE_ROWS_MAX);
@@ -2827,22 +2819,6 @@ impl Frame<'_> {
     fn phone_row(&mut self, i: usize, row: Rect, pid: &str, name: &str, here: bool, near: bool, area: Rect) {
         let p = self.pal;
         let wid = id(&format!("phone-row{i}"));
-        let undoing = matches!(&self.ui.forgetting, Some((f, _)) if f == pid);
-        if undoing {
-            let since = self.ui.forgetting.as_ref().map(|f| f.1).unwrap_or(0);
-            let left = 1.0 - (self.input.now_ms.saturating_sub(since) as f32 / FORGET_UNDO_MS as f32).clamp(0.0, 1.0);
-            self.cv.fill_rrect(row, 24.0, p.error_container);
-            let shown = self.cv.fit(self.s.forgotten, row.w - 150.0, 14.5, Weight::Semi);
-            self.text(&shown, row.x + 22.0, row.cy() - 4.0, 14.5, Weight::Semi, p.on_error_container, Align::Left);
-            // The time left to undo, as a thin line along the bottom.
-            let bar = Rect::new(row.x + 22.0, row.bottom() - 12.0, (row.w - 44.0) * left, 3.0);
-            self.cv.fill_rrect(bar, 1.5, with_alpha(p.on_error_container, 140));
-            let undo = Rect::new(row.right() - 12.0 - 96.0, row.cy() - 18.0, 96.0, 36.0);
-            if self.button(&format!("phone-undo{i}"), undo, self.s.undo, true) {
-                self.ui.forgetting = None;
-            }
-            return;
-        }
         let forget = Rect::new(row.right() - 10.0 - 36.0, row.cy() - 18.0, 36.0, 36.0);
         let clickable = near && !here && self.snap.trying.is_none();
         let (hover, clicked) = self.click_area(wid, row, clickable);
@@ -2889,10 +2865,63 @@ impl Frame<'_> {
             self.tip(fid, forget, self.s.forget);
         }
         if fclicked {
-            self.ui.forgetting = Some((pid.to_string(), self.input.now_ms));
+            self.forget_phone(pid);
         }
         if clicked && !over_forget {
             self.out.actions.push(Action::Connect(pid.to_string()));
+        }
+    }
+
+    /// The phone leaves the list now; it is forgotten for real when the time to undo ends (see `undo_toast`).
+    /// A phone forgotten before that one is forgotten for real at once.
+    fn forget_phone(&mut self, pid: &str) {
+        if let Some((old, _)) = self.ui.forgetting.take() {
+            self.out.actions.push(Action::Forget(old));
+        }
+        self.ui.forgetting = Some((pid.to_string(), self.input.now_ms));
+    }
+
+    /// The notice that comes after forgetting a phone: it drops in from the top like the others, with
+    /// "Undo". When it ends the phone is forgotten for real. It has to be drawn (and counted) even with
+    /// the list closed, so it lives in the frame, not in the list.
+    fn undo_toast(&mut self) {
+        let now = self.input.now_ms;
+        let wid = id("undo-toast");
+        if let Some((pid, since)) = self.ui.forgetting.clone() {
+            if now.saturating_sub(since) >= FORGET_UNDO_MS {
+                self.out.actions.push(Action::Forget(pid));
+                self.ui.forgetting = None;
+            }
+        }
+        let want = self.ui.forgetting.is_some();
+        let t = self.anim_with(wid, want as u8 as f32, 260.0);
+        if want && t > 0.98 {
+            self.out.light = true; // Only the time passing: about 30 frames a second are enough.
+        }
+        if !want && t.abs() < 0.01 {
+            self.ui.anim.remove(&wid);
+            self.ui.anim_speed.remove(&wid);
+            return;
+        }
+        let p = self.pal;
+        let (sw, _) = self.size;
+        let w = (sw - 2.0 * PAD - 24.0).min(380.0);
+        let h = 52.0;
+        let y = TITLE_H + 8.0 - (1.0 - t) * 8.0;
+        let alpha = t.clamp(0.0, 1.0);
+        let a = (alpha * 255.0) as u8;
+        let box_ = Rect::new((sw - w) / 2.0, y, w, h);
+        self.cv.fill_rrect(Rect::new(box_.x - 1.0, box_.y + 3.0, box_.w + 2.0, box_.h + 2.0), 26.0, with_alpha(p.scrim, (alpha * 70.0) as u8));
+        self.cv.fill_rrect(box_, 26.0, with_alpha(p.primary_container, a));
+        let shown = self.cv.fit(self.s.forgotten, box_.w - 24.0 - 96.0 - 12.0 - 8.0, 14.0, Weight::Semi);
+        self.text(&shown, box_.x + 22.0, box_.cy(), 14.0, Weight::Semi, with_alpha(p.on_primary_container, a), Align::Left);
+        let undo = Rect::new(box_.right() - 8.0 - 96.0, box_.cy() - 18.0, 96.0, 36.0);
+        // The button is only live while the notice is on screen for real.
+        if want && t > 0.5 && self.button("undo-forget", undo, self.s.undo, true) {
+            self.ui.forgetting = None;
+        } else if !want || t <= 0.5 {
+            self.cv.fill_rrect(undo, 18.0, with_alpha(p.primary, a));
+            self.text(self.s.undo, undo.cx(), undo.cy(), 13.5, Weight::Semi, with_alpha(p.on_primary, a), Align::Center);
         }
     }
 

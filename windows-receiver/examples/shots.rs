@@ -119,6 +119,21 @@ fn main() {
     let mut pairing = snapshot(true);
     pairing.pairing = Some(("Galaxy S20 FE".into(), "482913".into()));
     shot(&dir, "pairing-dark", &pairing, blue, true, 1.0, size, nothing);
+    shot(&dir, "forget-undo", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| {
+        click(ui, cv, snap, (460.0, 26.0));
+        // The cross of the second phone; the notice with "Undo" drops in from the top.
+        for step in 0..40u64 {
+            let t = 18_000 + step * 33;
+            ui.frame(cv, snap, &Input { mouse: (536.0, 346.0), now_ms: t, dt: 0.033, ..Input::default() });
+        }
+        for (i, (pressed, released)) in [(true, false), (false, true), (false, false)].into_iter().enumerate() {
+            ui.frame(cv, snap, &Input { mouse: (536.0, 346.0), down: pressed, pressed, released, now_ms: 19_400 + i as u64 * 60, dt: 0.06, ..Input::default() });
+        }
+        for step in 0..40u64 {
+            let o = ui.frame(cv, snap, &Input { mouse: (536.0, 346.0), now_ms: 19_580 + step * 10, dt: 0.01, ..Input::default() });
+            let _ = o;
+        }
+    });
     shot(&dir, "phones-light", &snapshot(true), blue, false, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (460.0, 26.0)));
     shot(&dir, "prefs-dark", &snapshot(true), blue, true, 1.0, size, |ui, cv, snap| click(ui, cv, snap, (562.0, 26.0)));
     for (i, name) in ["system", "look", "keys", "sounds", "link", "about"].iter().enumerate() {
