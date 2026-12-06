@@ -201,7 +201,14 @@ impl Frame<'_> {
         if let Some(v) = self.switch_row("close-tray", row, s.close_tray, prefs.close_to_tray, true) {
             self.out.actions.push(Action::CloseToTray(v));
         }
-        self.note(c, y + 48.0 + 8.0, s.close_note);
+        y = self.note(c, y + 48.0 + 8.0, s.close_note);
+        // The icon in the tray and on the taskbar when muted.
+        y = self.divider(c, y + 6.0);
+        y = self.section(c, y, s.tray_muted);
+        let choices = [s.tray_inverted, s.tray_red];
+        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, y, c.w, 40.0), &choices, prefs.tray_red as usize) {
+            self.out.actions.push(Action::TrayRed(i == 1));
+        }
     }
 
     fn page_appearance(&mut self, c: Rect) {
@@ -214,7 +221,14 @@ impl Frame<'_> {
         }
         y += 40.0 + 12.0;
         self.accent_row(Rect::new(c.x, y, c.w, 36.0), prefs.accent);
-        let accent_bottom = y + 36.0;
+        // The style of color: five small previews, each in the way it would paint the app.
+        y += 36.0 + 14.0;
+        self.text(s.sec_scheme, c.x, y + 7.0, 12.5, Weight::Semi, self.pal.on_surface_variant, Align::Left);
+        y += 22.0;
+        if let Some(i) = self.scheme_row(Rect::new(c.x, y, c.w, 62.0), prefs.scheme, prefs.plain_surfaces) {
+            self.out.actions.push(Action::Scheme(i));
+        }
+        let accent_bottom = y + 62.0;
         let row = Rect::new(c.x, accent_bottom + 6.0, c.w, 48.0);
         if let Some(v) = self.switch_row("plain-surfaces", row, s.plain_surfaces, prefs.plain_surfaces, true) {
             self.out.actions.push(Action::PlainSurfaces(v));
@@ -224,13 +238,6 @@ impl Frame<'_> {
         let row = Rect::new(c.x, y, c.w, 48.0);
         if let Some(v) = self.switch_row("animations", row, s.animations, prefs.animations, true) {
             self.out.actions.push(Action::Animations(v));
-        }
-        y += 48.0;
-        y = self.divider(c, y + 6.0);
-        y = self.section(c, y, s.tray_muted);
-        let choices = [s.tray_inverted, s.tray_red];
-        if let Some(i) = self.segmented_n("tray-red", Rect::new(c.x, y, c.w, 40.0), &choices, prefs.tray_red as usize) {
-            self.out.actions.push(Action::TrayRed(i == 1));
         }
         // The color picker floats over the page, below the row of colors.
         let open = self.ui.picker_open;
@@ -362,6 +369,48 @@ impl Frame<'_> {
     }
 
     /// The accent color: "Windows" (the default) and a few colors to choose from.
+    /// The styles of color as tiles (each shows a little of the palette it makes from the accent). Returns the
+    /// one chosen.
+    fn scheme_row(&mut self, r: Rect, chosen: u8, plain: bool) -> Option<u8> {
+        let p = self.pal;
+        let n = crate::theme::SCHEMES;
+        let gap = 8.0;
+        let w = ((r.w - gap * (n as f32 - 1.0)) / n as f32).floor();
+        let mut picked = None;
+        for k in 0..n {
+            let tile = Rect::new(r.x + k as f32 * (w + gap), r.y, w, r.h);
+            let wid = id(&format!("scheme{k}"));
+            let (hover, clicked) = self.click_area(wid, tile, true);
+            let on = chosen as usize == k;
+            let t = self.anim(wid ^ 2, on as u8 as f32);
+            let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+            let sq = 1.0 - 0.05 * press;
+            let shown = Rect::new(tile.cx() - tile.w * sq / 2.0, tile.cy() - tile.h * sq / 2.0, tile.w * sq, tile.h * sq);
+            // The preview palette: this style on the accent, as it would look in the app.
+            let pr = crate::theme::palette_styled(Some(p.seed), p.dark, plain, k as u8);
+            let radius = 22.0 - 8.0 * t;
+            self.cv.fill_rrect(shown, radius, lerp(pr.card, pr.primary_container, t * 0.9));
+            if hover {
+                self.overlay(shown, radius, 14);
+            }
+            if t > 0.01 {
+                self.cv.stroke_rrect(shown, radius, 2.0, with_alpha(pr.primary, (t * 255.0) as u8));
+            }
+            // Three dots: the main color, its soft fill and the secondary one.
+            let cy = shown.y + 21.0;
+            let cx = shown.cx();
+            self.cv.fill_circle(cx - 11.0, cy, 8.5, pr.primary);
+            self.cv.fill_circle(cx + 3.0, cy, 8.5, pr.primary_container);
+            self.cv.fill_circle(cx + 17.0, cy, 8.5, pr.secondary_container);
+            let name = self.cv.fit(self.s.schemes[k], shown.w - 4.0, 11.5, Weight::Semi);
+            self.text(&name, shown.cx(), shown.bottom() - 15.0, 11.5, Weight::Semi, lerp(p.on_surface_variant, pr.on_primary_container, t), Align::Center);
+            if clicked && !on {
+                picked = Some(k as u8);
+            }
+        }
+        picked
+    }
+
     fn accent_row(&mut self, r: Rect, chosen: Option<[u8; 3]>) {
         const COLORS: [[u8; 3]; 7] = [
             [0x67, 0x50, 0xa4], // the logo's purple
@@ -396,7 +445,7 @@ impl Frame<'_> {
             let (hover, clicked) = self.click_area(cid, swatch, true);
             let on = chosen == Some(*seed);
             let t = self.anim(cid ^ 2, on as u8 as f32);
-            let pr = crate::theme::palette(Some(*seed), dark);
+            let pr = crate::theme::palette_styled(Some(*seed), dark, false, self.snap.prefs.scheme);
             let grow = 1.0 + 0.12 * hover as u8 as f32;
             let radius = 16.0 * grow;
             self.cv.fill_circle(swatch.cx(), swatch.cy(), radius, pr.primary);

@@ -18,6 +18,9 @@ Windows app share one version number.
   tile), the same switch as on the first screen.
 - Going into a page no longer blinks: the old screen stays under the new one while that fades in.
 - The "Presets" button of the audio screen is as tall as the on/off button beside it.
+- New "Color style" in Appearance (as in Material You): Tonal (the usual), Vibrant, Expressive, Neutral and
+  Mono, each shown as a small preview of how it paints the app. The audio tiles' colors follow it.
+- The "tray icon when muted" choice moved from Appearance to System, so the Appearance page fits.
 - The equalizer's curve on the audio screen is wider than tall (it looked stretched up and down), and its
   card is a little wider than the effects.
 

@@ -442,7 +442,12 @@ impl Frame<'_> {
     /// its relatives, not like strangers).
     fn fx_accent(&self, i: usize) -> (Color, Color, Color, Color) {
         let p = self.pal;
-        let turn = [-40.0, 40.0, -80.0, 0.0][i.min(3)];
+        let mut turn = [-40.0, 40.0, -80.0, 0.0][i.min(3)];
+        // A yellow-olive tile looks muddy next to most accents: when a turn lands there it goes the other way round.
+        let (hue, _) = crate::theme::hue_chroma([p.primary[0], p.primary[1], p.primary[2]]);
+        if (50.0..=115.0).contains(&(hue + turn).rem_euclid(360.0)) {
+            turn = -turn * 1.8;
+        }
         (
             rotate_hue(p.primary, turn),
             rotate_hue(p.primary_container, turn),

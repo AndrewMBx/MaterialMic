@@ -53,7 +53,7 @@ fn snapshot(connected: bool) -> Snapshot {
         trying: None,
         failed: None,
         stats: StatsView { codec: 1, channels: 1, delay_ms: 40, lost: 0, jitter_ms: 1.2, calib_left_ms: 0, calib_result: 0 },
-        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], close_to_tray: true, pc_name: String::new(), theme: 0, animations: true, classic_window: false, accent: None, send: Default::default(), plain_surfaces: false, pc_gain: false, fx: Default::default(), tray_red: false, mute_sound: true, mute_vary: true, classic_sounds: false, link_sound: true, autostart: false, update_mode: materialmic::update::Mode::Notify },
+        prefs: Prefs { shortcuts: vec![Shortcut { action: "toggle_mute".into(), mods: 3, key: 0x4D, enabled: true }, Shortcut { action: "toggle_noise".into(), mods: 3, key: 0x4E, enabled: true }, Shortcut { action: "disconnect".into(), mods: 0, key: 0, enabled: false }], close_to_tray: true, pc_name: String::new(), theme: 0, animations: true, classic_window: false, accent: None, send: Default::default(), plain_surfaces: false, scheme: 0, pc_gain: false, fx: Default::default(), tray_red: false, mute_sound: true, mute_vary: true, classic_sounds: false, link_sound: true, autostart: false, update_mode: materialmic::update::Mode::Notify },
         version: "0.0.10",
         update: materialmic::update::Status::Idle, strong: Default::default(),
         pairing: None,
@@ -64,7 +64,7 @@ fn shot(dir: &str, name: &str, snap: &Snapshot, accent: [u8; 3], dark: bool, sca
     let strings = if name.starts_with("en") { &EN } else { &PT };
     let mut cv = Canvas::new((size.0 * scale) as u32, (size.1 * scale) as u32, scale).unwrap();
     cv.set_lcd(!name.contains("gray"));
-    let mut ui = Ui::new(materialmic::theme::palette_with(Some(accent), dark, snap.prefs.plain_surfaces), strings);
+    let mut ui = Ui::new(materialmic::theme::palette_styled(Some(accent), dark, snap.prefs.plain_surfaces, snap.prefs.scheme), strings);
     setup(&mut ui, &mut cv, snap);
     let t = std::time::Instant::now();
     // Let everything that animates (a dialog opening) come to rest first.

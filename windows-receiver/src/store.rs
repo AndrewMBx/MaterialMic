@@ -133,6 +133,9 @@ pub struct Settings {
     /// Only the buttons (and other marks) have the accent color; the rest of the window is gray.
     #[serde(default)]
     pub plain_surfaces: bool,
+    /// The style of color: 0 tonal, 1 vibrant, 2 expressive, 3 neutral, 4 monochrome (see `theme::palette_styled`).
+    #[serde(default)]
+    pub scheme: u8,
     /// The tray and taskbar icon turns red when muted (otherwise it takes the opposite theme).
     #[serde(default)]
     pub tray_red: bool,
@@ -196,6 +199,7 @@ impl Default for Settings {
             accent: None,
             send: SendPrefs::default(),
             plain_surfaces: false,
+            scheme: 0,
             tray_red: false,
             mute_sound: true,
             mute_vary: true,

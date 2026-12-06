@@ -190,6 +190,8 @@ pub struct Prefs {
     /// The phone's sound settings as last known, with changes waiting for a phone on top.
     pub send: std::collections::BTreeMap<String, bool>,
     pub plain_surfaces: bool,
+    /// The style of color (see `theme::palette_styled`).
+    pub scheme: u8,
     /// Automatic gain done on the PC.
     pub pc_gain: bool,
     /// The audio treatment.
@@ -285,6 +287,7 @@ pub enum Action {
     /// The accent while it is being dragged: shown at once, saved when the drag ends.
     AccentLive([u8; 3]),
     PlainSurfaces(bool),
+    Scheme(u8),
     PcGain(bool),
     /// A change to the audio treatment (applied to what is there now).
     Fx(crate::fx::FxSet),
@@ -579,7 +582,7 @@ impl App {
                 calib_left_ms: stats.calib_ms.load(Ordering::Relaxed),
                 calib_result: stats.calib_result.load(Ordering::Relaxed),
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, classic_sounds: settings.classic_sounds, link_sound: settings.link_sound, autostart: settings.autostart, update_mode: settings.update_mode },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, scheme: settings.scheme, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, classic_sounds: settings.classic_sounds, link_sound: settings.link_sound, autostart: settings.autostart, update_mode: settings.update_mode },
             version: VERSION,
             update: self.updater.status(),
             strong: self.updater.strong_state(),
@@ -695,6 +698,9 @@ impl App {
             }
             Action::PlainSurfaces(v) => {
                 let _ = self.server.store.update_settings(|s| s.plain_surfaces = v);
+            }
+            Action::Scheme(v) => {
+                let _ = self.server.store.update_settings(|s| s.scheme = v.min(crate::theme::SCHEMES as u8 - 1));
             }
             Action::TrayRed(v) => {
                 let _ = self.server.store.update_settings(|s| s.tray_red = v);

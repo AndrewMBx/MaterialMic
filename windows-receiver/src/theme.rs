@@ -5,6 +5,8 @@ use crate::gfx::Color;
 #[derive(Clone, Copy, PartialEq)]
 pub struct Palette {
     pub dark: bool,
+    /// The accent color this palette was made from (before the style turned it into the palette).
+    pub seed: [u8; 3],
     pub primary: Color,
     pub on_primary: Color,
     pub primary_container: Color,
@@ -33,6 +35,7 @@ impl Palette {
         let l = |a: Color, b: Color| [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2]), m(a[3], b[3])];
         Palette {
             dark: to.dark,
+            seed: to.seed,
             primary: l(self.primary, to.primary),
             on_primary: l(self.on_primary, to.on_primary),
             primary_container: l(self.primary_container, to.primary_container),
@@ -150,21 +153,50 @@ pub fn palette(accent: Option<[u8; 3]>, dark: bool) -> Palette {
 /// The palette; with `plain` only the buttons and other marks of the accent have its color, and
 /// the surfaces and the text are gray.
 pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette {
+    palette_styled(accent, dark, plain, 0)
+}
+
+/// The styles of color (as in Material You): how one accent color becomes a whole palette.
+pub const SCHEMES: usize = 5;
+/// 0 Tonal (the usual), 1 Vibrant (stronger colors), 2 Expressive (the main color turned around the wheel
+/// from the accent, the surfaces keep the accent's own), 3 Neutral (the accent only whispers), 4 Monochrome.
+pub fn palette_styled(accent: Option<[u8; 3]>, dark: bool, plain: bool, scheme: u8) -> Palette {
     let seed = accent.unwrap_or(DEFAULT_ACCENT);
-    let (h, c0) = hue_chroma(seed);
+    let (seed_h, c0) = hue_chroma(seed);
+    let scheme = scheme.min(SCHEMES as u8 - 1);
+    // The hue of the main color; the surfaces and the soft fills keep the accent's.
+    let h = if scheme == 2 { (seed_h + 240.0) % 360.0 } else { seed_h };
+    let hs = if scheme == 2 { (seed_h + 300.0) % 360.0 } else { seed_h };
+    let hn = seed_h;
     // A gray accent makes a gray app: how light the gray was chosen decides how light the main
     // color is, within what reads well on the theme (a "black" is dark gray on the dark theme
     // and a "white" is light gray on the light one).
-    let neutral = c0 < NEUTRAL_CHROMA;
-    let gray = (seed[0] as f32 + seed[1] as f32 + seed[2] as f32) / 765.0;
+    let neutral = c0 < NEUTRAL_CHROMA || scheme == 4;
+    let gray = if scheme == 4 { 0.0 } else { (seed[0] as f32 + seed[1] as f32 + seed[2] as f32) / 765.0 };
     // A gray is chosen as it looks on the light theme: on the dark one it is turned around (what
     // was black becomes white), so the app keeps standing out from its background.
     let gray = if dark { 1.0 - gray } else { gray };
-    let c = if neutral { 0.0 } else { c0.clamp(0.06, 0.15) };
+    let c = if neutral {
+        0.0
+    } else {
+        match scheme {
+            1 => (c0 * 1.3).clamp(0.14, 0.24),
+            2 => c0.clamp(0.10, 0.18),
+            3 => (c0 * 0.3).clamp(0.02, 0.045),
+            _ => c0.clamp(0.06, 0.15),
+        }
+    };
+    // How much color the surfaces and the text take (a vibrant one tints them more, a neutral one hardly).
+    let tint = match scheme {
+        1 => 2.4,
+        2 => 1.5,
+        3 => 0.5,
+        _ => 1.0,
+    };
     let t = |l: f32, k: f32| oklch(l, c * k, h);
-    let n = |l: f32, chroma: f32| oklch(l, if neutral || plain { 0.0 } else { chroma }, h);
+    let n = |l: f32, chroma: f32| oklch(l, if neutral || plain { 0.0 } else { chroma * tint }, hn);
     // The soft fills behind selected and idle buttons: gray too when the surfaces are plain.
-    let soft = |l: f32, k: f32| if plain { oklch(l, 0.0, h) } else { t(l, k) };
+    let soft = |l: f32, k: f32| if plain || neutral { oklch(l, 0.0, hs) } else { oklch(l, c * k * if scheme == 1 { 1.4 } else { 1.0 }, hs) };
     // The brightness chosen in the color picker moves the main color a little up or down; the
     // logo's purple and the colors to choose from are the middle.
     let shift = if neutral || seed == DEFAULT_ACCENT {
@@ -201,6 +233,7 @@ pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette
     if dark {
         Palette {
             dark,
+            seed,
             primary: t(primary_l, 1.0),
             on_primary: on_main(t(0.27, 0.8)),
             primary_container: t(0.38, 0.8),
@@ -222,6 +255,7 @@ pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette
     } else {
         Palette {
             dark,
+            seed,
             primary: t(primary_l, 1.0),
             on_primary: on_main(n(0.99, 0.005)),
             primary_container: t(0.90, 0.55),
@@ -257,6 +291,27 @@ mod tests {
         let gray = palette(Some([0, 0, 0]), true).primary;
         let g = rotate_hue(gray, 90.0);
         assert!(g[0] == g[1] && g[1] == g[2]);
+    }
+
+    #[test]
+    fn every_style_keeps_the_text_readable_and_monochrome_is_gray() {
+        let l = |c: Color| lightness([c[0], c[1], c[2]]);
+        for scheme in 0..SCHEMES as u8 {
+            for dark in [false, true] {
+                for seed in [None, Some([0x1a, 0x73, 0xe8]), Some([0x2e, 0x7d, 0x32]), Some([0xd3, 0x2f, 0x2f])] {
+                    let p = palette_styled(seed, dark, false, scheme);
+                    assert!((l(p.on_surface) - l(p.surface)).abs() > 0.5, "scheme {scheme} dark {dark}");
+                    assert!((l(p.on_primary) - l(p.primary)).abs() > 0.35, "scheme {scheme} dark {dark}");
+                    assert!((l(p.on_primary_container) - l(p.primary_container)).abs() > 0.4, "scheme {scheme} dark {dark}");
+                }
+            }
+        }
+        let mono = palette_styled(Some([0x1a, 0x73, 0xe8]), false, false, 4);
+        for c in [mono.primary, mono.primary_container, mono.surface, mono.card] {
+            assert!(c[0] == c[1] && c[1] == c[2]);
+        }
+        // Tonal is what the app always had.
+        assert!(palette_styled(None, false, false, 0) == palette(None, false));
     }
 
     #[test]

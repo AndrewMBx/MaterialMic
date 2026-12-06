@@ -7,7 +7,7 @@ use materialmic::output::AudioOut;
 use materialmic::server::{Controller, Server, Stats};
 use materialmic::store::Store;
 use materialmic::strings::PT;
-use materialmic::theme::palette;
+use materialmic::theme::{palette, palette_styled};
 use materialmic::ui::{Input, Ui, DEFAULT_SIZE};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -1775,5 +1775,23 @@ fn going_into_a_page_never_dips_to_the_empty_background_on_the_way() {
         settle(&mut screen);
         let end = ink(&screen);
         assert!(least * 10 >= start.min(end) * 6, "dark={dark}: the content area was nearly empty ({least} of {start}/{end})");
+    }
+}
+
+#[test]
+fn every_style_of_color_paints_the_app_and_the_choice_is_asked_for() {
+    for (scheme, dark) in [(0u8, false), (1, false), (2, false), (3, false), (4, false), (1, true), (2, true), (4, true)] {
+        let mut snap = demo_snapshot();
+        snap.prefs.scheme = scheme;
+        let mut screen = Screen::sized(snap.clone(), DEFAULT_SIZE, dark);
+        screen.ui = Ui::new(palette_styled(None, dark, false, scheme), &PT);
+        screen.ui.set_page_for_tests(1);
+        settle(&mut screen);
+        save(&screen, &format!("scheme{scheme}_{}_audio", if dark { "dark" } else { "light" }));
+        let mut prefs = Screen::sized(snap, DEFAULT_SIZE, dark);
+        prefs.ui = Ui::new(palette_styled(None, dark, false, scheme), &PT);
+        prefs.ui.open_prefs_page_for_tests(1);
+        settle(&mut prefs);
+        save(&prefs, &format!("scheme{scheme}_{}_prefs", if dark { "dark" } else { "light" }));
     }
 }

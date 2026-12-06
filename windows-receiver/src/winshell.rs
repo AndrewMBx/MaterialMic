@@ -328,7 +328,7 @@ struct Shell {
     /// The darkness the open window was last painted with.
     shown_dark: bool,
     shown_accent: Option<[u8; 3]>,
-    shown_plain: bool,
+    shown_plain: (bool, u8),
     /// The tray icon has not been told about a color chosen while dragging (it is, afterwards).
     beacon_stale: bool,
     accent: Option<[u8; 3]>,
@@ -385,7 +385,7 @@ fn accent_now(sh: &Shell) -> Option<[u8; 3]> {
 fn palette_now(sh: &Shell) -> Palette {
     // The Start menu icon is made again when the accent color changes (a cheap check).
     crate::setup_os::sync_icon(accent_now(sh));
-    theme::palette_with(accent_now(sh), effective_dark(sh), sh.snap.prefs.plain_surfaces)
+    theme::palette_styled(accent_now(sh), effective_dark(sh), sh.snap.prefs.plain_surfaces, sh.snap.prefs.scheme)
 }
 
 // ----- starting ----------------------------------------------------------------------------
@@ -542,7 +542,7 @@ pub fn run(app: Arc<App>, show_now: bool) -> ! {
                 dark: crate::accent::apps_use_dark(),
                 shown_dark: false,
                 shown_accent: None,
-                shown_plain: false,
+                shown_plain: (false, 0),
                 beacon_stale: false,
                 accent: crate::accent::system_accent_rgb(),
                 start: Instant::now(),
@@ -1487,7 +1487,7 @@ fn show_window() {
         with_shell(|sh| {
             sh.shown_dark = effective_dark(sh);
             sh.shown_accent = accent_now(sh);
-            sh.shown_plain = sh.snap.prefs.plain_surfaces;
+            sh.shown_plain = (sh.snap.prefs.plain_surfaces, sh.snap.prefs.scheme);
             sh.window_pixels = [Vec::new(), Vec::new()];
             sh.thumbs.window_created();
             kick_beacon(sh);
@@ -2012,7 +2012,7 @@ fn paint_allowed(sh: &mut Shell) -> bool {
 /// to the new colors. Returns whether they changed.
 fn refresh_theme(sh: &mut Shell, prefs_changed: bool) -> bool {
     let accent = accent_now(sh);
-    let plain = sh.snap.prefs.plain_surfaces;
+    let plain = (sh.snap.prefs.plain_surfaces, sh.snap.prefs.scheme);
     let (dark, accent_changed) = (effective_dark(sh), accent != sh.shown_accent || plain != sh.shown_plain);
     // While a color is dragged the tray icon waits (it would be redone for every step).
     let dragging = sh.win.as_ref().map(|w| w.ui.picker_dragging()).unwrap_or(false);
