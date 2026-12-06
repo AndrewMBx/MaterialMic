@@ -326,8 +326,13 @@ impl Frame<'_> {
             });
         }
         // Each chip is as wide as its icon and name; when they do not all fit, they shrink together.
-        let natural: Vec<f32> = items.iter().map(|it| 14.0 + 20.0 + 8.0 + self.cv.text_width(&it.2, 13.0, Weight::Semi) + 18.0).collect();
         let room = body.w - gap * 4.0;
+        let mut natural: Vec<f32> = items.iter().map(|it| 14.0 + 20.0 + 8.0 + self.cv.text_width(&it.2, 13.0, Weight::Semi) + 18.0).collect();
+        // When even the names alone are too wide with their icons, the icons go and the names stay whole.
+        let icons_shown = natural.iter().sum::<f32>() <= room;
+        if !icons_shown {
+            natural = items.iter().map(|it| 18.0 + self.cv.text_width(&it.2, 13.0, Weight::Semi) + 18.0).collect();
+        }
         let k = (room / natural.iter().sum::<f32>()).min(1.0);
         let mut x = body.x;
         for (i, (selected, enabled, label, tip)) in items.into_iter().enumerate() {
@@ -337,9 +342,14 @@ impl Frame<'_> {
             let pill = self.pill(&format!("fx-auto{i}"), r, selected, enabled);
             let fg = self.pill_fg(pill.t);
             let fg = if enabled || busy { fg } else { with_alpha(fg, 110) };
-            self.tile_icon(icons[i], r.x + 14.0 + 10.0, r.cy(), 20.0, fg, pill.t);
-            let text = self.cv.fit(&label, w - 14.0 - 20.0 - 8.0 - 12.0, 13.0, Weight::Semi);
-            self.text(&text, r.x + 14.0 + 28.0, r.cy(), 13.0, Weight::Semi, fg, Align::Left);
+            if icons_shown {
+                self.tile_icon(icons[i], r.x + 14.0 + 10.0, r.cy(), 20.0, fg, pill.t);
+                let text = self.cv.fit(&label, w - 14.0 - 20.0 - 8.0 - 12.0, 13.0, Weight::Semi);
+                self.text(&text, r.x + 14.0 + 28.0, r.cy(), 13.0, Weight::Semi, fg, Align::Left);
+            } else {
+                let text = self.cv.fit(&label, w - 12.0, 13.0, Weight::Semi);
+                self.text(&text, r.cx(), r.cy(), 13.0, Weight::Semi, fg, Align::Center);
+            }
             self.tip(id(&format!("fx-auto-tip{i}")), r, &tip);
             if pill.clicked && enabled {
                 if i < 4 {
@@ -358,7 +368,7 @@ impl Frame<'_> {
         let eq_card = Rect::new(body.x, top, left_w, h);
         let fx_card = Rect::new(body.x + left_w + 12.0, top, body.w - left_w - 12.0, h);
         self.card(eq_card);
-        self.card(fx_card);
+        let fx_area = fx_card;
 
         // The equalizer: five sliders with names, or the graph (the same bands, seen as a curve).
         if self.more_link("eq-more", eq_card.x + 20.0, eq_card.y + 28.0, t.eq_title, 15.0, p.on_surface) {
@@ -406,83 +416,130 @@ impl Frame<'_> {
             }
         }
 
-        // The effects: a round button to turn each on, its name and value, and a slider.
-        let pad = 12.0;
-        let row_h = ((fx_card.h - 2.0 * pad) / 4.0).clamp(58.0, 84.0);
-        let before = self.cv.alpha();
+        // The effects: four tiles, each with its own color and its own shape.
+        let gap = 12.0;
+        let tw = ((fx_area.w - gap) / 2.0).floor();
+        let th = ((fx_area.h - gap) / 2.0).floor();
         for i in 0..4usize {
-            let y = fx_card.y + pad + row_h * i as f32;
-            if i > 0 {
-                self.cv.line(fx_card.x + 18.0, y, fx_card.right() - 18.0, y, 1.0, with_alpha(p.outline, 50));
-            }
-            let chip = Rect::new(fx_card.x + 16.0, y + (row_h - 40.0) / 2.0, 40.0, 40.0);
-            let (icon, label, tip, on, toggles) = match i {
-                0 => (TileIcon::HighPass, t.fx_highpass, t.hp_hint, fx.high_pass, true),
-                1 => (TileIcon::Gate, t.fx_gate, t.gate_hint, fx.gate_on, true),
-                2 => (TileIcon::Compress, t.fx_comp, t.comp_hint, fx.comp_on, true),
-                _ => (TileIcon::Sparkle, t.fx_strength, t.fx_strength_hint, true, false),
-            };
-            if let Some(v) = self.chip(&format!("fx-chip{i}"), chip, icon, on, toggles) {
-                push(self, match i {
-                    0 => FxSet::HighPass(v),
-                    1 => FxSet::GateOn(v),
-                    _ => FxSet::CompOn(v),
-                });
-            }
-            let x = chip.right() + 14.0;
-            let w = fx_card.right() - 16.0 - x;
-            let held_on = if toggles { self.held(id(&format!("fx-chip{i}")), on as u8 as f32) > 0.5 } else { true };
-            // The name and its slider stay together in the middle of the row.
-            let mid = y + row_h / 2.0;
-            self.tip(id(&format!("fx-row-tip{i}")), Rect::new(x, mid - 24.0, w, 22.0), tip);
-            let name = self.cv.fit(label, w - 70.0, 13.0, Weight::Semi);
-            if i > 0 {
-                if self.more_link(&format!("fx-more{i}"), x, mid - 14.0, &name, 13.0, p.on_surface) {
-                    self.open_detail(i as u8);
-                }
-            } else {
-                self.text(&name, x, mid - 14.0, 13.0, Weight::Semi, p.on_surface, Align::Left);
-            }
-            let sl = Rect::new(x + 2.0, mid + 2.0, w - 4.0, 22.0);
-            if !held_on {
-                self.cv.set_alpha(before * 0.55);
-            }
-            let (value, shown) = match i {
-                0 => {
-                    if let Some(v) = self.slider("fx-hp-hz", sl, fx.high_pass_hz - 40.0, 260.0, true) {
-                        push(self, FxSet::HighPassHz(v + 40.0));
-                    }
-                    ((), hz_text((self.held(id("fx-hp-hz"), fx.high_pass_hz - 40.0) + 40.0).round()))
-                }
-                1 if fx.gate_auto => {
-                    if let Some(v) = self.slider("fx-gate-margin", sl, fx.gate_margin_db - 3.0, 21.0, true) {
-                        push(self, FxSet::GateMargin(v + 3.0));
-                    }
-                    ((), t.val_auto.to_string())
-                }
-                1 => {
-                    if let Some(v) = self.slider("fx-gate-db", sl, fx.gate_db + 80.0, 70.0, true) {
-                        push(self, FxSet::GateDb(v - 80.0));
-                    }
-                    ((), whole_db(self.held(id("fx-gate-db"), fx.gate_db + 80.0) - 80.0))
-                }
-                2 => {
-                    if let Some(v) = self.slider("fx-comp-amount", sl, fx.comp_amount(), 1.0, true) {
-                        push(self, FxSet::CompAmount(v));
-                    }
-                    ((), format!("{}%", (self.held(id("fx-comp-amount"), fx.comp_amount()) * 100.0).round()))
-                }
-                _ => {
-                    if let Some(v) = self.slider("fx-strength", sl, fx.strength, 1.0, true) {
-                        push(self, FxSet::Strength(v));
-                    }
-                    ((), format!("{}%", (self.held(id("fx-strength"), fx.strength) * 100.0).round()))
-                }
-            };
-            let _ = value;
-            self.text(&shown, x + w, mid - 14.0, 13.0, Weight::Semi, p.primary, Align::Right);
-            self.cv.set_alpha(before);
+            let tile = Rect::new(fx_area.x + (i % 2) as f32 * (tw + gap), fx_area.y + (i / 2) as f32 * (th + gap), tw, th);
+            self.fx_tile(i, tile, fx);
         }
+    }
+
+    /// The colors of one effect: strong, light (the tile), the text on the strong one and the text on the light one.
+    fn fx_accent(&self, i: usize) -> (Color, Color, Color, Color) {
+        let p = self.pal;
+        let c = |h: u32| -> Color { [(h >> 16) as u8, (h >> 8) as u8, h as u8, 255] };
+        match (i, p.dark) {
+            (0, false) => (c(0x006874), c(0xB4EBF5), c(0xFFFFFF), c(0x004F58)),
+            (0, true) => (c(0x4FD8EB), c(0x004E5A), c(0x00363D), c(0xB4EBF5)),
+            (1, false) => (c(0x8B5000), c(0xFFDCBE), c(0xFFFFFF), c(0x6B3B00)),
+            (1, true) => (c(0xFFB870), c(0x5C3300), c(0x4A2800), c(0xFFDCBE)),
+            (2, false) => (c(0x984061), c(0xFFD9E3), c(0xFFFFFF), c(0x7B2949)),
+            (2, true) => (c(0xFFB0C8), c(0x6E2040), c(0x541031), c(0xFFD9E3)),
+            _ => (p.primary, p.primary_container, p.on_primary, p.on_primary_container),
+        }
+    }
+
+    /// One effect as a tile: a round button that turns it on, an arrow to its page, the value in
+    /// big numbers, the name and a slider. The color and the corners are the effect's own.
+    fn fx_tile(&mut self, i: usize, r: Rect, fx: &Fx) {
+        let t = self.s;
+        let saved = self.pal;
+        let (solid, light, on_solid, text) = self.fx_accent(i);
+        let (icon, label, tip, on, toggles) = match i {
+            0 => (TileIcon::HighPass, t.fx_highpass, t.hp_hint, fx.high_pass, true),
+            1 => (TileIcon::Gate, t.fx_gate, t.gate_hint, fx.gate_on, true),
+            2 => (TileIcon::Compress, t.fx_comp, t.comp_hint, fx.comp_on, true),
+            _ => (TileIcon::Sparkle, t.fx_strength, t.fx_strength_hint, true, false),
+        };
+        let wid = id(&format!("fx-chip{i}"));
+        let held_on = if toggles { self.held(wid, on as u8 as f32) > 0.5 } else { true };
+        let k = self.anim(wid ^ 0x77, held_on as u8 as f32);
+        // Opposite corners are round, the other two are tighter; the pairs swap from tile to tile.
+        let radii = if (i % 2 + i / 2) % 2 == 0 { [40.0, 16.0, 40.0, 16.0] } else { [16.0, 40.0, 16.0, 40.0] };
+        self.cv.fill_rrect4(r, radii, lerp(lerp(saved.card, light, 0.3), light, k));
+
+        // The button, the slider and the arrow take the effect's colors.
+        self.pal.primary = solid;
+        self.pal.on_primary = on_solid;
+        self.pal.secondary_container = lerp(light, solid, 0.3);
+        self.pal.primary_container = solid;
+        self.pal.on_primary_container = on_solid;
+        let chip = Rect::new(r.x + 14.0, r.y + 14.0, 40.0, 40.0);
+        if let Some(v) = self.chip(&format!("fx-chip{i}"), chip, icon, on, toggles) {
+            push(self, match i {
+                0 => FxSet::HighPass(v),
+                1 => FxSet::GateOn(v),
+                _ => FxSet::CompOn(v),
+            });
+        }
+        if i > 0 && self.round_arrow(&format!("fx-more{i}"), r.right() - 14.0 - 15.0, chip.cy(), solid, light, on_solid) {
+            self.open_detail(i as u8);
+        }
+
+        // From the bottom: the slider, the name, the value.
+        let sl = Rect::new(r.x + 16.0, r.bottom() - 26.0 - 11.0, r.w - 32.0, 22.0);
+        let name_y = sl.cy() - 36.0;
+        let value_y = name_y - 26.0;
+        let before = self.cv.alpha();
+        if !held_on {
+            self.cv.set_alpha(before * 0.55);
+        }
+        let shown = match i {
+            0 => {
+                if let Some(v) = self.slider("fx-hp-hz", sl, fx.high_pass_hz - 40.0, 260.0, true) {
+                    push(self, FxSet::HighPassHz(v + 40.0));
+                }
+                hz_text((self.held(id("fx-hp-hz"), fx.high_pass_hz - 40.0) + 40.0).round())
+            }
+            1 if fx.gate_auto => {
+                if let Some(v) = self.slider("fx-gate-margin", sl, fx.gate_margin_db - 3.0, 21.0, true) {
+                    push(self, FxSet::GateMargin(v + 3.0));
+                }
+                t.val_auto.to_string()
+            }
+            1 => {
+                if let Some(v) = self.slider("fx-gate-db", sl, fx.gate_db + 80.0, 70.0, true) {
+                    push(self, FxSet::GateDb(v - 80.0));
+                }
+                whole_db(self.held(id("fx-gate-db"), fx.gate_db + 80.0) - 80.0)
+            }
+            2 => {
+                if let Some(v) = self.slider("fx-comp-amount", sl, fx.comp_amount(), 1.0, true) {
+                    push(self, FxSet::CompAmount(v));
+                }
+                format!("{}%", (self.held(id("fx-comp-amount"), fx.comp_amount()) * 100.0).round())
+            }
+            _ => {
+                if let Some(v) = self.slider("fx-strength", sl, fx.strength, 1.0, true) {
+                    push(self, FxSet::Strength(v));
+                }
+                format!("{}%", (self.held(id("fx-strength"), fx.strength) * 100.0).round())
+            }
+        };
+        let value = self.cv.fit(&shown, r.w - 28.0, 26.0, Weight::Semi);
+        self.text(&value, r.x + 16.0, value_y, 26.0, Weight::Semi, lerp(saved.on_surface_variant, text, k), Align::Left);
+        self.cv.set_alpha(before);
+        let name = self.cv.fit(label, r.w - 32.0, 13.0, Weight::Semi);
+        self.text(&name, r.x + 16.0, name_y, 13.0, Weight::Semi, saved.on_surface, Align::Left);
+        self.tip(id(&format!("fx-row-tip{i}")), Rect::new(r.x + 8.0, value_y - 16.0, r.w - 16.0, 58.0), tip);
+        self.pal = saved;
+    }
+
+    /// A small round button with an arrow: it fills with the effect's color when the pointer is on it.
+    fn round_arrow(&mut self, name: &str, cx: f32, cy: f32, solid: Color, light: Color, on_solid: Color) -> bool {
+        let wid = id(name);
+        let r = Rect::new(cx - 17.0, cy - 17.0, 34.0, 34.0);
+        let (hover, clicked) = self.click_area(wid, r, true);
+        let glow = self.anim(wid ^ 2, hover as u8 as f32);
+        let press = self.anim(wid ^ 1, (hover && self.pressed(wid)) as u8 as f32);
+        let d = 30.0 * (1.0 - 0.12 * press);
+        self.cv.fill_circle(cx, cy, d / 2.0, lerp(with_alpha(solid, 56), solid, glow));
+        let _ = light;
+        self.cv.icon_chevron(cx + 1.0 + 2.0 * glow, cy, 16.0, lerp(solid, on_solid, glow));
+        self.tip(wid ^ 0x51, r, self.s.more_settings);
+        clicked
     }
 
     /// The volume of the sound as it goes into the treatment, in dB.

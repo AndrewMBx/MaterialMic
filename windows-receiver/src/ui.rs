@@ -659,6 +659,11 @@ impl Ui {
         self.eq_graph_view = graph;
     }
 
+    /// The detail page that is open on the audio screen: its tab, or `None` for the main screen.
+    pub fn audio_detail_for_tests(&self) -> Option<u8> {
+        self.adv_shown.then_some(self.audio_tab)
+    }
+
     pub fn set_audio_tab_for_tests(&mut self, tab: u8) {
         self.audio_tab = tab;
         self.adv_shown = true;

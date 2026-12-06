@@ -813,9 +813,18 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     let found = (60..520).step_by(16).find_map(|y| {
         let mut probe = Screen::new(demo_snapshot());
         probe.ui.set_page_for_tests(1);
-        probe.click((402.0, y as f32)).into_iter().find(|a| matches!(a, Action::Fx(FxSet::GateOn(true))))
+        probe.click((576.0, y as f32)).into_iter().find(|a| matches!(a, Action::Fx(FxSet::GateOn(true))))
     });
     assert!(found.is_some(), "the gate can be turned on from its tile");
+    // Each effect's arrow (top right of its tile) opens its own page; "Cortar graves" has none.
+    for (tab, at) in [(1u8, (675.0, 198.0)), (2, (499.0, 390.0)), (3, (675.0, 390.0))] {
+        let mut probe = Screen::new(demo_snapshot());
+        probe.ui.set_page_for_tests(1);
+        assert_eq!(probe.ui.audio_detail_for_tests(), None);
+        probe.click(at);
+        settle(&mut probe);
+        assert_eq!(probe.ui.audio_detail_for_tests(), Some(tab), "the arrow at {at:?}");
+    }
     // A band's slider: pressing high up on the 1 kHz band lifts it.
     let mut probe = Screen::new(demo_snapshot());
     probe.ui.set_page_for_tests(1);
@@ -1444,6 +1453,7 @@ fn the_english_home_and_audio_pages_draw() {
     snap.prefs.fx.bands[3].gain = 3.0;
     snap.prefs.fx.comp_on = true;
     snap.prefs.fx.gate_on = true;
+    snap.prefs.fx.high_pass = true;
     snap.spectrum = fake_spectrum();
     snap.gate_db = -48.0;
     snap.pc_name = "Desktop".into();
@@ -1456,7 +1466,6 @@ fn the_english_home_and_audio_pages_draw() {
         save(&home, &format!("en_home_{theme}"));
         let mut audio = Screen::in_language(snap.clone(), DEFAULT_SIZE, dark, &EN);
         audio.ui.set_page_for_tests(1);
-        audio.ui.set_audio_tab_for_tests(0);
         settle(&mut audio);
         save(&audio, &format!("en_audio_{theme}"));
     }

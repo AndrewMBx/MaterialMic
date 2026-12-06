@@ -27,6 +27,10 @@ Windows app share one version number.
 - "All phones" lines up with the text under it.
 - Going into a setting's page (and back) is animated: the old screen slides and fades away, the new one comes
   in from the other side.
+- The audio screen's four effects (cut lows, silence pauses, even out volume, noise cleaning) are now four
+  colored tiles with different corners: a round button turns each on, an arrow opens its page, and the value is
+  shown big above its slider.
+- With a narrow window the ready-made setting chips drop their icons instead of cutting their names.
 - The equalizer opens as a curve; the Bars | Curve switch remembers nothing between runs.
 - The simple page can show the equalizer as a graph too (switch **Bars | Curve** on its card); the same bands,
   with points to drag.
@@ -42,7 +46,7 @@ Windows app share one version number.
 - The pointer is easier to see over the strong colored download button.
 - Under the download buttons: how many times the app was downloaded, for Windows and for Android (shown once
   there are some).
-- A page that is not linked from anywhere (`/numbers`) draws the downloads over time. A daily job writes the
+- A page that is not linked from anywhere (`/numbers`) draws the downloads over time. A job that runs four times a day writes the
   numbers into the `stats` branch; the first numbers (the maker's own tests) are taken away.
 
 ### Android

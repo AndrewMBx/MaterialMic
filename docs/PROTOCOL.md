@@ -136,7 +136,7 @@ connected (sent right after `ready`). The phone applies it only if `at` is later
 
 `fx` fields: `on` (the whole treatment), `strength` (0 to 1, how much of the noise suppression is kept), `hp` and `hp_hz`
 (rumble filter, 40 to 300 Hz), `gate` and `gate_db` (-80 to -10), `comp` and `comp_amt` (0 to 1), `eq` (the five gains of the
-simple equalizer in dB, or `null` when the PC's bands were made in its advanced page) and `voice` (the ready-made voice in use,
+simple equalizer in dB, or `null` when the PC's bands were made in the equalizer page) and `voice` (the ready-made voice in use,
 0 to 3, or -1), `eq_on`, `gate_auto` and `gate_margin` (the automatic gate's margin in dB). `fx_set` carries `k` (one of those names, or `eq_flat`), `v` (the new value) and, for `eq`, `i` (the band, 0 to
 4); `voice` with -1 takes the voice back. The PC keeps every value in range and ignores what it does not know. Old phones
 ignore `fx`; old PCs ignore `fx_set`.

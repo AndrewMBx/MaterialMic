@@ -4,7 +4,7 @@
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
-  // ---- download numbers: written once a day into the `stats` branch by a workflow; shown when there are some ----
+  // ---- download numbers: written four times a day into the `stats` branch by a workflow; shown when there are some ----
   (function () {
     var box = document.getElementById("counts");
     if (!box) return;
