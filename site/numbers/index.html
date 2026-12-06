@@ -23,6 +23,9 @@ h1 { margin: 0 0 4px; font-size: 26px; }
 .tile b { font-size: 34px; font-weight: 650; }
 .tile.w b { color: var(--win); }
 .tile.a b { color: var(--and); }
+.tile.n { padding: 12px 20px; }
+.tile.n b { font-size: 24px; }
+.line.n { stroke-dasharray: 6 5; stroke-width: 2; opacity: .8; }
 .chart { background: var(--card); border-radius: 24px; padding: 16px; position: relative; }
 svg { width: 100%; height: auto; display: block; }
 svg text { fill: var(--soft); font-size: 11px; }
@@ -43,13 +46,15 @@ svg text { fill: var(--soft); font-size: 11px; }
   <div class="tiles">
     <div class="tile w"><span>Windows</span><b id="tw">–</b></div>
     <div class="tile a"><span>Android</span><b id="ta">–</b></div>
+    <div class="tile w n"><span>Windows, nightly</span><b id="tnw">–</b></div>
+    <div class="tile a n"><span>Android, nightly</span><b id="tna">–</b></div>
   </div>
   <div class="chart">
-    <div class="legend"><span><i style="background:var(--win)"></i>Windows</span><span><i style="background:var(--and)"></i>Android</span></div>
+    <div class="legend"><span><i style="background:var(--win)"></i>Windows</span><span><i style="background:var(--and)"></i>Android</span><span>- - -&nbsp;nightly</span></div>
     <svg id="svg" viewBox="0 0 700 280" role="img" aria-label="Downloads over time"></svg>
     <div id="tip"></div>
   </div>
-  <p class="note">Counted by GitHub: every download of the installers and the APK, updates included, without the first numbers (see <code>baseline.json</code> on the <code>stats</code> branch) and the test build. Updated four times a day.</p>
+  <p class="note">Counted by GitHub: every download of the installers and the APK, updates included, without the first numbers (see <code>baseline.json</code> on the <code>stats</code> branch). The nightly test build is shown apart (dashed) and is a little under the truth: its files are replaced on every push, so what was downloaded between the last count and a new build is lost. Updated four times a day.</p>
 </main>
 <script>
 (function () {
@@ -76,10 +81,12 @@ svg text { fill: var(--soft); font-size: 11px; }
     document.getElementById("sub").textContent = "Updated " + d.updated;
     document.getElementById("tw").textContent = fmt.format(d.windows || 0);
     document.getElementById("ta").textContent = fmt.format(d.android || 0);
-    var h = d.history || [];
+    document.getElementById("tnw").textContent = fmt.format((d.nightly || {}).windows || 0);
+    document.getElementById("tna").textContent = fmt.format((d.nightly || {}).android || 0);
+    var h = (d.history || []).map(function (p) { return { d: p.d, w: p.w, a: p.a, nw: p.nw || 0, na: p.na || 0 }; });
     if (h.length < 2) { svg.appendChild(el("text", { x: 350, y: 140, "text-anchor": "middle" }, "The chart needs at least two days.")); return; }
     var L = 44, R = 686, T = 12, B = 250;
-    var max = niceMax(Math.max.apply(null, h.map(function (p) { return Math.max(p.w, p.a); })));
+    var max = niceMax(Math.max.apply(null, h.map(function (p) { return Math.max(p.w, p.a, p.nw, p.na); })));
     var t0 = Date.parse(h[0].d), t1 = Date.parse(h[h.length - 1].d), span = Math.max(t1 - t0, 1);
     function X(p) { return L + (Date.parse(p.d) - t0) / span * (R - L); }
     function Y(v) { return B - v / max * (B - T); }
@@ -91,8 +98,8 @@ svg text { fill: var(--soft); font-size: 11px; }
     [h[0], h[h.length - 1]].forEach(function (p, k) {
       svg.appendChild(el("text", { x: X(p), y: B + 20, "text-anchor": k ? "end" : "start" }, p.d));
     });
-    [["w", "w"], ["a", "a"]].forEach(function (s) {
-      svg.appendChild(el("polyline", { "class": "line " + s[0], points: h.map(function (p) { return X(p) + "," + Y(p[s[1]]); }).join(" ") }));
+    [["w", "w", ""], ["a", "a", ""], ["w", "nw", " n"], ["a", "na", " n"]].forEach(function (s) {
+      svg.appendChild(el("polyline", { "class": "line " + s[0] + s[2], points: h.map(function (p) { return X(p) + "," + Y(p[s[1]]); }).join(" ") }));
     });
     var cursor = el("line", { y1: T, y2: B, "class": "grid", opacity: 0 });
     svg.appendChild(cursor);
@@ -104,8 +111,8 @@ svg text { fill: var(--soft); font-size: 11px; }
       cursor.setAttribute("x1", X(best)); cursor.setAttribute("x2", X(best)); cursor.setAttribute("opacity", 1);
       dots[0].setAttribute("cx", X(best)); dots[0].setAttribute("cy", Y(best.w)); dots[0].setAttribute("opacity", 1);
       dots[1].setAttribute("cx", X(best)); dots[1].setAttribute("cy", Y(best.a)); dots[1].setAttribute("opacity", 1);
-      tip.textContent = best.d + " · Windows " + fmt.format(best.w) + " · Android " + fmt.format(best.a);
-      tip.style.left = Math.min(Math.max(X(best) / 700 * box.width - 20, 0), box.width - 230) + "px";
+      tip.textContent = best.d + " · Windows " + fmt.format(best.w) + " · Android " + fmt.format(best.a) + " · nightly " + fmt.format(best.nw) + " / " + fmt.format(best.na);
+      tip.style.left = Math.min(Math.max(X(best) / 700 * box.width - 20, 0), box.width - 330) + "px";
       tip.style.top = "36px";
       tip.style.opacity = 1;
     });

@@ -28,6 +28,7 @@ Windows app share one version number.
 - The download numbers count only what a person downloads to install (the Windows installer and the Android
   app), not the files the apps fetch by themselves.
   The downloads badge of the README shows the same total.
+- The hidden numbers page also shows the nightly test build's downloads (apart, dashed in the chart).
 
 ## [0.1.0-rc5] - 2026-12-06
 
