@@ -130,16 +130,18 @@ impl Frame<'_> {
             Some(Which::Saved(i)) => mine(&saved[i]),
             None => t.preset_btn.to_string(),
         };
-        let label = self.cv.fit(&label, max_label, 13.0, Weight::Semi);
-        let w = self.cv.text_width(&label, 13.0, Weight::Semi) + 14.0 + 34.0;
-        let r = Rect::new(right - w, y, w, 28.0);
+        // The one of the whole treatment sits in the header beside the on/off pill, so it is as big as that one.
+        let (hh, fs, pad, chev) = if part == Part::All { (40.0, 13.5, 18.0, 16.0) } else { (28.0, 13.0, 14.0, 14.0) };
+        let label = self.cv.fit(&label, max_label, fs, Weight::Semi);
+        let w = self.cv.text_width(&label, fs, Weight::Semi) + pad + if part == Part::All { 28.0 } else { 20.0 } + chev;
+        let r = Rect::new(right - w, y, w, hh);
         self.ui.preset_at[part as usize] = (r.cx(), r.cy());
         let open = matches!(&self.ui.popup, Some(pop) if pop.kind == PopKind::FxPreset(part));
         let pill = self.pill(key, r, open || current.is_some(), true);
         let fg = self.pill_fg(pill.t);
-        self.text(&label, pill.rect.x + 14.0, pill.rect.cy(), 13.0, Weight::Semi, fg, Align::Left);
+        self.text(&label, pill.rect.x + pad, pill.rect.cy(), fs, Weight::Semi, fg, Align::Left);
         let turn = self.spring_with(id(key) ^ 2, open as u8 as f32, super::CHEVRON.0, super::CHEVRON.1);
-        self.cv.icon_chevron_turn(pill.rect.right() - 18.0, pill.rect.cy(), 14.0, fg, turn);
+        self.cv.icon_chevron_turn(pill.rect.right() - pad + 2.0 - chev / 2.0, pill.rect.cy(), chev, fg, turn);
         self.tip(id(&format!("{key}-tip")), r, t.tip_presets);
         if pill.clicked {
             let mut items: Vec<(String, String)> = names.iter().enumerate().map(|(i, n)| (n.to_string(), format!("r{i}"))).collect();
@@ -260,7 +262,7 @@ impl Frame<'_> {
             push(self, FxSet::Enabled(!on_now));
             self.hold(id("fx-power"), (!on_now) as u8 as f32);
         }
-        self.presets_button(Part::All, power.x - 10.0, head.y + 6.0, &fx, 110.0);
+        self.presets_button(Part::All, power.x - 10.0, head.y, &fx, 110.0);
         let body = Rect::new(content.x, head.bottom() + 12.0, content.w, content.bottom() - head.bottom() - 12.0);
         self.ui.spectrum_wanted = false;
         self.ui.live_wanted = false;
@@ -365,7 +367,9 @@ impl Frame<'_> {
         // --- two cards: the equalizer and the effects
         let top = body.y + ph + 12.0;
         let h = (body.bottom() - top).max(0.0);
-        let left_w = ((body.w - 12.0) * 0.5).round();
+        // The equalizer is wider than the effects when there is room: a curve wants to be wider than it is tall.
+        let share = if body.w >= 660.0 { 0.54 } else { 0.5 };
+        let left_w = ((body.w - 12.0) * share).round();
         let eq_card = Rect::new(body.x, top, left_w, h);
         let fx_card = Rect::new(body.x + left_w + 12.0, top, body.w - left_w - 12.0, h);
         self.card(eq_card);
@@ -381,7 +385,12 @@ impl Frame<'_> {
             self.ui.eq_graph_view = i == 1;
         }
         if self.ui.eq_graph_view {
-            let g = Rect::new(eq_card.x + 42.0, eq_card.y + 62.0, eq_card.w - 42.0 - 18.0, (eq_card.h - 62.0 - 34.0).max(40.0));
+            // Wider than tall (about 1.4 to 1): a taller graph stretches the curve up and down. What is left over is
+            // shared above and below it.
+            let (gx, gw) = (eq_card.x + 38.0, eq_card.w - 38.0 - 18.0);
+            let avail = (eq_card.h - 62.0 - 34.0).max(40.0);
+            let gh = avail.min((gw / 1.4).floor()).max(40.0);
+            let g = Rect::new(gx, eq_card.y + 62.0 + ((avail - gh) / 2.0).floor(), gw, gh);
             self.eq_graph(g, fx);
             self.tip(id("eq-graph-tip"), Rect::new(g.x, g.y - 6.0, g.w, 6.0), t.eq_hint);
         } else if standard {
@@ -452,7 +461,14 @@ impl Frame<'_> {
             0 => (TileIcon::HighPass, t.fx_highpass, t.hp_hint, fx.high_pass, true),
             1 => (TileIcon::Gate, t.fx_gate, t.gate_hint, fx.gate_on, true),
             2 => (TileIcon::Compress, t.fx_comp, t.comp_hint, fx.comp_on, true),
-            _ => (TileIcon::Sparkle, t.fx_strength, t.fx_strength_hint, true, false),
+            _ => {
+                // The suppressor is the phone's own switch (it is kept and sent when a phone connects).
+                let noise = match &self.snap.phone {
+                    Some(ph) => ph.noise,
+                    None => self.snap.prefs.send.get("noise").copied().unwrap_or(false),
+                };
+                (TileIcon::Sparkle, t.fx_strength, t.fx_strength_hint, noise, true)
+            }
         };
         let wid = id(&format!("fx-chip{i}"));
         let held_on = if toggles { self.held(wid, on as u8 as f32) > 0.5 } else { true };
@@ -498,20 +514,12 @@ impl Frame<'_> {
         self.pal.on_surface_variant = lerp(saved.on_surface_variant, solid, 0.6);
         let chip = Rect::new(r.x + 14.0, r.y + 14.0, 40.0, 40.0);
         if let Some(v) = self.chip(&format!("fx-chip{i}"), chip, icon, on, toggles) {
-            push(self, match i {
-                0 => FxSet::HighPass(v),
-                1 => FxSet::GateOn(v),
-                _ => FxSet::CompOn(v),
-            });
+            self.fx_tile_set(i, v);
         }
         if body_clicked {
             let v = !held_on;
             self.hold(wid, v as u8 as f32);
-            push(self, match i {
-                0 => FxSet::HighPass(v),
-                1 => FxSet::GateOn(v),
-                _ => FxSet::CompOn(v),
-            });
+            self.fx_tile_set(i, v);
         }
         if i > 0 && self.round_arrow(&format!("fx-more{i}"), r.right() - 14.0 - 15.0, chip.cy(), solid, light, on_solid) {
             self.open_detail(i as u8);
@@ -564,6 +572,16 @@ impl Frame<'_> {
         self.text(&name, r.x + 16.0, name_y, 13.0, Weight::Semi, saved.on_surface, Align::Left);
         self.tip(id(&format!("fx-row-tip{i}")), Rect::new(r.x + 8.0, value_y - 16.0, r.w - 16.0, 58.0), tip);
         self.pal = saved;
+    }
+
+    /// Turns the effect of tile `i` on or off.
+    fn fx_tile_set(&mut self, i: usize, v: bool) {
+        match i {
+            0 => push(self, FxSet::HighPass(v)),
+            1 => push(self, FxSet::GateOn(v)),
+            2 => push(self, FxSet::CompOn(v)),
+            _ => self.out.actions.push(crate::app::Action::Noise(v)),
+        }
     }
 
     /// A small round button with an arrow: it fills with the effect's color when the pointer is on it.

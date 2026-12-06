@@ -1567,6 +1567,7 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     win.input.escape = false;
     win.input.tab = 0;
     win.input.arrow = (0, 0);
+    win.input.nav = 0;
     win.input.activate = false;
     win.input.key = None;
     win.input.typed.clear();
@@ -2354,6 +2355,10 @@ unsafe extern "system" fn win_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             if capturing {
                 let mods = modifiers_now();
                 with_shell(|sh| pump(sh, false, |i| i.key = Some((mods, vk))));
+            } else if msg == WM_XBUTTONDOWN {
+                // The side buttons walk through the screens: the lower one back, the upper one forward.
+                let dir: i8 = if (wparam >> 16) & 0xffff == 1 { -1 } else { 1 };
+                with_shell(|sh| pump(sh, false, |i| i.nav = dir));
             }
             // Windows treats an unhandled X button as "back"; here it is ours either way.
             if msg == WM_XBUTTONDOWN { 1 } else { 0 }

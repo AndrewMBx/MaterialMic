@@ -7,6 +7,24 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+### Windows
+- The mouse's side buttons walk through the app: back closes what is open or goes up a screen (a detail page
+  to the audio screen, that to the first one), forward goes down again.
+- The logo in the top left corner takes you to the first screen.
+- Taking a device off the list now folds its row away while the ones under it slide up (before, they jumped);
+  the "Undo" notice ends sooner (3.5 s instead of 6 s), and a device taken off no longer shows up again for a
+  moment when the notice ends.
+- The noise cleaning tile on the audio screen turns the suppressor on and off (by its button or by pressing the
+  tile), the same switch as on the first screen.
+- Going into a page no longer blinks: the old screen stays under the new one while that fades in.
+- The "Presets" button of the audio screen is as tall as the on/off button beside it.
+- The equalizer's curve on the audio screen is wider than tall (it looked stretched up and down), and its
+  card is a little wider than the effects.
+
+### Website
+- The download numbers count only what a person downloads to install (the Windows installer and the Android
+  app), not the files the apps fetch by themselves.
+
 ## [0.1.0-rc5] - 2026-12-06
 
 ### Windows

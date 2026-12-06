@@ -22,7 +22,7 @@ pub const TITLE_H: f32 = 52.0;
 /// A row of the list of phones, how many show before it scrolls, and how long a forgotten phone can be brought back.
 const PHONE_ROW_H: f32 = 72.0;
 const PHONE_ROWS_MAX: usize = 5;
-const FORGET_UNDO_MS: u64 = 6000;
+const FORGET_UNDO_MS: u64 = 3500;
 /// The arrows of dropdowns turn with a spring: (stiffness, damping ratio); a little overshoot.
 const CHEVRON: (f32, f32) = (320.0, 0.62);
 
@@ -64,6 +64,8 @@ pub struct Input {
     /// An arrow key was pressed this frame, as (right, down) with -1, 0 or 1: the keyboard focus moves to the
     /// nearest thing in that direction.
     pub arrow: (i8, i8),
+    /// The mouse's back (-1) or forward (1) side button was pressed this frame.
+    pub nav: i8,
     /// Enter or Space was pressed this frame: the widget with the keyboard focus is activated.
     pub activate: bool,
     pub now_ms: u64,
@@ -242,6 +244,11 @@ pub struct Ui {
     /// Where the list of phones is scrolled to (in pixels).
     phones_scroll_to: f32,
     forgetting: Option<(String, u64)>,
+    /// Phones asked to be forgotten for real that the list the window got last still shows (it is
+    /// a moment behind), so they do not come back for a frame.
+    forgotten: Vec<String>,
+    /// Where the mouse's forward button goes: the screen the back button just left, and the one it went to.
+    forward: Option<((u8, bool, u8), (u8, bool, u8))>,
     /// The "add device" dialog (with the QR code) is open.
     qr_open: bool,
     /// A pairing was waiting while that dialog was open: when it ends, the dialog goes away.
@@ -451,6 +458,8 @@ impl Ui {
             last_pairing: None,
             phones_scroll_to: 0.0,
             forgetting: None,
+            forgotten: Vec::new(),
+            forward: None,
             qr_open: false,
             qr_pairing: false,
             qr_known: None,
@@ -662,6 +671,16 @@ impl Ui {
     /// The detail page that is open on the audio screen: its tab, or `None` for the main screen.
     pub fn audio_detail_for_tests(&self) -> Option<u8> {
         self.adv_shown.then_some(self.audio_tab)
+    }
+
+    /// The screen shown: 0 the first one, 1 the audio treatment.
+    pub fn page_for_tests(&self) -> u8 {
+        self.page
+    }
+
+    pub fn open_detail_for_tests(&mut self, tab: u8) {
+        self.adv_shown = true;
+        self.audio_tab = tab;
     }
 
     pub fn set_audio_tab_for_tests(&mut self, tab: u8) {
@@ -1590,19 +1609,16 @@ impl Frame<'_> {
         }
         let (img, rect, dir) = (&tr.img, tr.rect, tr.dir);
         let ease = |x: f32| 1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3);
-        // The old one leaves quickly; the new one arrives a little after, so the two are never both half there.
-        let out = ease(t / 0.4);
-        let arrive = ease((t - 0.2) / 0.8);
+        // Both slide the same way while the new one fades in over the old one, which stays whole under it:
+        // the two are never both half there, so nothing dips to the bare background in between.
+        let arrive = ease(t);
         let fresh = self.cv.copy_rect(rect);
         self.cv.set_clip(Some(rect));
+        self.cv.fill_rrect(rect, 0.0, self.pal.surface);
+        self.cv.composite(img, ((rect.x - dir * 28.0 * arrive) * scale).round() as i32, (rect.y * scale).round() as i32);
         if let Some(fresh) = fresh {
-            self.cv.fill_rrect(rect, 0.0, self.pal.surface);
             self.cv.set_alpha(arrive);
-            self.cv.composite(&fresh, ((rect.x + dir * 40.0 * (1.0 - arrive)) * scale).round() as i32, (rect.y * scale).round() as i32);
-        }
-        if out < 1.0 {
-            self.cv.set_alpha(1.0 - out);
-            self.cv.composite(img, ((rect.x - dir * 40.0 * out) * scale).round() as i32, (rect.y * scale).round() as i32);
+            self.cv.composite(&fresh, ((rect.x + dir * 28.0 * (1.0 - arrive)) * scale).round() as i32, (rect.y * scale).round() as i32);
         }
         self.cv.set_alpha(1.0);
         self.cv.set_clip(None);
@@ -1680,6 +1696,9 @@ impl Frame<'_> {
         self.undo_toast();
         self.keyboard_focus();
 
+        if self.input.nav != 0 && self.snap.pairing.is_none() {
+            self.navigate(self.input.nav);
+        }
         if self.input.escape {
             if self.snap.pairing.is_some() {
                 self.out.actions.push(Action::Pair(false));
@@ -1701,6 +1720,52 @@ impl Frame<'_> {
                 self.ui.phones_open = false;
             } else if self.ui.page == 1 && self.ui.adv_shown {
                 self.ui.adv_shown = false;
+            }
+        }
+    }
+
+    /// The screen in the content area as (page, a detail page of the audio is open, its tab).
+    fn screen_key(&self) -> (u8, bool, u8) {
+        (self.ui.page, self.ui.page == 1 && self.ui.adv_shown, if self.ui.page == 1 && self.ui.adv_shown { self.ui.audio_tab } else { 0 })
+    }
+
+    /// The mouse's side buttons: back closes what is open over the window, or goes up one screen
+    /// (a detail page to the audio screen, that to the first one); forward goes down again.
+    fn navigate(&mut self, dir: i8) {
+        self.out.animating = true;
+        if dir < 0 {
+            if self.ui.renaming.is_some() {
+                self.ui.renaming = None;
+                self.ui.editing = None;
+            } else if self.ui.qr_open {
+                self.ui.qr_open = false;
+                self.out.actions.push(Action::QrClose);
+            } else if self.ui.popup.is_some() {
+                self.ui.popup = None;
+            } else if self.ui.capturing.is_some() {
+                self.ui.capturing = None;
+            } else if self.ui.prefs_open {
+                self.ui.prefs_open = false;
+            } else if self.ui.phones_open {
+                self.ui.phones_open = false;
+            } else if self.ui.page == 1 {
+                let from = self.screen_key();
+                if self.ui.adv_shown {
+                    self.ui.adv_shown = false;
+                } else {
+                    self.ui.page = 0;
+                }
+                self.ui.forward = Some((from, self.screen_key()));
+            }
+        } else if let Some((to, from)) = self.ui.forward {
+            // Only while still on the screen the back button went to.
+            if self.screen_key() == from && self.snap.pairing.is_none() {
+                self.ui.page = to.0;
+                self.ui.adv_shown = to.1;
+                if to.1 {
+                    self.ui.audio_tab = to.2;
+                }
+                self.ui.forward = None;
             }
         }
     }
@@ -1773,7 +1838,22 @@ impl Frame<'_> {
         let (left, right) = if edge > 0.0 { (13.0, 13.0) } else { (16.0, 14.0) };
         let logo = Rect::new(left, 10.0 + edge / 2.0, 32.0, 32.0);
         self.logo_tick();
+        // The logo is also the way home: from any screen of the app back to the first one.
+        self.ui.nodrag.push(logo);
+        let lid = id("logo-home");
+        let (lover, lclicked) = self.click_area(lid, logo, self.ui.page != 0 && !self.modal);
+        let lglow = self.anim(lid ^ 2, (lover && self.ui.page != 0) as u8 as f32);
+        if lglow > 0.01 {
+            self.cv.fill_rrect(logo, 12.0, with_alpha(p.on_surface, (22.0 * lglow) as u8));
+        }
         self.draw_logo(logo);
+        if self.ui.page != 0 {
+            self.tip(lid, logo, self.s.tip_home);
+        }
+        if lclicked {
+            self.ui.adv_shown = false;
+            self.ui.page = 0;
+        }
         let tx = left + 44.0;
         self.text(self.s.app, tx, 19.0 + edge / 2.0, 15.0, Weight::Semi, with_alpha(p.on_surface, dim), Align::Left);
         let pc = self.cv.fit(&self.snap.pc_name, 130.0, 11.5, Weight::Regular);
@@ -2847,11 +2927,22 @@ impl Frame<'_> {
             if is_connected(pid, name) { 0 } else if self.snap.nearby.contains(pid) { 1 } else { 2 }
         };
         let pending = self.ui.forgetting.as_ref().map(|f| f.0.clone());
-        let mut phones: Vec<(String, String)> = all.iter().filter(|(pid, _)| pending.as_deref() != Some(pid.as_str())).cloned().collect();
+        self.ui.forgotten.retain(|f| all.iter().any(|(pid, _)| pid == f));
+        let gone: Vec<String> = self.ui.forgotten.iter().cloned().chain(pending).collect();
+        let mut phones: Vec<(String, String)> = all.clone();
         phones.sort_by_key(|(pid, name)| rank(pid, name));
-        let count = phones.len();
-        let shown_rows = count.min(PHONE_ROWS_MAX);
-        let h = if count == 0 { 300.0 } else { 76.0 + shown_rows as f32 * PHONE_ROW_H + 16.0 };
+        // How much of each row is there: 1 for one in the list, 0 for one that was forgotten (it
+        // folds away and the ones under it slide up, and it unfolds again if the forgetting is undone).
+        let presence: Vec<f32> = phones
+            .iter()
+            .map(|(pid, _)| self.anim_with(id(&format!("phone-here-{pid}")), (!gone.contains(pid)) as u8 as f32, 300.0).clamp(0.0, 1.0))
+            .collect();
+        let count_f: f32 = presence.iter().sum();
+        let live = phones.iter().filter(|(pid, _)| !gone.contains(pid)).count();
+        let empty = self.anim_with(id("phones-empty"), (live == 0 && count_f < 0.02) as u8 as f32, 300.0).clamp(0.0, 1.0);
+        let shown_rows = count_f.min(PHONE_ROWS_MAX as f32);
+        let h_list = 76.0 + shown_rows * PHONE_ROW_H + 16.0;
+        let h = h_list + (300.0 - h_list) * empty;
         let r = self.dialog_frame(440.0, h);
         self.text(self.s.phones_title, r.x + 28.0, r.y + 38.0, 18.0, Weight::Semi, p.on_surface, Align::Left);
 
@@ -2866,38 +2957,53 @@ impl Frame<'_> {
         }
         self.tip(id("phones-add"), add, self.s.add_device);
 
-        if count == 0 {
+        if empty > 0.01 {
+            let before = self.cv.alpha();
+            self.cv.set_alpha(before * empty);
             let c = (r.cx(), r.y + 128.0);
             self.cv.fill_flower(c.0, c.1, 44.0, 8, 0.1, self.input.now_ms as f32 / 60000.0, p.primary_container);
             self.cv.icon_phone_small(c.0, c.1, 38.0, p.on_primary_container);
             self.text(self.s.none_paired, r.cx(), r.y + 200.0, 14.5, Weight::Regular, p.on_surface_variant, Align::Center);
             let go = Rect::new(r.cx() - 110.0, r.y + 224.0, 220.0, 44.0);
-            if self.button("phones-pair", go, &format!("+  {}", self.s.pair_new), true) {
+            if empty > 0.9 && self.button("phones-pair", go, &format!("+  {}", self.s.pair_new), true) {
                 self.ui.phones_open = false;
                 self.ui.qr_open = true;
                 self.out.actions.push(Action::QrOpen);
             }
-        } else {
+            self.cv.set_alpha(before);
+        }
+        if empty < 0.99 {
             // From six phones on the list scrolls.
-            let area = Rect::new(r.x + 16.0, r.y + 76.0, r.w - 32.0, shown_rows as f32 * PHONE_ROW_H);
-            let max_scroll = (count as f32 * PHONE_ROW_H - shown_rows as f32 * PHONE_ROW_H).max(0.0);
+            let area = Rect::new(r.x + 16.0, r.y + 76.0, r.w - 32.0, (shown_rows * PHONE_ROW_H).max(0.0));
+            let max_scroll = (count_f * PHONE_ROW_H - shown_rows * PHONE_ROW_H).max(0.0);
             let (mx, my) = self.input.mouse;
             if area.contains(mx, my) && self.input.wheel != 0.0 && max_scroll > 0.0 {
                 self.ui.phones_scroll_to = (self.ui.phones_scroll_to - self.input.wheel * PHONE_ROW_H).clamp(0.0, max_scroll);
             }
             self.ui.phones_scroll_to = self.ui.phones_scroll_to.clamp(0.0, max_scroll);
             let scroll = self.anim(id("phones-scroll"), self.ui.phones_scroll_to);
-            self.cv.set_clip(Some(area));
+            let before = self.cv.alpha();
+            let mut y = area.y - scroll;
             for (i, (pid, name)) in phones.iter().enumerate() {
-                let row = Rect::new(area.x, area.y + i as f32 * PHONE_ROW_H - scroll, area.w, PHONE_ROW_H - 8.0);
-                if row.bottom() < area.y || row.y > area.bottom() {
-                    continue;
+                let pr = presence[i];
+                let slot = PHONE_ROW_H * pr;
+                if pr > 0.003 {
+                    // The row is clipped to its slot, so a row that folds away is cut from the bottom.
+                    let top = y.max(area.y);
+                    let bottom = (y + slot).min(area.bottom());
+                    if bottom > top {
+                        let row = Rect::new(area.x, y, area.w, PHONE_ROW_H - 8.0);
+                        self.cv.set_clip(Some(Rect::new(area.x, top, area.w, bottom - top)));
+                        self.cv.set_alpha(before * pr * pr * (1.0 - empty));
+                        let here = is_connected(pid, name);
+                        let near = self.snap.nearby.contains(pid);
+                        self.phone_row(row, pid, name, here, near, area, pr > 0.98 && !gone.contains(pid));
+                        self.cv.set_alpha(before);
+                        self.cv.set_clip(None);
+                    }
                 }
-                let here = is_connected(pid, name);
-                let near = self.snap.nearby.contains(pid);
-                self.phone_row(i, row, pid, name, here, near, area);
+                y += slot;
             }
-            self.cv.set_clip(None);
         }
 
         close |= self.pressed_outside(r);
@@ -2908,11 +3014,11 @@ impl Frame<'_> {
 
     /// One row of the list of phones: a card with the phone, how it is, and (for one that is near)
     /// a "Connect" pill; the cross at the end forgets it.
-    fn phone_row(&mut self, i: usize, row: Rect, pid: &str, name: &str, here: bool, near: bool, area: Rect) {
+    fn phone_row(&mut self, row: Rect, pid: &str, name: &str, here: bool, near: bool, area: Rect, live: bool) {
         let p = self.pal;
-        let wid = id(&format!("phone-row{i}"));
+        let wid = id(&format!("phone-row-{pid}"));
         let forget = Rect::new(row.right() - 10.0 - 36.0, row.cy() - 18.0, 36.0, 36.0);
-        let clickable = near && !here && self.snap.trying.is_none();
+        let clickable = live && near && !here && self.snap.trying.is_none();
         let (hover, clicked) = self.click_area(wid, row, clickable);
         let over_forget = self.hover(forget);
         let glow = self.anim(wid ^ 2, (hover && !over_forget) as u8 as f32);
@@ -2967,8 +3073,8 @@ impl Frame<'_> {
         }
 
         // The cross: forgets the phone (with a few seconds to undo).
-        let fid = id(&format!("phone-forget{i}"));
-        let (fh, fclicked) = self.click_area(fid, forget, true);
+        let fid = id(&format!("phone-forget-{pid}"));
+        let (fh, fclicked) = self.click_area(fid, forget, live);
         let fglow = self.anim(fid ^ 2, fh as u8 as f32);
         let fpress = self.anim(fid ^ 1, (fh && self.pressed(fid)) as u8 as f32);
         self.cv.fill_circle(forget.cx(), forget.cy(), 17.0 * (1.0 - 0.1 * fpress), with_alpha(p.error, (40.0 * fglow) as u8));
@@ -2988,6 +3094,7 @@ impl Frame<'_> {
     /// A phone forgotten before that one is forgotten for real at once.
     fn forget_phone(&mut self, pid: &str) {
         if let Some((old, _)) = self.ui.forgetting.take() {
+            self.ui.forgotten.push(old.clone());
             self.out.actions.push(Action::Forget(old));
         }
         self.ui.forgetting = Some((pid.to_string(), self.input.now_ms));
@@ -3001,6 +3108,7 @@ impl Frame<'_> {
         let wid = id("undo-toast");
         if let Some((pid, since)) = self.ui.forgetting.clone() {
             if now.saturating_sub(since) >= FORGET_UNDO_MS {
+                self.ui.forgotten.push(pid.clone());
                 self.out.actions.push(Action::Forget(pid));
                 self.ui.forgetting = None;
             }

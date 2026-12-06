@@ -242,6 +242,49 @@ fn a_phone_is_forgotten_after_a_few_seconds_unless_it_is_brought_back() {
     assert!(!forgotten.contains(&Action::Forget("id2".into())));
 }
 
+#[test]
+fn a_forgotten_phone_folds_away_slowly_and_does_not_come_back_while_the_list_is_behind() {
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.phones = vec![("id1".into(), "Galaxy".into()), ("id2".into(), "Pixel".into()), ("id3".into(), "Moto".into())];
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    let shot = |s: &Screen| s.cv.pixmap().data().to_vec();
+    let before = shot(&screen);
+    screen.click(forget_cross_at(3, 0));
+    // A moment later the rows are half way: neither as they were nor as they will be.
+    screen.out(60);
+    let mid = shot(&screen);
+    assert_ne!(mid, before, "the row is already folding");
+    save(&screen, "phones_fold");
+    screen.out(1200);
+    let after = shot(&screen);
+    assert_ne!(mid, after, "and it was not finished yet");
+    // When the time to undo ends the window asks to forget it, but its list (the snapshot) is still the old
+    // one for a while: the row must not show up again meanwhile.
+    let mut asked = false;
+    let mut rest = after.clone();
+    for _ in 0..40 {
+        let out = screen.out(100);
+        if out.actions.contains(&Action::Forget("id1".into())) {
+            asked = true;
+        }
+        if asked {
+            rest = shot(&screen);
+            for _ in 0..10 {
+                screen.out(100);
+            }
+            // (the notice is gone by now, the list stays the same)
+            let later = shot(&screen);
+            assert_ne!(later, before);
+            break;
+        }
+    }
+    assert!(asked);
+    let _ = rest;
+}
+
 /// Where the "Undo" button of the notice after forgetting a phone is (the notice is at the top, in the middle).
 const UNDO_AT: (f32, f32) = (494.0, 89.0);
 
@@ -817,7 +860,7 @@ fn the_audio_page_opens_from_the_header_and_its_controls_ask_for_their_changes()
     });
     assert!(found.is_some(), "the gate can be turned on from its tile");
     // Each effect's arrow (top right of its tile) opens its own page; "Cortar graves" has none.
-    for (tab, at) in [(1u8, (675.0, 198.0)), (2, (499.0, 390.0)), (3, (675.0, 390.0))] {
+    for (tab, at) in [(1u8, (675.0, 198.0)), (2, (513.0, 390.0)), (3, (675.0, 390.0))] {
         let mut probe = Screen::new(demo_snapshot());
         probe.ui.set_page_for_tests(1);
         assert_eq!(probe.ui.audio_detail_for_tests(), None);
@@ -1326,7 +1369,7 @@ fn click_saved_row(screen: &mut Screen, dx: f32) -> Vec<Action> {
     assert!(screen.click(at).is_empty());
     settle(screen);
     save(screen, "presets_saved_row");
-    let y = at.1 + 14.0 + 4.0 + 8.0 + 20.0 + 4.0 * 40.0;
+    let y = at.1 + 20.0 + 4.0 + 8.0 + 20.0 + 4.0 * 40.0;
     let got = screen.click((at.0 + dx, y));
     settle(screen);
     got
@@ -1342,7 +1385,7 @@ fn a_saved_setting_is_renamed_with_the_pencil_in_its_row() {
     settle(&mut screen);
     // Find the pencil: clicking along the row, the only place that asks for a rename.
     let mut pencil = None;
-    for dx in (-60..120).step_by(4) {
+    for dx in (-60..170).step_by(4) {
         let got = click_saved_row(&mut screen, dx as f32);
         if got.iter().any(|a| matches!(a, Action::FxRename(..))) {
             pencil = Some(dx as f32);
@@ -1630,11 +1673,14 @@ fn an_effect_tile_turns_on_from_its_body_and_its_shape_answers_the_pointer() {
     let actions = screen.click((640.0, 318.0));
     assert!(!actions.iter().any(|a| matches!(a, Action::Fx(FxSet::GateOn(_)))), "{actions:?}");
     assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::GateDb(_) | FxSet::GateMargin(_)))), "{actions:?}");
-    // The noise cleaning tile has nothing to turn on: pressing its body does nothing.
-    let mut screen = Screen::new(snap.clone());
-    screen.ui.set_page_for_tests(1);
-    settle(&mut screen);
-    assert!(screen.click((620.0, 450.0)).is_empty());
+    // The noise cleaning tile turns the phone's suppressor on or off, from its body as from its button.
+    for at in [(620.0, 450.0), (596.0, 390.0)] {
+        let mut screen = Screen::new(snap.clone());
+        screen.ui.set_page_for_tests(1);
+        settle(&mut screen);
+        let actions = screen.click(at);
+        assert!(actions.iter().any(|a| matches!(a, Action::Noise(_))), "{at:?} {actions:?}");
+    }
     // The pointer over a tile moves its corners and pressing squeezes it: the pictures differ.
     let mut still = Screen::new(snap.clone());
     still.ui.set_page_for_tests(1);
@@ -1661,5 +1707,73 @@ fn an_effect_tile_turns_on_from_its_body_and_its_shape_answers_the_pointer() {
         screen.ui.set_page_for_tests(1);
         settle(&mut screen);
         save(&screen, name);
+    }
+}
+
+#[test]
+fn the_mouse_side_buttons_go_back_and_forward_and_the_logo_goes_home() {
+    let mut screen = Screen::new(demo_snapshot());
+    screen.ui.set_page_for_tests(1);
+    screen.ui.open_detail_for_tests(2);
+    settle(&mut screen);
+    assert_eq!(screen.ui.audio_detail_for_tests(), Some(2));
+    // Back: from the detail page to the audio screen, then to the first screen.
+    screen.frame(Input { nav: -1, ..Input::default() });
+    settle(&mut screen);
+    assert_eq!(screen.ui.audio_detail_for_tests(), None);
+    assert_eq!(screen.ui.page_for_tests(), 1);
+    screen.frame(Input { nav: -1, ..Input::default() });
+    settle(&mut screen);
+    assert_eq!(screen.ui.page_for_tests(), 0);
+    // Forward goes down again, one screen at a time as back did it.
+    screen.frame(Input { nav: 1, ..Input::default() });
+    settle(&mut screen);
+    assert_eq!(screen.ui.page_for_tests(), 1);
+    assert_eq!(screen.ui.audio_detail_for_tests(), None);
+    // Back with a dialog open only closes the dialog.
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    screen.frame(Input { nav: -1, ..Input::default() });
+    settle(&mut screen);
+    assert_eq!(screen.ui.page_for_tests(), 1);
+    // The logo in the corner is the way home.
+    screen.click((32.0, 26.0));
+    settle(&mut screen);
+    assert_eq!(screen.ui.page_for_tests(), 0);
+}
+
+#[test]
+fn going_into_a_page_never_dips_to_the_empty_background_on_the_way() {
+    // The old screen stays whole under the new one while it fades in, so at no moment is the content area empty.
+    let ink = |s: &Screen| {
+        let pm = s.cv.pixmap();
+        let w = pm.width() as usize;
+        let d = pm.data();
+        let bg = [d[(300 * w + 2) * 4], d[(300 * w + 2) * 4 + 1], d[(300 * w + 2) * 4 + 2]];
+        let mut n = 0usize;
+        for y in 130..520usize {
+            for x in 24..(w - 24) {
+                let i = (y * w + x) * 4;
+                if d[i] != bg[0] || d[i + 1] != bg[1] || d[i + 2] != bg[2] {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    for dark in [false, true] {
+        let mut screen = Screen::sized(demo_snapshot(), DEFAULT_SIZE, dark);
+        screen.ui.set_page_for_tests(1);
+        settle(&mut screen);
+        let start = ink(&screen);
+        screen.ui.open_detail_for_tests(2);
+        let mut least = usize::MAX;
+        for _ in 0..24 {
+            screen.out(16);
+            least = least.min(ink(&screen));
+        }
+        settle(&mut screen);
+        let end = ink(&screen);
+        assert!(least * 10 >= start.min(end) * 6, "dark={dark}: the content area was nearly empty ({least} of {start}/{end})");
     }
 }
