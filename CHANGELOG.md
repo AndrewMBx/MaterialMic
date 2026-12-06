@@ -7,6 +7,8 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+## [0.1.0-rc4] - 2026-12-06
+
 ### Windows
 - Settings you save (presets) now keep the noise-removal strength too, not only the equalizer, gate and
   compressor. Old saved ones without it still load.
