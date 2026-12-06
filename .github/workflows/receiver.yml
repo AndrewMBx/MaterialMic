@@ -28,13 +28,32 @@ jobs:
         run: |
           set -o pipefail
           cargo test 2>&1 | tee test.log
-          # The build with strong isolation: the tests about it (the whole run would take too long).
-          cargo test --features deep -- deep strong 2>&1 | tee -a test.log
       - name: Report test errors
         if: failure()
         run: |
           msg=$(grep -E "^(error|test .* FAILED|thread|assertion)" -A4 test.log | head -40 | awk '{printf "%s%%0A", $0}')
           echo "::error title=cargo test failed::$msg"
+
+  # The build with strong isolation has its own job, so it runs at the same time as the tests above (the whole run took the sum of both).
+  test-deep:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: windows-receiver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows-receiver
+      - name: Test the strong isolation
+        run: |
+          set -o pipefail
+          cargo test --features deep -- deep strong 2>&1 | tee test.log
+      - name: Report test errors
+        if: failure()
+        run: |
+          msg=$(grep -E "^(error|test .* FAILED|thread|assertion)" -A4 test.log | head -40 | awk '{printf "%s%%0A", $0}')
+          echo "::error title=cargo test (deep) failed::$msg"
 
   windows:
     runs-on: windows-latest
