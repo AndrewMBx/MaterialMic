@@ -1609,3 +1609,57 @@ fn the_simple_page_shows_the_equalizer_as_bars_or_as_a_graph() {
         save(&screen, &format!("simple_eq_graph_{name}"));
     }
 }
+
+#[test]
+fn an_effect_tile_turns_on_from_its_body_and_its_shape_answers_the_pointer() {
+    use materialmic::fx::FxSet;
+    let mut snap = demo_snapshot();
+    snap.prefs.fx.enabled = true;
+    snap.prefs.fx.comp_on = true;
+    snap.prefs.fx.high_pass = true;
+    // The gate tile's body (not its button, arrow or slider) asks for the gate.
+    let mut screen = Screen::new(snap.clone());
+    screen.ui.set_page_for_tests(1);
+    settle(&mut screen);
+    let actions = screen.click((620.0, 262.0));
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::GateOn(true)))), "{actions:?}");
+    // Its slider moves the value without turning the effect on.
+    let mut screen = Screen::new(snap.clone());
+    screen.ui.set_page_for_tests(1);
+    settle(&mut screen);
+    let actions = screen.click((640.0, 318.0));
+    assert!(!actions.iter().any(|a| matches!(a, Action::Fx(FxSet::GateOn(_)))), "{actions:?}");
+    assert!(actions.iter().any(|a| matches!(a, Action::Fx(FxSet::GateDb(_) | FxSet::GateMargin(_)))), "{actions:?}");
+    // The noise cleaning tile has nothing to turn on: pressing its body does nothing.
+    let mut screen = Screen::new(snap.clone());
+    screen.ui.set_page_for_tests(1);
+    settle(&mut screen);
+    assert!(screen.click((620.0, 450.0)).is_empty());
+    // The pointer over a tile moves its corners and pressing squeezes it: the pictures differ.
+    let mut still = Screen::new(snap.clone());
+    still.ui.set_page_for_tests(1);
+    settle(&mut still);
+    let corner = |s: &Screen| s.cv.pixmap().data().to_vec();
+    let rest = corner(&still);
+    let mut over = Screen::new(snap.clone());
+    over.ui.set_page_for_tests(1);
+    settle(&mut over);
+    for _ in 0..8 {
+        over.frame(Input { mouse: (620.0, 262.0), ..Input::default() });
+    }
+    save(&over, "tile_hover");
+    assert_ne!(rest, corner(&over), "hovering changes the tile's shape");
+    for _ in 0..8 {
+        over.frame(Input { mouse: (620.0, 262.0), down: true, pressed: true, ..Input::default() });
+    }
+    save(&over, "tile_press");
+    assert_ne!(corner(&over), rest);
+    // The tiles' colors follow the accent the person chose (Material You), whatever it is.
+    for (accent, dark, name) in [([0x10, 0x7c, 0x10], true, "tile_green_dark"), ([0xe8, 0x11, 0x23], false, "tile_red_light")] {
+        let mut screen = Screen::sized(snap.clone(), DEFAULT_SIZE, dark);
+        screen.ui = Ui::new(palette(Some(accent), dark), &PT);
+        screen.ui.set_page_for_tests(1);
+        settle(&mut screen);
+        save(&screen, name);
+    }
+}

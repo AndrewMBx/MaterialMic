@@ -5,6 +5,7 @@
 use super::*;
 use crate::fx::{self, Band, BandKind, Fx, FxSet, Part, Which};
 use crate::spectrum;
+use crate::theme::rotate_hue;
 
 /// How wide the equalizer's graph is in octaves: 20 Hz to 20 kHz.
 const OCTAVES: f32 = 9.966;
@@ -427,18 +428,17 @@ impl Frame<'_> {
     }
 
     /// The colors of one effect: strong, light (the tile), the text on the strong one and the text on the light one.
+    /// They are the person's accent color with its hue turned, so they follow it (Material You): the
+    /// noise cleaning keeps the accent itself, the others are a few steps around the color wheel.
     fn fx_accent(&self, i: usize) -> (Color, Color, Color, Color) {
         let p = self.pal;
-        let c = |h: u32| -> Color { [(h >> 16) as u8, (h >> 8) as u8, h as u8, 255] };
-        match (i, p.dark) {
-            (0, false) => (c(0x006874), c(0xB4EBF5), c(0xFFFFFF), c(0x004F58)),
-            (0, true) => (c(0x4FD8EB), c(0x004E5A), c(0x00363D), c(0xB4EBF5)),
-            (1, false) => (c(0x8B5000), c(0xFFDCBE), c(0xFFFFFF), c(0x6B3B00)),
-            (1, true) => (c(0xFFB870), c(0x5C3300), c(0x4A2800), c(0xFFDCBE)),
-            (2, false) => (c(0x984061), c(0xFFD9E3), c(0xFFFFFF), c(0x7B2949)),
-            (2, true) => (c(0xFFB0C8), c(0x6E2040), c(0x541031), c(0xFFD9E3)),
-            _ => (p.primary, p.primary_container, p.on_primary, p.on_primary_container),
-        }
+        let turn = [55.0, 130.0, -55.0, 0.0][i.min(3)];
+        (
+            rotate_hue(p.primary, turn),
+            rotate_hue(p.primary_container, turn),
+            rotate_hue(p.on_primary, turn),
+            rotate_hue(p.on_primary_container, turn),
+        )
     }
 
     /// One effect as a tile: a round button that turns it on, an arrow to its page, the value in
@@ -456,9 +456,35 @@ impl Frame<'_> {
         let wid = id(&format!("fx-chip{i}"));
         let held_on = if toggles { self.held(wid, on as u8 as f32) > 0.5 } else { true };
         let k = self.anim(wid ^ 0x77, held_on as u8 as f32);
-        // Opposite corners are round, the other two are tighter; the pairs swap from tile to tile.
-        let radii = if (i % 2 + i / 2) % 2 == 0 { [40.0, 16.0, 40.0, 16.0] } else { [16.0, 40.0, 16.0, 40.0] };
-        self.cv.fill_rrect4(r, radii, lerp(lerp(saved.card, light, 0.3), light, k));
+        // The whole tile turns the effect on and off (the slider and the arrow on it do their own).
+        let body = id(&format!("fx-body{i}"));
+        let hov = self.hover(r);
+        if toggles && hov {
+            self.out.hand = true;
+            self.out.hot = body;
+            if self.input.pressed {
+                self.ui.active = Some(body);
+            }
+        }
+        let body_clicked = toggles && hov && self.input.released && self.active_start == Some(body);
+        let down = toggles && hov && self.pressed(body);
+        // The shape: opposite corners are round and the other two tighter, the pairs swap from tile to
+        // tile. With the pointer over it the corners spring over to the other pair; pressed, it
+        // squeezes in and all its corners settle in between.
+        let base = if (i % 2 + i / 2) % 2 == 0 { [40.0, 16.0, 40.0, 16.0] } else { [16.0, 40.0, 16.0, 40.0] };
+        let flip = self.spring_with(wid ^ 0x31, hov as u8 as f32, 260.0, 0.5);
+        let press = self.anim(wid ^ 0x32, down as u8 as f32);
+        let max_r = (r.w.min(r.h) / 2.0).floor();
+        let mut radii = [0.0; 4];
+        for c in 0..4 {
+            let to = base[(c + 1) % 4];
+            let v = base[c] + (to - base[c]) * flip;
+            radii[c] = (v + (26.0 - v) * 0.7 * press).clamp(8.0, max_r);
+        }
+        let sq = 1.0 - 0.045 * press;
+        let shape = Rect::new(r.cx() - r.w * sq / 2.0, r.cy() - r.h * sq / 2.0, r.w * sq, r.h * sq);
+        let fill = lerp(lerp(saved.card, light, 0.3), light, k);
+        self.cv.fill_rrect4(shape, radii, lerp(fill, solid, 0.07 * flip.clamp(0.0, 1.0)));
 
         // The button, the slider and the arrow take the effect's colors.
         self.pal.primary = solid;
@@ -468,6 +494,15 @@ impl Frame<'_> {
         self.pal.on_primary_container = on_solid;
         let chip = Rect::new(r.x + 14.0, r.y + 14.0, 40.0, 40.0);
         if let Some(v) = self.chip(&format!("fx-chip{i}"), chip, icon, on, toggles) {
+            push(self, match i {
+                0 => FxSet::HighPass(v),
+                1 => FxSet::GateOn(v),
+                _ => FxSet::CompOn(v),
+            });
+        }
+        if body_clicked {
+            let v = !held_on;
+            self.hold(wid, v as u8 as f32);
             push(self, match i {
                 0 => FxSet::HighPass(v),
                 1 => FxSet::GateOn(v),

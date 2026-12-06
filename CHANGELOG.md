@@ -29,7 +29,9 @@ Windows app share one version number.
   in from the other side.
 - The audio screen's four effects (cut lows, silence pauses, even out volume, noise cleaning) are now four
   colored tiles with different corners: a round button turns each on, an arrow opens its page, and the value is
-  shown big above its slider.
+  shown big above its slider. Their colors are made from the accent color you chose (Material You), so they
+  follow it. Over a tile its corners spring over to the other pair, pressing it squeezes it, and clicking
+  its body turns the effect on or off.
 - With a narrow window the ready-made setting chips drop their icons instead of cutting their names.
 - The equalizer opens as a curve; the Bars | Curve switch remembers nothing between runs.
 - The simple page can show the equalizer as a graph too (switch **Bars | Curve** on its card); the same bands,

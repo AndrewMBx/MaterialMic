@@ -129,6 +129,17 @@ pub fn oklch(l: f32, c: f32, h: f32) -> Color {
     [enc(rgb[0]), enc(rgb[1]), enc(rgb[2]), 255]
 }
 
+/// The same color (same lightness and same chroma) with its hue turned by `degrees`: how the
+/// palette's other accents are made from the one the person chose, so they always go together.
+/// A gray stays gray.
+pub fn rotate_hue(c: Color, degrees: f32) -> Color {
+    let rgb = [c[0], c[1], c[2]];
+    let (h, chroma) = hue_chroma(rgb);
+    let mut out = oklch(lightness(rgb), chroma, h + degrees);
+    out[3] = c[3];
+    out
+}
+
 /// Below this chroma an accent has no color of its own: it is a gray (or black, or white).
 const NEUTRAL_CHROMA: f32 = 0.02;
 
@@ -235,6 +246,18 @@ pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turned_color_keeps_its_lightness_and_a_gray_stays_gray() {
+        let c = palette(Some([0x00, 0x78, 0xd4]), false).primary_container;
+        let turned = rotate_hue(c, 120.0);
+        assert!((lightness([c[0], c[1], c[2]]) - lightness([turned[0], turned[1], turned[2]])).abs() < 0.02);
+        assert!((hue_chroma([turned[0], turned[1], turned[2]]).0 - hue_chroma([c[0], c[1], c[2]]).0).abs() > 60.0);
+        assert_eq!(rotate_hue(c, 0.0).iter().zip(c.iter()).filter(|(a, b)| (**a as i32 - **b as i32).abs() > 2).count(), 0);
+        let gray = palette(Some([0, 0, 0]), true).primary;
+        let g = rotate_hue(gray, 90.0);
+        assert!(g[0] == g[1] && g[1] == g[2]);
+    }
 
     #[test]
     fn blue_accent_has_a_blue_hue() {
