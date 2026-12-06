@@ -1552,7 +1552,7 @@ fn pump(sh: &mut Shell, menu: bool, edit: impl FnOnce(&mut Input)) {
     win.input.now_ms = sh.start.elapsed().as_millis() as u64;
     edit(&mut win.input);
     win.canvas.set_dry(true);
-    let out = if menu {
+    let mut out = if menu {
         win.ui.menu_frame(&mut win.canvas, &sh.snap, &win.input)
     } else {
         win.ui.frame(&mut win.canvas, &sh.snap, &win.input)

@@ -7,6 +7,9 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+### Windows
+- Fixed a build error (copying text from a field) that stopped the Windows app of 0.1.0-rc4 from being built.
+
 ## [0.1.0-rc4] - 2026-12-06
 
 ### Windows
