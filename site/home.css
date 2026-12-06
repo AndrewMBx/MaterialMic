@@ -219,7 +219,6 @@ section { padding: 80px 0; }
 .link.b .pk { background: var(--tertiary); }
 .live .pk { animation-play-state: running; }
 @keyframes travel { from { transform: translateX(-20px); } to { transform: translateX(86px); } }
-@keyframes travel-y { from { transform: translateY(-20px); } to { transform: translateY(58px); } }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .step { --rad: 36px; background: var(--bg); border-radius: var(--rad); padding: 28px; transition: transform .4s var(--spring); }
 .step:hover { transform: translateY(-5px); }
@@ -553,3 +552,56 @@ a, button, summary, [data-qr] { -webkit-tap-highlight-color: transparent; }
   .mark:hover, .herologo:hover, .confetti svg:hover { transform: none; }
   .lab-row button:hover { background: transparent; }
 }
+
+/* ---- credit link ---- */
+.ft .made { color: var(--primary); font-weight: 600; text-decoration: none; border-radius: 8px; padding: 2px 6px; margin: -2px -6px; transition: background .2s, transform .3s var(--spring); }
+.ft .made:hover { background: var(--primary-c); }
+.ft .made:active { transform: scale(.95); }
+.ft .made:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+@media (hover: none) { .ft .made:hover { background: transparent; } .ft .made:active { background: var(--primary-c); } }
+
+/* ---- download cards: same bottom edge on both, the button as wide as the card, and the card of your device marked with a ring ---- */
+.card .main { align-self: stretch; justify-content: center; margin-top: auto; white-space: nowrap; }
+.card .links { margin-top: 0; justify-content: center; }
+.is-android .card[data-os="android"], .is-pc .card[data-os="win"] { box-shadow: 0 0 0 3px var(--primary); }
+.is-android .card[data-os="win"], .is-pc .card[data-os="android"] { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+
+/* ---- phones: tighter spacing, the cards use the whole width, the other platform is just a short card ---- */
+@media (max-width: 700px) {
+  section { padding: 52px 0; }
+  .head { margin-bottom: 26px; }
+  .how, .dl { --rad: 40px; margin: 0 8px; }
+  .how .wrap, .dl .wrap { width: calc(100% - 32px); }
+  .card { --rad: 32px; padding: 22px 20px; gap: 12px; }
+  .card h3 { font-size: 24px; }
+  .card .shape { width: 60px; height: 60px; }
+  .card .shape .ic { width: 28px; height: 28px; }
+  .is-android .card[data-os="win"] ul, .is-pc .card[data-os="android"] ul { display: none; }
+  .is-android .card[data-os="win"] .shape, .is-pc .card[data-os="android"] .shape { width: 48px; height: 48px; }
+  .is-android .card[data-os="win"] .shape .ic, .is-pc .card[data-os="android"] .shape .ic { width: 24px; height: 24px; }
+  .is-android .card[data-os="win"] h3, .is-pc .card[data-os="android"] h3 { font-size: 21px; }
+  .cards, .heads { gap: 12px; }
+  .heads { margin-top: 12px; }
+  .note { --rad: 24px; padding: 16px 18px; font-size: 14px; }
+  .tile, .step { padding: 22px; }
+  .t6 { padding: 24px 20px; gap: 20px; }
+  footer { padding: 24px 0 44px; }
+  .confetti { padding-bottom: 20px; }
+  /* the three-step picture: a short column instead of three big shapes */
+  .flow { flex-direction: column; align-items: stretch; gap: 0; width: min(290px, 100%); margin: 0 auto 28px; }
+  .node { width: auto; text-align: left; }
+  .node .shape { width: 60px; height: 60px; flex: none; }
+  .node .shape .ic { width: 26px; height: 26px; }
+  .node { display: grid; grid-template-columns: 60px 1fr; column-gap: 16px; row-gap: 0; align-items: center; }
+  .node .shape { grid-row: span 2; }
+  .node > span { align-self: end; }
+  .node > small { align-self: start; }
+  .step { display: grid; grid-template-columns: 48px 1fr; column-gap: 14px; align-items: center; }
+  .step .num { width: 48px; height: 48px; font-size: 22px; margin: 0; }
+  .step h3 { font-size: 21px; margin: 0; }
+  .step p { grid-column: 1 / -1; margin-top: 10px; }
+  .link { flex-direction: row; gap: 14px; padding-left: 26px; margin: 4px 0; }
+  .track { width: 8px; height: 34px; }
+  .pk { width: 8px; height: 14px; animation-name: travel-y; }
+}
+@keyframes travel-y { from { transform: translateY(-16px); } to { transform: translateY(36px); } }
