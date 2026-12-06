@@ -372,15 +372,11 @@
     sync();
   })();
   // ---- taps: things answer a tap ----
-  // A small bounce, shapes that turn a bit more each time, and a short buzz on phones that have one. The little phone in
+  // The shape behind a card gives a quick turn, and a short buzz on phones that have one. The little phone in
   // the first screen works like the app: tap the orb or "Mute" to mute, tap the other buttons to switch them, drag the
   // volume bar. Everything runs only while you touch it.
   (function () {
     function buzz(ms) { if (!still && navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) {} } }
-    function bounce(el) {
-      if (still || !el.animate) return;
-      el.animate([{ scale: "1" }, { scale: ".94", offset: .22 }, { scale: "1.03", offset: .6 }, { scale: "1" }], { duration: 520, easing: "cubic-bezier(.2,0,0,1)" });
-    }
     function spin(host, deg) {
       var n = (parseFloat(host.getAttribute("data-spin")) || 0) + deg;
       host.setAttribute("data-spin", n);
@@ -391,14 +387,10 @@
       if (!t.closest) return;
       if (t.closest("a, button, summary, [data-qr]")) { buzz(8); return; }
       var dot = t.closest(".confetti svg");
-      if (dot) {
-        spin(dot, 120);
-        if (!still && dot.animate) dot.animate([{ translate: "0 0" }, { translate: "0 -16px", offset: .4 }, { translate: "0 0" }], { duration: 560, easing: "cubic-bezier(.34,1.56,.64,1)" });
-        buzz(8);
-        return;
-      }
-      var el = t.closest(".tile, .step, .card, .node, .chip, .note");
-      if (el && !t.closest(".phone")) { bounce(el); spin(el, 45); buzz(8); }
+      if (dot) { spin(dot, 120); buzz(6); return; }
+      // Cards, steps and tiles do not move: only the shape behind them gives a quick turn.
+      var el = t.closest(".tile, .step, .card, .node");
+      if (el && !t.closest(".phone")) { spin(el, 120); buzz(6); }
     });
 
     var phone = document.querySelector(".phone");
@@ -412,12 +404,11 @@
       if (tiles[0]) tiles[0].classList.toggle("on", m);
       buzz(m ? 16 : 8);
     }
-    if (orb) orb.addEventListener("click", function () { setMuted(!phone.classList.contains("muted")); bounce(orb); });
+    if (orb) orb.addEventListener("click", function () { setMuted(!phone.classList.contains("muted")); });
     tiles.forEach(function (tl, i) {
       tl.addEventListener("click", function () {
         if (i === 0) setMuted(!phone.classList.contains("muted"));
         else { tl.classList.toggle("on"); buzz(8); }
-        bounce(tl);
       });
     });
     if (volt) {

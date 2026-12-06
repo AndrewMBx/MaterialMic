@@ -620,6 +620,6 @@ a, button, summary, [data-qr] { -webkit-tap-highlight-color: transparent; }
 @media (hover: none) {
   /* shapes turn a bit more with every tap */
   .card .shape svg.bg, .node .shape svg.bg, .num svg, .tile > svg.corner, .confetti svg { transform: rotate(var(--spin, 0deg)); }
-  .card .shape svg.bg, .node .shape svg.bg, .num svg, .tile > svg.corner { transition: transform .7s var(--spring); }
-  .confetti svg { transition: transform .7s var(--spring); }
+  .card .shape svg.bg, .node .shape svg.bg, .num svg, .tile > svg.corner { transition: transform .45s cubic-bezier(.2, 0, 0, 1); }
+  .confetti svg { transition: transform .45s cubic-bezier(.2, 0, 0, 1); }
 }
