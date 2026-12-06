@@ -7,6 +7,8 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+## [0.1.0-rc6] - 2026-12-06
+
 ### Windows
 - The mouse's side buttons walk through the app: back closes what is open or goes up a screen (a detail page
   to the audio screen, that to the first one), forward goes down again.
