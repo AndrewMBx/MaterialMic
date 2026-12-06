@@ -24,6 +24,7 @@ Windows app share one version number.
 ### Website
 - The download numbers count only what a person downloads to install (the Windows installer and the Android
   app), not the files the apps fetch by themselves.
+  The downloads badge of the README shows the same total.
 
 ## [0.1.0-rc5] - 2026-12-06
 

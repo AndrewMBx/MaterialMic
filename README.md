@@ -16,7 +16,7 @@
   <img alt="Android 11+" src="https://img.shields.io/badge/Android-11%2B-6750a4">
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-6750a4">
   <img alt="License: Apache-2.0" src="https://img.shields.io/github/license/AndrewMBx/MaterialMic?color=6750a4">
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/AndrewMBx/MaterialMic/total?color=6750a4">
+  <img alt="Downloads" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FAndrewMBx%2FMaterialMic%2Fstats%2Fdownloads.json&query=%24.total&label=downloads&color=6750a4">
   <img alt="GitHub stars" src="https://img.shields.io/github/stars/AndrewMBx/MaterialMic?style=flat&color=6750a4">
 </p>
 
