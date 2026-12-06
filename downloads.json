@@ -3,11 +3,17 @@
   "windows": 0,
   "android": 0,
   "total": 0,
+  "nightly": {
+    "windows": 0,
+    "android": 0
+  },
   "history": [
     {
       "d": "2026-12-06",
       "w": 0,
-      "a": 0
+      "a": 0,
+      "nw": 0,
+      "na": 0
     }
   ]
 }
