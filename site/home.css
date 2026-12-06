@@ -317,8 +317,8 @@ footer nav { display: flex; gap: 6px; flex-wrap: wrap; }
 @keyframes turn { to { rotate: 360deg; } }
 .deco.p { color: var(--primary-c); } .deco.t { color: var(--tertiary-c); } .deco.s { color: var(--secondary-c); }
 .dl .deco { color: var(--bg); opacity: .4; }
-.confetti { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; padding: 8px 0 0; }
-.confetti svg { width: 38px; height: 38px; fill: currentColor; transition: transform .6s var(--spring); }
+.confetti { display: flex; justify-content: center; flex-wrap: nowrap; gap: clamp(4px, 1.6vw, 14px); padding: 8px 20px 28px; }
+.confetti svg { flex: 0 1 38px; min-width: 0; width: auto; height: auto; aspect-ratio: 1; fill: currentColor; transition: transform .6s var(--spring); }
 .confetti svg:hover { transform: rotate(50deg) scale(1.25); }
 .confetti .p { color: var(--primary-c); } .confetti .t { color: var(--tertiary-c); } .confetti .s { color: var(--secondary-c); } .confetti .h { color: var(--outline-var); }
 section, footer { position: relative; }
@@ -336,6 +336,8 @@ section, footer { position: relative; }
 .herohead { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .herologo { width: 96px; height: 96px; }
 .foot { display: inline-flex; align-items: center; gap: 12px; }
+.ft i { font-style: normal; }
+@media (max-width: 520px) { .ft span { display: block; } .ft i { display: none; } footer .wrap { gap: 12px; } footer nav { margin-left: -16px; gap: 0 6px; } }
 @media (max-width: 520px) { .herologo { width: 72px; height: 72px; } }
 
 /* CJK headings are wider and need no tight tracking */
@@ -523,4 +525,31 @@ img { height: auto; }
   .chips { gap: 6px; }
   .chip { height: 34px; padding: 0 10px; gap: 6px; font-size: 13px; flex: 1 1 auto; justify-content: center; }
   .chip .ic { width: 18px; height: 18px; }
+}
+
+/* ---- the download for the device you are on comes first and stands out; the other one steps back (html.is-android / html.is-pc, set in the head) ---- */
+.is-android .cta a[data-qr] { order: -1; background: var(--primary); color: var(--on-primary); }
+.is-android .cta a:not([data-qr]) { background: transparent; color: var(--primary); box-shadow: inset 0 0 0 1.5px var(--outline); height: 48px; font-size: 15px; }
+.is-pc .cta a[data-qr] { height: 48px; font-size: 15px; }
+.is-android .cards .card[data-os="android"] { order: -1; }
+.is-android .card[data-os="win"] .main, .is-pc .card[data-os="android"] .main { background: var(--secondary-c); color: var(--on-secondary-c); }
+@media (max-width: 520px) {
+  .cta { flex-direction: column; align-items: stretch; }
+  .cta .btn { justify-content: center; }
+}
+
+/* ---- touch: no blue flash when you tap, and nothing stays "hovered" after the finger leaves ---- */
+html { -webkit-tap-highlight-color: transparent; }
+a, button, summary, [data-qr] { -webkit-tap-highlight-color: transparent; }
+@media (hover: none) {
+  .btn:hover::after, .icon-btn:hover::after, .nav a:hover::after { opacity: 0; }
+  .btn:active::after, .icon-btn:active::after { opacity: .16; }
+  .langbtn:hover { background: transparent; }
+  .langbtn:active { background: var(--s-high); }
+  .counts a:hover { background: transparent; padding-left: 0; margin-left: -2px; }
+  .counts a:hover .go { translate: 0 0; }
+  .step:hover, .tile:hover, .card:hover { transform: none; }
+  .step:hover .num svg, .card:hover .shape svg.bg, .node:hover .shape svg.bg, .tile:hover > svg.corner { transform: none; }
+  .mark:hover, .herologo:hover, .confetti svg:hover { transform: none; }
+  .lab-row button:hover { background: transparent; }
 }

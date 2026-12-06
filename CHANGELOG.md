@@ -29,6 +29,9 @@ Windows app share one version number.
   app), not the files the apps fetch by themselves.
   The downloads badge of the README shows the same total.
 - The hidden numbers page also shows the nightly test build's downloads (apart, dashed in the chart).
+- On a phone the site puts the download for your own device first and in strong colour (Android on Android, Windows on a PC); the other one steps back to a smaller, quieter button, in the top buttons and in the download cards. On a phone the top buttons are full width.
+- Tapping no longer flashes blue, and nothing stays "hovered" after you lift your finger (buttons, cards, the numbers link).
+- The shapes at the end of the page stay on one line on narrow screens (they get smaller instead of wrapping), and the footer text and links line up.
 
 ## [0.1.0-rc5] - 2026-12-06
 
