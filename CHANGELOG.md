@@ -30,7 +30,7 @@ Windows app share one version number.
 - The audio screen's four effects (cut lows, silence pauses, even out volume, noise cleaning) are now four
   colored tiles with different corners: a round button turns each on, an arrow opens its page, and the value is
   shown big above its slider. Their colors are made from the accent color you chose (Material You), so they
-  follow it. Over a tile its corners spring over to the other pair, pressing it squeezes it, and clicking
+  follow it and stay near it on the color wheel. Over a tile its corners spring over to the other pair, pressing it squeezes it, and clicking
   its body turns the effect on or off.
 - With a narrow window the ready-made setting chips drop their icons instead of cutting their names.
 - The equalizer opens as a curve; the Bars | Curve switch remembers nothing between runs.
@@ -44,6 +44,8 @@ Windows app share one version number.
   0.1 s per frame).
 
 ### Website
+- Links shared in chat apps (Discord, etc.) show a large preview image: added the `twitter:card` tag and the other
+  link-preview tags, and the image is now served by the site itself.
 - The download numbers under the buttons are a link to the page with the chart.
 - The pointer is easier to see over the strong colored download button.
 - Under the download buttons: how many times the app was downloaded, for Windows and for Android (shown once

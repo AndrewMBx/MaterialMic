@@ -429,10 +429,11 @@ impl Frame<'_> {
 
     /// The colors of one effect: strong, light (the tile), the text on the strong one and the text on the light one.
     /// They are the person's accent color with its hue turned, so they follow it (Material You): the
-    /// noise cleaning keeps the accent itself, the others are a few steps around the color wheel.
+    /// noise cleaning keeps the accent itself, the others are near it on the color wheel (so they look like
+    /// its relatives, not like strangers).
     fn fx_accent(&self, i: usize) -> (Color, Color, Color, Color) {
         let p = self.pal;
-        let turn = [55.0, 130.0, -55.0, 0.0][i.min(3)];
+        let turn = [-40.0, 40.0, -80.0, 0.0][i.min(3)];
         (
             rotate_hue(p.primary, turn),
             rotate_hue(p.primary_container, turn),
@@ -483,7 +484,7 @@ impl Frame<'_> {
         }
         let sq = 1.0 - 0.045 * press;
         let shape = Rect::new(r.cx() - r.w * sq / 2.0, r.cy() - r.h * sq / 2.0, r.w * sq, r.h * sq);
-        let fill = lerp(lerp(saved.card, light, 0.3), light, k);
+        let fill = lerp(lerp(saved.card, light, 0.55), light, k);
         self.cv.fill_rrect4(shape, radii, lerp(fill, solid, 0.07 * flip.clamp(0.0, 1.0)));
 
         // The button, the slider and the arrow take the effect's colors.
@@ -492,6 +493,9 @@ impl Frame<'_> {
         self.pal.secondary_container = lerp(light, solid, 0.3);
         self.pal.primary_container = solid;
         self.pal.on_primary_container = on_solid;
+        // The button when the effect is off is a tint of the tile's own color, not a gray.
+        self.pal.card_high = lerp(light, solid, 0.22);
+        self.pal.on_surface_variant = lerp(saved.on_surface_variant, solid, 0.6);
         let chip = Rect::new(r.x + 14.0, r.y + 14.0, 40.0, 40.0);
         if let Some(v) = self.chip(&format!("fx-chip{i}"), chip, icon, on, toggles) {
             push(self, match i {
@@ -519,7 +523,7 @@ impl Frame<'_> {
         let value_y = name_y - 26.0;
         let before = self.cv.alpha();
         if !held_on {
-            self.cv.set_alpha(before * 0.55);
+            self.cv.set_alpha(before * 0.7);
         }
         let shown = match i {
             0 => {
@@ -554,7 +558,7 @@ impl Frame<'_> {
             }
         };
         let value = self.cv.fit(&shown, r.w - 28.0, 26.0, Weight::Semi);
-        self.text(&value, r.x + 16.0, value_y, 26.0, Weight::Semi, lerp(saved.on_surface_variant, text, k), Align::Left);
+        self.text(&value, r.x + 16.0, value_y, 26.0, Weight::Semi, lerp(lerp(saved.on_surface_variant, text, 0.5), text, k), Align::Left);
         self.cv.set_alpha(before);
         let name = self.cv.fit(label, r.w - 32.0, 13.0, Weight::Semi);
         self.text(&name, r.x + 16.0, name_y, 13.0, Weight::Semi, saved.on_surface, Align::Left);
