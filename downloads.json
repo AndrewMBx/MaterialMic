@@ -5,7 +5,7 @@
   "total": 0,
   "nightly": {
     "windows": 0,
-    "android": 0
+    "android": 1
   },
   "history": [
     {
@@ -13,7 +13,7 @@
       "w": 0,
       "a": 0,
       "nw": 0,
-      "na": 0
+      "na": 1
     }
   ]
 }
