@@ -40,6 +40,17 @@
       var k = n.getAttribute("data-t");
       n.textContent = (dict && dict[k]) || en[k];
     });
+    // The credit: only the name is a link.
+    var made = document.querySelector('[data-t="made"]');
+    if (made) {
+      var t = made.textContent, at = t.indexOf("AndrewMB");
+      if (at >= 0) {
+        var a = document.createElement("a");
+        a.className = "made"; a.href = "https://yoursit.ee/andrewmb"; a.target = "_blank"; a.rel = "noopener"; a.textContent = "AndrewMB";
+        made.textContent = "";
+        made.append(t.slice(0, at), a, t.slice(at + 8));
+      }
+    }
     current = l;
     root.lang = l === "zh" ? "zh-Hans" : l;
     LANGS.forEach(function (x) { if (x[0] === l && langName) langName.textContent = x[1]; });
@@ -359,5 +370,69 @@
     window.addEventListener("scroll", function () { if (shown && Math.abs(window.scrollY - drawnAt) > 700) later(); }, { passive: true });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(later);
     sync();
+  })();
+  // ---- taps: things answer a tap ----
+  // A small bounce, shapes that turn a bit more each time, and a short buzz on phones that have one. The little phone in
+  // the first screen works like the app: tap the orb or "Mute" to mute, tap the other buttons to switch them, drag the
+  // volume bar. Everything runs only while you touch it.
+  (function () {
+    function buzz(ms) { if (!still && navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) {} } }
+    function bounce(el) {
+      if (still || !el.animate) return;
+      el.animate([{ scale: "1" }, { scale: ".94", offset: .22 }, { scale: "1.03", offset: .6 }, { scale: "1" }], { duration: 520, easing: "cubic-bezier(.2,0,0,1)" });
+    }
+    function spin(host, deg) {
+      var n = (parseFloat(host.getAttribute("data-spin")) || 0) + deg;
+      host.setAttribute("data-spin", n);
+      host.style.setProperty("--spin", n + "deg");
+    }
+    document.addEventListener("click", function (e) {
+      var t = e.target;
+      if (!t.closest) return;
+      if (t.closest("a, button, summary, [data-qr]")) { buzz(8); return; }
+      var dot = t.closest(".confetti svg");
+      if (dot) {
+        spin(dot, 120);
+        if (!still && dot.animate) dot.animate([{ translate: "0 0" }, { translate: "0 -16px", offset: .4 }, { translate: "0 0" }], { duration: 560, easing: "cubic-bezier(.34,1.56,.64,1)" });
+        buzz(8);
+        return;
+      }
+      var el = t.closest(".tile, .step, .card, .node, .chip, .note");
+      if (el && !t.closest(".phone")) { bounce(el); spin(el, 45); buzz(8); }
+    });
+
+    var phone = document.querySelector(".phone");
+    if (!phone) return;
+    var orb = phone.querySelector(".orb"), state = phone.querySelector(".state"), sub = phone.querySelector(".sub");
+    var tiles = phone.querySelectorAll(".tile2"), volt = phone.querySelector(".volt");
+    function setMuted(m) {
+      phone.classList.toggle("muted", m);
+      state.textContent = m ? "Muted" : "Microphone on";
+      sub.textContent = m ? "Tap to unmute" : "Tap to mute";
+      if (tiles[0]) tiles[0].classList.toggle("on", m);
+      buzz(m ? 16 : 8);
+    }
+    if (orb) orb.addEventListener("click", function () { setMuted(!phone.classList.contains("muted")); bounce(orb); });
+    tiles.forEach(function (tl, i) {
+      tl.addEventListener("click", function () {
+        if (i === 0) setMuted(!phone.classList.contains("muted"));
+        else { tl.classList.toggle("on"); buzz(8); }
+        bounce(tl);
+      });
+    });
+    if (volt) {
+      var outs = volt.querySelectorAll("b"), down = false;
+      var set = function (e) {
+        var r = volt.getBoundingClientRect();
+        var f = Math.max(.04, Math.min(1, (e.clientX - r.left) / r.width));
+        volt.style.setProperty("--f", (f * 100).toFixed(1) + "%");
+        for (var q = 0; q < outs.length; q++) outs[q].textContent = Math.round(f * 300) + "%";
+      };
+      volt.addEventListener("pointerdown", function (e) { down = true; volt.classList.add("drag"); try { volt.setPointerCapture(e.pointerId); } catch (x) {} set(e); });
+      volt.addEventListener("pointermove", function (e) { if (down) set(e); });
+      var end = function () { down = false; volt.classList.remove("drag"); };
+      volt.addEventListener("pointerup", end);
+      volt.addEventListener("pointercancel", end);
+    }
   })();
 })();

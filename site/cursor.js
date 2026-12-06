@@ -34,7 +34,7 @@
   document.body.appendChild(el);
   document.body.appendChild(dot);
 
-  var HOT = "a, button, summary, [data-qr], .langmenu li, label, .confetti svg";
+  var HOT = "a, button, summary, [data-qr], .langmenu li, label, .confetti svg, .phone .orb, .phone .tile2, .phone .volt";
   var TEXT = "p, h1, h2, h3, h4, li, .fine, small, figcaption, .chip";
   var SHAPES = ["sparkle", "pentagon", "puffy", "triangle", "gem", "diamond", "cookie", "flower"];
   var COLORS = ["var(--primary)", "var(--tertiary)", "var(--secondary)"];

@@ -184,10 +184,10 @@ html[data-btn="follow"] :is(.btn, .icon-btn), html[data-btn="followsquish"] :is(
 .tile2.on .badge { background: var(--primary); color: var(--on-primary); }
 .badge .ic { width: calc(var(--u) * 20); height: calc(var(--u) * 20); }
 .volt { position: relative; flex: none; height: calc(var(--u) * 67); margin-top: calc(var(--u) * 14); border-radius: 99px; background: var(--s-high); overflow: hidden; }
-.volt .fill { animation: fill-up 1.1s var(--move) 1.5s backwards; position: absolute; left: calc(var(--u) * 5); top: calc(var(--u) * 5); bottom: calc(var(--u) * 5); width: 38%; background: var(--primary); border-radius: 99px; }
+.volt .fill { animation: fill-up 1.1s var(--move) 1.5s backwards; position: absolute; left: calc(var(--u) * 5); top: calc(var(--u) * 5); bottom: calc(var(--u) * 5); width: var(--f, 33.333%); background: var(--primary); border-radius: 99px; }
 .volt .row { position: absolute; inset: 0; display: flex; align-items: center; gap: calc(var(--u) * 12); padding: 0 calc(var(--u) * 22); font-size: calc(var(--u) * 17); font-weight: 500; }
 .volt .row .l { flex: 1; }
-.volt .row.f { color: var(--on-primary); clip-path: inset(0 calc(100% - 38% - var(--u) * 5) 0 0 round 99px); }
+.volt .row.f { color: var(--on-primary); clip-path: inset(0 calc(100% - var(--f, 33.333%) - var(--u) * 5) 0 0 round 99px); }
 .volt .row b { font-size: calc(var(--u) * 22); font-weight: 700; }
 .volt .ic { width: calc(var(--u) * 24); height: calc(var(--u) * 24); }
 .dock { margin: auto auto calc(var(--u) * 24); flex: none; display: flex; gap: calc(var(--u) * 4); padding: calc(var(--u) * 6); border-radius: 99px; background: var(--s-high); }
@@ -554,11 +554,11 @@ a, button, summary, [data-qr] { -webkit-tap-highlight-color: transparent; }
 }
 
 /* ---- credit link ---- */
-.ft .made { color: var(--primary); font-weight: 600; text-decoration: none; border-radius: 8px; padding: 2px 6px; margin: -2px -6px; transition: background .2s, transform .3s var(--spring); }
-.ft .made:hover { background: var(--primary-c); }
-.ft .made:active { transform: scale(.95); }
-.ft .made:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
-@media (hover: none) { .ft .made:hover { background: transparent; } .ft .made:active { background: var(--primary-c); } }
+.ft a.made { display: inline-block; color: var(--primary); font-weight: 600; text-decoration: none; border-radius: 8px; padding: 2px 6px; margin: -2px -6px; transition: background .2s, transform .3s var(--spring); }
+.ft a.made:hover { background: var(--primary-c); }
+.ft a.made:active { transform: scale(.95); }
+.ft a.made:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+@media (hover: none) { .ft a.made:hover { background: transparent; } .ft a.made:active { background: var(--primary-c); } }
 
 /* ---- download cards: same bottom edge on both, the button as wide as the card, and the card of your device marked with a ring ---- */
 .card .main { align-self: stretch; justify-content: center; margin-top: auto; white-space: nowrap; }
@@ -605,3 +605,21 @@ a, button, summary, [data-qr] { -webkit-tap-highlight-color: transparent; }
   .pk { width: 8px; height: 14px; animation-name: travel-y; }
 }
 @keyframes travel-y { from { transform: translateY(-16px); } to { transform: translateY(36px); } }
+
+/* ---- the little phone answers taps ---- */
+.phone .orb, .phone .tile2, .phone .volt { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.phone .volt { touch-action: pan-y; }
+.tile2 { transition: background .25s, color .25s, border-radius .45s var(--spring); }
+.tile2 .badge { transition: background .25s, color .25s; }
+.orb .blobo { transition: fill .35s; }
+.orb .glyph { transition: opacity .3s; }
+.phone.muted .orb .blobo { fill: var(--error-c); }
+.phone.muted .orb { color: var(--on-error-c); }
+.phone .tile2:active, .phone .orb:active { scale: .94; }
+.volt .fill, .volt .row.f { transition: none; }
+@media (hover: none) {
+  /* shapes turn a bit more with every tap */
+  .card .shape svg.bg, .node .shape svg.bg, .num svg, .tile > svg.corner, .confetti svg { transform: rotate(var(--spin, 0deg)); }
+  .card .shape svg.bg, .node .shape svg.bg, .num svg, .tile > svg.corner { transition: transform .7s var(--spring); }
+  .confetti svg { transition: transform .7s var(--spring); }
+}

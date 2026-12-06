@@ -32,7 +32,8 @@ Windows app share one version number.
 - On a phone the site puts the download for your own device first and in strong colour (Android on Android, Windows on a PC); the other one steps back to a smaller, quieter button, in the top buttons and in the download cards. On a phone the top buttons are full width.
 - Tapping no longer flashes blue, and nothing stays "hovered" after you lift your finger (buttons, cards, the numbers link).
 - The shapes at the end of the page stay on one line on narrow screens (they get smaller instead of wrapping), and the footer text and links line up.
-- "Made by AndrewMB" in the footer is a link to yoursit.ee/andrewmb.
+- In the footer only the name AndrewMB is a link (to yoursit.ee/andrewmb), in every language.
+- Taps now answer: cards, steps, tiles, chips and notes bounce and their shapes turn a bit more each tap, the shapes at the end jump, and phones with a vibration motor give a short buzz on buttons and taps. The little phone on the first screen works: tap the orb or "Mute" to mute, tap the other buttons to switch them, drag the volume bar (0 to 300%).
 - Download cards: the card of your device has a ring and the strong button; both buttons are as wide as the card and line up at the bottom, and the links are centred. On a phone the other platform is a short card (no list), so the page is about 1500 px shorter.
 - On phones the sections have less empty space, the cards use the whole width, the three-step picture is a short column, and each step has its number beside the title.
 
