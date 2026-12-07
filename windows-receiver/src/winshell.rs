@@ -1664,7 +1664,17 @@ fn refresh_live(sh: &mut Shell) -> bool {
     changed
 }
 
+/// A phone forgotten for real when its time to undo is over: that order can only come out of a frame that is
+/// looked at (a frame that only draws loses its orders), so one is run here when it is due.
+fn flush_due(sh: &mut Shell) {
+    let now = sh.start.elapsed().as_millis() as u64;
+    if sh.win.as_ref().is_some_and(|w| w.ui.forget_due(now)) {
+        pump(sh, false, |_| {});
+    }
+}
+
 fn paint(sh: &mut Shell, hdc: *mut core::ffi::c_void) {
+    flush_due(sh);
     // The picture is made from the newest measurements, not those of the last timer tick.
     refresh_live(sh);
     let Some(win) = sh.win.as_mut() else { return };
@@ -1835,6 +1845,7 @@ fn work_origin(hwnd: HWND) -> Option<(i32, i32)> {
 /// Draws the experimental main window and hands the picture to Windows with per-pixel
 /// transparency: rounded corners, and a fade and slide of its own when it opens and closes.
 fn paint_layered(sh: &mut Shell) {
+    flush_due(sh);
     let pal = palette_now(sh);
     let Some(win) = sh.win.as_mut() else { return };
     if !win.layered || unsafe { IsIconic(win.hwnd) } != 0 {

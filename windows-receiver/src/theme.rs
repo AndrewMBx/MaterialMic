@@ -158,16 +158,17 @@ pub fn palette_with(accent: Option<[u8; 3]>, dark: bool, plain: bool) -> Palette
 
 /// The styles of color (as in Material You): how one accent color becomes a whole palette.
 pub const SCHEMES: usize = 5;
-/// 0 Tonal (the usual), 1 Vibrant (stronger colors), 2 Expressive (the main color turned around the wheel
-/// from the accent, the surfaces keep the accent's own), 3 Neutral (the accent only whispers), 4 Monochrome.
+/// 0 Tonal (the usual), 1 Vibrant (stronger colors), 2 Expressive (the main color is the accent, richer; the soft
+/// fills lean to the next hue and the surfaces are warmer and more tinted), 3 Neutral (the accent only whispers),
+/// 4 Monochrome.
 pub fn palette_styled(accent: Option<[u8; 3]>, dark: bool, plain: bool, scheme: u8) -> Palette {
     let seed = accent.unwrap_or(DEFAULT_ACCENT);
     let (seed_h, c0) = hue_chroma(seed);
     let scheme = scheme.min(SCHEMES as u8 - 1);
     // The hue of the main color; the surfaces and the soft fills keep the accent's.
-    let h = if scheme == 2 { (seed_h + 240.0) % 360.0 } else { seed_h };
-    let hs = if scheme == 2 { (seed_h + 300.0) % 360.0 } else { seed_h };
-    let hn = seed_h;
+    let h = seed_h;
+    let hs = if scheme == 2 { (seed_h + 50.0) % 360.0 } else { seed_h };
+    let hn = if scheme == 2 { (seed_h + 18.0) % 360.0 } else { seed_h };
     // A gray accent makes a gray app: how light the gray was chosen decides how light the main
     // color is, within what reads well on the theme (a "black" is dark gray on the dark theme
     // and a "white" is light gray on the light one).
@@ -181,7 +182,7 @@ pub fn palette_styled(accent: Option<[u8; 3]>, dark: bool, plain: bool, scheme: 
     } else {
         match scheme {
             1 => (c0 * 1.3).clamp(0.14, 0.24),
-            2 => c0.clamp(0.10, 0.18),
+            2 => (c0 * 1.15).clamp(0.12, 0.21),
             3 => (c0 * 0.3).clamp(0.02, 0.045),
             _ => c0.clamp(0.06, 0.15),
         }
@@ -189,14 +190,14 @@ pub fn palette_styled(accent: Option<[u8; 3]>, dark: bool, plain: bool, scheme: 
     // How much color the surfaces and the text take (a vibrant one tints them more, a neutral one hardly).
     let tint = match scheme {
         1 => 2.4,
-        2 => 1.5,
+        2 => 2.2,
         3 => 0.5,
         _ => 1.0,
     };
     let t = |l: f32, k: f32| oklch(l, c * k, h);
     let n = |l: f32, chroma: f32| oklch(l, if neutral || plain { 0.0 } else { chroma * tint }, hn);
     // The soft fills behind selected and idle buttons: gray too when the surfaces are plain.
-    let soft = |l: f32, k: f32| if plain || neutral { oklch(l, 0.0, hs) } else { oklch(l, c * k * if scheme == 1 { 1.4 } else { 1.0 }, hs) };
+    let soft = |l: f32, k: f32| if plain || neutral { oklch(l, 0.0, hs) } else { oklch(l, c * k * match scheme { 1 => 1.4, 2 => 1.6, _ => 1.0 }, hs) };
     // The brightness chosen in the color picker moves the main color a little up or down; the
     // logo's purple and the colors to choose from are the middle.
     let shift = if neutral || seed == DEFAULT_ACCENT {

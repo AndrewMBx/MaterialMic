@@ -276,12 +276,21 @@ impl Frame<'_> {
         let at = |(x, y): (f32, f32), r: Rect| (((x - r.x) / r.w).clamp(0.0, 1.0), ((y - r.y) / r.h).clamp(0.0, 1.0));
         // The dot on the strip stays 8 px inside it: the mouse is measured the same way.
         let strip_at = |x: f32| ((x - strip.x - 8.0) / (strip.w - 16.0)).clamp(0.0, 1.0);
+        // Pressing the dot itself and dragging does not make it jump to the mouse: it keeps its place under it.
+        let here = if chosen.is_some() { self.ui.pick } else { (270.0, 0.5, 0.8) };
+        let dot_sq = (sq.x + here.1 * sq.w, sq.y + (1.0 - here.2) * sq.h);
+        let dot_hue = (strip.x + 8.0 + here.0 / 360.0 * (strip.w - 16.0), strip.cy());
+        let near = |d: (f32, f32), m: (f32, f32), reach: f32| ((d.0 - m.0).powi(2) + (d.1 - m.1).powi(2)).sqrt() <= reach;
+        let (gx, gy) = self.ui.pick_grab;
         if self.hover(sq) {
             self.out.hand = true;
             self.out.hot = sid;
             if self.input.pressed {
                 self.ui.active = Some(sid);
-                new_square = Some(at(self.input.mouse, sq));
+                let m = self.input.mouse;
+                self.ui.pick_grab = if near(dot_sq, m, 13.0) { (dot_sq.0 - m.0, dot_sq.1 - m.1) } else { (0.0, 0.0) };
+                let (gx, gy) = self.ui.pick_grab;
+                new_square = Some(at((m.0 + gx, m.1 + gy), sq));
             }
         }
         if self.hover(strip) {
@@ -289,14 +298,16 @@ impl Frame<'_> {
             self.out.hot = gid;
             if self.input.pressed {
                 self.ui.active = Some(gid);
-                new_hue = Some(strip_at(self.input.mouse.0));
+                let m = self.input.mouse;
+                self.ui.pick_grab = if near(dot_hue, m, 12.0) { (dot_hue.0 - m.0, 0.0) } else { (0.0, 0.0) };
+                new_hue = Some(strip_at(m.0 + self.ui.pick_grab.0));
             }
         }
         if sq_drag {
-            new_square = Some(at(self.input.mouse, sq));
+            new_square = Some(at((self.input.mouse.0 + gx, self.input.mouse.1 + gy), sq));
         }
         if hue_drag {
-            new_hue = Some(strip_at(self.input.mouse.0));
+            new_hue = Some(strip_at(self.input.mouse.0 + gx));
         }
         // The three numbers are kept as they were picked (a color saved in 8 bits cannot tell the
         // hue of a gray or a black, so reading them back would make the dots jump).

@@ -1795,3 +1795,64 @@ fn every_style_of_color_paints_the_app_and_the_choice_is_asked_for() {
         save(&prefs, &format!("scheme{scheme}_{}_prefs", if dark { "dark" } else { "light" }));
     }
 }
+
+#[test]
+fn an_equalizer_node_does_not_jump_to_the_mouse_and_a_new_one_follows_it_at_once() {
+    let mut screen = Screen::new(demo_snapshot());
+    screen.ui.set_page_for_tests(1);
+    screen.ui.open_detail_for_tests(0);
+    settle(&mut screen);
+    let nodes = screen.ui.eq_nodes_for_tests();
+    assert!(nodes.len() >= 2, "{nodes:?}");
+    // Press 9 px away from the node's center, move 30 px to the right: the node moves by 30, it does not jump.
+    let (nx, ny) = nodes[1];
+    let press = (nx + 7.0, ny + 5.0);
+    screen.frame(Input { mouse: press, ..Input::default() });
+    screen.frame(Input { mouse: press, down: true, pressed: true, ..Input::default() });
+    let after_press = screen.ui.eq_nodes_for_tests()[1];
+    assert!((after_press.0 - nx).abs() < 1.5 && (after_press.1 - ny).abs() < 1.5, "the node jumped: {after_press:?} from {:?}", (nx, ny));
+    for k in 1..=6 {
+        screen.frame(Input { mouse: (press.0 + 5.0 * k as f32, press.1), down: true, ..Input::default() });
+    }
+    screen.frame(Input { mouse: (press.0 + 30.0, press.1), down: true, ..Input::default() });
+    let moved = screen.ui.eq_nodes_for_tests()[1];
+    assert!((moved.0 - (nx + 30.0)).abs() < 2.5 && (moved.1 - ny).abs() < 2.5, "moved to {moved:?}, started at {:?}", (nx, ny));
+    screen.frame(Input { mouse: (press.0 + 30.0, press.1), released: true, ..Input::default() });
+    settle(&mut screen);
+
+    // Pressing empty space makes a band that is under the mouse at once, and keeps following it, even before the
+    // store has answered (the snapshot here never changes).
+    let before = screen.ui.eq_nodes_for_tests().len();
+    let at = (nodes[1].0 + 80.0, nodes[1].1 + 70.0);
+    screen.frame(Input { mouse: at, ..Input::default() });
+    let mut actions = screen.frame(Input { mouse: at, down: true, pressed: true, ..Input::default() });
+    for k in 1..=5 {
+        actions.extend(screen.frame(Input { mouse: (at.0 + 6.0 * k as f32, at.1 - 3.0 * k as f32), down: true, ..Input::default() }));
+    }
+    screen.frame(Input { mouse: (at.0 + 30.0, at.1 - 15.0), down: true, ..Input::default() });
+    let now = screen.ui.eq_nodes_for_tests();
+    assert_eq!(now.len(), before + 1, "the new band is drawn while it is dragged");
+    let last = *now.last().unwrap();
+    assert!((last.0 - (at.0 + 30.0)).abs() < 3.0 && (last.1 - (at.1 - 15.0)).abs() < 3.0, "the new node is at {last:?}, the mouse at {:?}", (at.0 + 30.0, at.1 - 15.0));
+}
+
+#[test]
+fn a_frame_that_only_draws_does_not_swallow_the_order_to_forget_a_phone() {
+    // In the window the pictures are drawn by frames whose orders are thrown away; the phone must still be
+    // forgotten for real when its time to undo ends (it stayed in the list on the first screen before).
+    let mut snap = demo_snapshot();
+    snap.phone = None;
+    snap.phones = vec![("id1".into(), "Galaxy".into()), ("id2".into(), "Galaxy".into())];
+    let mut screen = Screen::new(snap);
+    screen.ui.open_phones_for_tests();
+    settle(&mut screen);
+    screen.click(forget_cross_at(2, 0));
+    let mut lost = Vec::new();
+    for _ in 0..40 {
+        lost.extend(screen.frame(Input { mouse: (5.0, 300.0), painting: true, ..Input::default() }));
+    }
+    assert!(!lost.iter().any(|a| matches!(a, Action::Forget(_))), "a drawing frame must not send it: {lost:?}");
+    assert!(screen.ui.forget_due(screen.now), "the window is told that a frame that is looked at is due");
+    let out = screen.frame(Input { mouse: (5.0, 300.0), ..Input::default() });
+    assert!(out.iter().any(|a| matches!(a, Action::Forget(_))), "got {out:?}");
+}

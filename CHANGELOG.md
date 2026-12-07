@@ -26,6 +26,9 @@ Windows app share one version number.
 - The equalizer's curve on the audio screen is wider than tall (it looked stretched up and down), and its
   card is a little wider than the effects.
 - The four audio tiles stay closer to the accent (a blue-violet, a pink, an orchid and the main one) instead of spreading over the whole color wheel, like the banner. The pictures on the site and the README were made again.
+- A phone that was removed no longer stays in the list on the first screen: when the time to undo ended in a frame that only draws, the order to forget it was lost, so it was hidden in the list of phones but kept in the file.
+- The equalizer: a node you press near no longer jumps to the mouse (it keeps its place under it), and a band made by pressing the graph follows the mouse at once instead of waiting for the answer and jumping to catch up. Gains move in steps of 0.1 dB (they were 0.5 dB). The dot in the color picker also keeps its place when you press it.
+- The Expressive style now follows the accent (the main color is the accent, richer), with soft fills that lean to the next hue (pink for the purple) and warmer, more tinted surfaces.
 
 ### Website
 - The download numbers count only what a person downloads to install (the Windows installer and the Android

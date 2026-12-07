@@ -277,6 +277,11 @@ pub struct Ui {
     eq_graph_view: bool,
     /// A band was just added and has not reached the settings yet: until then it is not missing.
     eq_wait_until: u64,
+    /// A band just made by pressing the graph, until the store has it too (so it is drawn and dragged at once).
+    eq_pending: Option<(usize, crate::fx::Band)>,
+    /// Where a node or a dot sat under the mouse when it was pressed (so it does not jump to the mouse).
+    eq_grab: (f32, f32),
+    pick_grab: (f32, f32),
     /// The page is showing the spectrum (so the window should ask for it).
     spectrum_wanted: bool,
     /// An audio picture that follows the sound is on screen (it asks for frames at 60 a second).
@@ -484,6 +489,9 @@ impl Ui {
             adv_shown: false,
             eq_graph_view: true,
             eq_wait_until: 0,
+            eq_pending: None,
+            eq_grab: (0.0, 0.0),
+            pick_grab: (0.0, 0.0),
             spectrum_wanted: false,
             live_wanted: false,
             preset_at: [(0.0, 0.0); 4],
@@ -668,6 +676,11 @@ impl Ui {
         self.eq_graph_view = graph;
     }
 
+    /// The time to undo forgetting a phone is over: the window has to run a frame that can send the order.
+    pub fn forget_due(&self, now_ms: u64) -> bool {
+        self.forgetting.as_ref().is_some_and(|(_, since)| now_ms.saturating_sub(*since) >= FORGET_UNDO_MS)
+    }
+
     /// The detail page that is open on the audio screen: its tab, or `None` for the main screen.
     pub fn audio_detail_for_tests(&self) -> Option<u8> {
         self.adv_shown.then_some(self.audio_tab)
@@ -681,6 +694,11 @@ impl Ui {
     pub fn open_detail_for_tests(&mut self, tab: u8) {
         self.adv_shown = true;
         self.audio_tab = tab;
+    }
+
+    /// Where the equalizer's nodes were drawn in the last picture.
+    pub fn eq_nodes_for_tests(&self) -> Vec<(f32, f32)> {
+        self.node_at.clone()
     }
 
     pub fn set_audio_tab_for_tests(&mut self, tab: u8) {
@@ -3107,7 +3125,9 @@ impl Frame<'_> {
         let now = self.input.now_ms;
         let wid = id("undo-toast");
         if let Some((pid, since)) = self.ui.forgetting.clone() {
-            if now.saturating_sub(since) >= FORGET_UNDO_MS {
+            // Only a frame that is looked at by the window can ask for it: a frame that only draws loses its actions
+            // (the window runs a frame of the other kind when `forget_due` says so).
+            if now.saturating_sub(since) >= FORGET_UNDO_MS && !self.input.painting {
                 self.ui.forgotten.push(pid.clone());
                 self.out.actions.push(Action::Forget(pid));
                 self.ui.forgetting = None;

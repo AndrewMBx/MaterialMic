@@ -763,7 +763,7 @@ impl Frame<'_> {
         let t = self.s;
         let p = self.pal;
         self.ui.spectrum_wanted = true;
-        self.ui.eq_sel = self.ui.eq_sel.min(fx.bands.len().saturating_sub(1));
+        self.ui.eq_sel = self.ui.eq_sel.min((fx.bands.len() + self.ui.eq_pending.is_some() as usize).saturating_sub(1));
         let fx_of = |hz: f32| g.x + (hz / 20.0).ln() / std::f32::consts::LN_2 / OCTAVES * g.w;
         let fy_of = |db: f32| g.cy() - db / GRAPH_DB * g.h / 2.0;
         let hz_of = |x: f32| 20.0 * 2f32.powf(((x - g.x) / g.w).clamp(0.0, 1.0) * OCTAVES);
@@ -781,6 +781,19 @@ impl Frame<'_> {
                 ..*b
             })
             .collect();
+        // A band that was just made by pressing the graph is drawn (and dragged) before the store has it.
+        if let Some((i, nb)) = self.ui.eq_pending {
+            if fx.bands.len() > i || self.input.now_ms > self.ui.eq_wait_until + 1500 {
+                self.ui.eq_pending = None;
+            } else if bands.len() == i {
+                bands.push(Band {
+                    hz: self.held(id(&format!("bhz{i}")), nb.hz),
+                    gain: self.held(id(&format!("bgain{i}")), nb.gain),
+                    q: self.held(id(&format!("bq{i}")), nb.q),
+                    ..nb
+                });
+            }
+        }
         if self.ui.eq_sel >= bands.len() && self.input.now_ms >= self.ui.eq_wait_until {
             self.ui.eq_sel = 0;
         }
@@ -900,7 +913,11 @@ impl Frame<'_> {
                 if let Some(i) = near {
                     self.ui.eq_sel = i;
                     self.ui.active = Some(wid);
+                    // The node keeps its place under the mouse: it does not jump to it.
+                    let (x, y) = pos_of(&bands[i]);
+                    self.ui.eq_grab = (x - mouse.0, y - mouse.1);
                 } else if can_add {
+                    self.ui.eq_grab = (0.0, 0.0);
                     let gain = (db_of(mouse.1) * 2.0).round() / 2.0;
                     let nb = Band { hz: hz_of(mouse.0), gain: if gain.abs() < 0.4 { 0.0 } else { gain }, ..Band::default() };
                     let i = bands.len();
@@ -911,6 +928,8 @@ impl Frame<'_> {
                     self.hold(id(&format!("bgain{i}")), nb.gain);
                     self.hold(id(&format!("bq{i}")), nb.q);
                     push(self, FxSet::AddBand(nb));
+                    self.ui.eq_pending = Some((i, nb));
+                    bands.push(nb);
                 }
             }
         }
@@ -928,10 +947,11 @@ impl Frame<'_> {
         let mut edit: Option<Band> = None;
         if (dragging || released) && sel < bands.len() {
             let mut b = bands[sel];
-            b.hz = hz_of(mouse.0);
+            let (gx, gy) = self.ui.eq_grab;
+            b.hz = hz_of(mouse.0 + gx);
             if b.kind.has_gain() {
-                b.gain = (db_of(mouse.1) * 2.0).round() / 2.0;
-                if b.gain.abs() < 0.4 {
+                b.gain = (db_of(mouse.1 + gy) * 10.0).round() / 10.0;
+                if b.gain.abs() < 0.3 {
                     b.gain = 0.0;
                 }
             }
@@ -958,7 +978,7 @@ impl Frame<'_> {
             }
         }
         // A faint "+" where a click would make a band.
-        if over_graph && near.is_none() && can_add && !dragging {
+        if over_graph && near.is_none() && can_add && !dragging && self.ui.active != Some(wid) {
             let hot = with_alpha(p.primary, 150);
             self.cv.fill_circle(mouse.0, mouse.1, 9.0, with_alpha(p.primary, 30));
             self.cv.line(mouse.0 - 4.0, mouse.1, mouse.0 + 4.0, mouse.1, 1.8, hot);
@@ -992,7 +1012,7 @@ impl Frame<'_> {
         self.card(graph_card);
         self.card(strip);
         self.ui.spectrum_wanted = true;
-        self.ui.eq_sel = self.ui.eq_sel.min(fx.bands.len().saturating_sub(1));
+        self.ui.eq_sel = self.ui.eq_sel.min((fx.bands.len() + self.ui.eq_pending.is_some() as usize).saturating_sub(1));
 
         // The line above the graph: how to use it, and the two automatic things.
         let top_row = graph_card.y + 8.0;
