@@ -1794,6 +1794,18 @@ fn every_style_of_color_paints_the_app_and_the_choice_is_asked_for() {
         settle(&mut prefs);
         save(&prefs, &format!("scheme{scheme}_{}_prefs", if dark { "dark" } else { "light" }));
     }
+    // The expressive style on other accents too.
+    for (name, accent) in [("green", [0x10, 0x7c, 0x10]), ("orange", [0xf7, 0x63, 0x0c]), ("blue", [0x00, 0x78, 0xd4])] {
+        for dark in [false, true] {
+            let mut snap = demo_snapshot();
+            snap.prefs.scheme = 2;
+            let mut screen = Screen::sized(snap, DEFAULT_SIZE, dark);
+            screen.ui = Ui::new(palette_styled(Some(accent), dark, false, 2), &PT);
+            screen.ui.set_page_for_tests(1);
+            settle(&mut screen);
+            save(&screen, &format!("scheme2_{name}_{}_audio", if dark { "dark" } else { "light" }));
+        }
+    }
 }
 
 #[test]
