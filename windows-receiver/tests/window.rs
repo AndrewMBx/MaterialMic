@@ -1794,6 +1794,40 @@ fn every_style_of_color_paints_the_app_and_the_choice_is_asked_for() {
         settle(&mut prefs);
         save(&prefs, &format!("scheme{scheme}_{}_prefs", if dark { "dark" } else { "light" }));
     }
+    // Every kind of window in the expressive style.
+    for dark in [false, true] {
+        let mut snap = demo_snapshot();
+        snap.prefs.scheme = 2;
+        let mk = |snap: &Snapshot| {
+            let mut s = Screen::sized(snap.clone(), DEFAULT_SIZE, dark);
+            s.ui = Ui::new(palette_styled(None, dark, false, 2), &PT);
+            s
+        };
+        let d = if dark { "dark" } else { "light" };
+        let mut home = mk(&snap);
+        settle(&mut home);
+        save(&home, &format!("scheme2_{d}_home"));
+        let mut eq = mk(&snap);
+        eq.ui.set_page_for_tests(1);
+        eq.ui.open_detail_for_tests(0);
+        settle(&mut eq);
+        save(&eq, &format!("scheme2_{d}_eq"));
+        let mut gate = mk(&snap);
+        gate.ui.set_page_for_tests(1);
+        gate.ui.open_detail_for_tests(1);
+        settle(&mut gate);
+        save(&gate, &format!("scheme2_{d}_gate"));
+        let mut phones = mk(&snap);
+        phones.ui.open_phones_for_tests();
+        settle(&mut phones);
+        save(&phones, &format!("scheme2_{d}_phones"));
+        for page in 0..4usize {
+            let mut pr = mk(&snap);
+            pr.ui.open_prefs_page_for_tests(page);
+            settle(&mut pr);
+            save(&pr, &format!("scheme2_{d}_prefs{page}"));
+        }
+    }
     // The expressive style on other accents too.
     for (name, accent) in [("green", [0x10, 0x7c, 0x10]), ("orange", [0xf7, 0x63, 0x0c]), ("blue", [0x00, 0x78, 0xd4])] {
         for dark in [false, true] {
