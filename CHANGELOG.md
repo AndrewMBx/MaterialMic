@@ -12,6 +12,9 @@ Windows app share one version number.
   version was deleted, or a file was rebuilt), a ledger remembers each file's counter and adds only what grew, so the
   totals only go up. They are counted every hour (before, four times a day), and the numbers page says that GitHub's
   counters also include antivirus robots.
+- The numbers page is simpler: a total, Windows and Android, and a chart of the new downloads of each day (whole
+  numbers on the side; the old lines hid one another and the side labels were rounded wrong). The test builds are
+  one small line under it.
 
 ## [0.1.0-rc7] - 2026-12-08
 

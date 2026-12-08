@@ -17,22 +17,22 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system
 main { width: min(760px, 100% - 32px); margin: 0 auto; padding: 32px 0 56px; }
 h1 { margin: 0 0 4px; font-size: 26px; }
 .sub { margin: 0 0 24px; color: var(--soft); font-size: 14px; }
-.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 16px; }
 .tile { background: var(--card); border-radius: 24px; padding: 16px 20px; }
+.title { margin: 0 0 8px 4px; font-size: 15px; font-weight: 600; }
+@media (max-width: 520px) { svg text { font-size: 17px !important; } .tiles { grid-template-columns: 1fr 1fr; } .tile.t { grid-column: 1 / -1; } }
 .tile span { display: block; color: var(--soft); font-size: 14px; }
 .tile b { font-size: 34px; font-weight: 650; }
 .tile.w b { color: var(--win); }
 .tile.a b { color: var(--and); }
-.tile.n { padding: 12px 20px; }
-.tile.n b { font-size: 24px; }
-.line.n { stroke-dasharray: 6 5; stroke-width: 2; opacity: .8; }
+.tile.t b { color: var(--fg); }
 .chart { background: var(--card); border-radius: 24px; padding: 16px; position: relative; }
 svg { width: 100%; height: auto; display: block; }
 svg text { fill: var(--soft); font-size: 11px; }
 .grid { stroke: var(--line); stroke-width: 1; }
-.line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.line.w { stroke: var(--win); } .line.a { stroke: var(--and); }
-.dot.w { fill: var(--win); } .dot.a { fill: var(--and); }
+.bar.w { fill: var(--win); } .bar.a { fill: var(--and); }
+.hit { fill: var(--fg); opacity: 0; transition: opacity .12s; }
+.hit.on { opacity: .07; }
 .legend { display: flex; gap: 16px; margin: 0 0 8px 4px; font-size: 14px; color: var(--soft); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
 #tip { position: absolute; pointer-events: none; background: var(--fg); color: var(--bg); border-radius: 12px; padding: 6px 10px; font-size: 13px; opacity: 0; transition: opacity .12s; white-space: nowrap; }
@@ -44,17 +44,18 @@ svg text { fill: var(--soft); font-size: 11px; }
   <h1>Downloads</h1>
   <p class="sub" id="sub">Loading…</p>
   <div class="tiles">
+    <div class="tile t"><span>Total</span><b id="tt">–</b></div>
     <div class="tile w"><span>Windows</span><b id="tw">–</b></div>
     <div class="tile a"><span>Android</span><b id="ta">–</b></div>
-    <div class="tile w n"><span>Windows, nightly</span><b id="tnw">–</b></div>
-    <div class="tile a n"><span>Android, nightly</span><b id="tna">–</b></div>
   </div>
   <div class="chart">
-    <div class="legend"><span><i style="background:var(--win)"></i>Windows</span><span><i style="background:var(--and)"></i>Android</span><span>- - -&nbsp;nightly</span></div>
-    <svg id="svg" viewBox="0 0 700 280" role="img" aria-label="Downloads over time"></svg>
+    <p class="title">New downloads each day</p>
+    <div class="legend"><span><i style="background:var(--win)"></i>Windows</span><span><i style="background:var(--and)"></i>Android</span></div>
+    <svg id="svg" viewBox="0 0 700 280" role="img" aria-label="New downloads each day"></svg>
     <div id="tip"></div>
   </div>
-  <p class="note">Counted by GitHub: every download of the installers and the APK, updates included. Only what grows is added, so deleting an old version never takes its downloads away. GitHub also counts the robots (antivirus scanners) that fetch every new file, so the number can be a little above the people. The nightly test build is shown apart (dashed). Updated every hour.</p>
+  <p class="note" id="test"></p>
+  <p class="note">Counted by GitHub: every download of the installers and the APK, updates included. GitHub also counts the robots (antivirus scanners) that fetch every new file, so the number can be a little above the people. Deleting an old version never takes its downloads away. Updated every hour.</p>
 </main>
 <script>
 (function () {
@@ -67,57 +68,61 @@ svg text { fill: var(--soft); font-size: 11px; }
     if (text != null) e.textContent = text;
     return e;
   }
-  function niceMax(v) {
-    if (v <= 5) return 5;
-    var p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
-    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+  // Whole numbers only on the side: a step of 1, 2, 5, 10, 20... with at most five lines.
+  function step(max) {
+    var s = 1;
+    while (max / s > 5) s = s * (String(s)[0] === "2" ? 2.5 : 2);
+    return s;
   }
   fetch("https://raw.githubusercontent.com/AndrewMBx/MaterialMic/stats/downloads.json", { cache: "no-cache" })
     .then(function (r) { if (!r.ok) throw 0; return r.json(); })
     .then(draw)
-    .catch(function () { document.getElementById("sub").textContent = "No numbers yet: the daily job has not run."; });
+    .catch(function () { document.getElementById("sub").textContent = "No numbers yet."; });
 
   function draw(d) {
     document.getElementById("sub").textContent = "Updated " + d.updated;
+    document.getElementById("tt").textContent = fmt.format((d.windows || 0) + (d.android || 0));
     document.getElementById("tw").textContent = fmt.format(d.windows || 0);
     document.getElementById("ta").textContent = fmt.format(d.android || 0);
-    document.getElementById("tnw").textContent = fmt.format((d.nightly || {}).windows || 0);
-    document.getElementById("tna").textContent = fmt.format((d.nightly || {}).android || 0);
-    var h = (d.history || []).map(function (p) { return { d: p.d, w: p.w, a: p.a, nw: p.nw || 0, na: p.na || 0 }; });
-    if (h.length < 2) { svg.appendChild(el("text", { x: 350, y: 140, "text-anchor": "middle" }, "The chart needs at least two days.")); return; }
-    var L = 44, R = 686, T = 12, B = 250;
-    var max = niceMax(Math.max.apply(null, h.map(function (p) { return Math.max(p.w, p.a, p.nw, p.na); })));
-    var t0 = Date.parse(h[0].d), t1 = Date.parse(h[h.length - 1].d), span = Math.max(t1 - t0, 1);
-    function X(p) { return L + (Date.parse(p.d) - t0) / span * (R - L); }
-    function Y(v) { return B - v / max * (B - T); }
-    for (var i = 0; i <= 4; i++) {
-      var v = max * i / 4, y = Y(v);
-      svg.appendChild(el("line", { x1: L, x2: R, y1: y, y2: y, "class": "grid" }));
-      svg.appendChild(el("text", { x: L - 8, y: y + 4, "text-anchor": "end" }, fmt.format(Math.round(v))));
+    var n = d.nightly || {};
+    if (n.windows || n.android) {
+      document.getElementById("test").textContent = "Test builds, not in the total: Windows " + fmt.format(n.windows || 0) + " · Android " + fmt.format(n.android || 0);
     }
-    [h[0], h[h.length - 1]].forEach(function (p, k) {
-      svg.appendChild(el("text", { x: X(p), y: B + 20, "text-anchor": k ? "end" : "start" }, p.d));
+    // The history has the running totals of each day; what is new in a day is the difference to the day before.
+    var all = d.history || [], days = [];
+    all.forEach(function (p, i) {
+      var before = all[i - 1] || { w: 0, a: 0 };
+      days.push({ d: p.d, w: Math.max(0, p.w - before.w), a: Math.max(0, p.a - before.a) });
     });
-    [["w", "w", ""], ["a", "a", ""], ["w", "nw", " n"], ["a", "na", " n"]].forEach(function (s) {
-      svg.appendChild(el("polyline", { "class": "line " + s[0] + s[2], points: h.map(function (p) { return X(p) + "," + Y(p[s[1]]); }).join(" ") }));
-    });
-    var cursor = el("line", { y1: T, y2: B, "class": "grid", opacity: 0 });
-    svg.appendChild(cursor);
-    var dots = [el("circle", { r: 4.5, "class": "dot w", opacity: 0 }), el("circle", { r: 4.5, "class": "dot a", opacity: 0 })];
-    dots.forEach(function (c) { svg.appendChild(c); });
-    svg.addEventListener("pointermove", function (e) {
-      var box = svg.getBoundingClientRect(), sx = (e.clientX - box.left) / box.width * 700, best = h[0];
-      h.forEach(function (p) { if (Math.abs(X(p) - sx) < Math.abs(X(best) - sx)) best = p; });
-      cursor.setAttribute("x1", X(best)); cursor.setAttribute("x2", X(best)); cursor.setAttribute("opacity", 1);
-      dots[0].setAttribute("cx", X(best)); dots[0].setAttribute("cy", Y(best.w)); dots[0].setAttribute("opacity", 1);
-      dots[1].setAttribute("cx", X(best)); dots[1].setAttribute("cy", Y(best.a)); dots[1].setAttribute("opacity", 1);
-      tip.textContent = best.d + " · Windows " + fmt.format(best.w) + " · Android " + fmt.format(best.a) + " · nightly " + fmt.format(best.nw) + " / " + fmt.format(best.na);
-      tip.style.left = Math.min(Math.max(X(best) / 700 * box.width - 20, 0), box.width - 330) + "px";
-      tip.style.top = "36px";
-      tip.style.opacity = 1;
-    });
-    svg.addEventListener("pointerleave", function () {
-      tip.style.opacity = 0; cursor.setAttribute("opacity", 0); dots.forEach(function (c) { c.setAttribute("opacity", 0); });
+    days = days.slice(-30);
+    if (!days.length) { svg.appendChild(el("text", { x: 350, y: 140, "text-anchor": "middle" }, "No days yet.")); return; }
+    var L = 44, R = 686, T = 12, B = 250;
+    var top = Math.max.apply(null, days.map(function (p) { return p.w + p.a; })), st = step(Math.max(top, 1));
+    var max = Math.ceil(Math.max(top, 1) / st) * st;
+    function Y(v) { return B - v / max * (B - T); }
+    for (var v = 0; v <= max; v += st) {
+      svg.appendChild(el("line", { x1: L, x2: R, y1: Y(v), y2: Y(v), "class": "grid" }));
+      svg.appendChild(el("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, fmt.format(v)));
+    }
+    var slot = (R - L) / days.length, w = Math.min(slot * 0.6, 56), every = Math.ceil(days.length / 8);
+    days.forEach(function (p, i) {
+      var cx = L + slot * (i + 0.5), hw = Math.round(p.w), ha = Math.round(p.a);
+      var hit = el("rect", { x: L + slot * i, y: T, width: slot, height: B - T, "class": "hit" });
+      svg.appendChild(hit);
+      // Windows at the bottom, Android on top, a small gap between them; a bar of 0 is not drawn.
+      var yw = Y(p.w), ya = Y(p.w + p.a);
+      if (p.w > 0) svg.appendChild(el("rect", { x: cx - w / 2, y: yw, width: w, height: B - yw, rx: 6, "class": "bar w" }));
+      if (p.a > 0) svg.appendChild(el("rect", { x: cx - w / 2, y: ya, width: w, height: Math.max(yw - ya - (p.w > 0 ? 3 : 0), 2), rx: 6, "class": "bar a" }));
+      if ((days.length - 1 - i) % every === 0) svg.appendChild(el("text", { x: cx, y: B + 20, "text-anchor": "middle" }, p.d.slice(5)));
+      hit.addEventListener("pointerenter", function () {
+        hit.setAttribute("class", "hit on");
+        var box = svg.getBoundingClientRect();
+        tip.textContent = p.d + " · Windows " + fmt.format(hw) + " · Android " + fmt.format(ha);
+        tip.style.left = Math.min(Math.max(cx / 700 * box.width - 60, 0), Math.max(box.width - 230, 0)) + "px";
+        tip.style.top = "56px";
+        tip.style.opacity = 1;
+      });
+      hit.addEventListener("pointerleave", function () { hit.setAttribute("class", "hit"); tip.style.opacity = 0; });
     });
   }
 })();
