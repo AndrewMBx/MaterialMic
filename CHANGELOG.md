@@ -14,6 +14,10 @@ Windows app share one version number.
 
 ### Android
 - The phone's vibrations (taps, switches, the equalizer) never worked: the app had not asked Android for the vibration permission, so every vibration was refused. It does now.
+- New choice "Quieter notice" under "Ready for the PC" (off by default, so nothing changes until you turn it on): the
+  waiting notice goes down to the silent section and shows no icon in the status bar.
+- The status bar icon of the waiting notice is now the Material Mic phone-in-its-stand as an outline with a dot (the
+  live notice has the same logo filled), instead of a generic radio-waves icon.
 - Turning on "Ready for the PC" asks once, in the system dialog, to let the app run without battery limits, because makers like Samsung end waiting apps in the background otherwise.
 
 ## [0.1.0-rc6] - 2026-12-06

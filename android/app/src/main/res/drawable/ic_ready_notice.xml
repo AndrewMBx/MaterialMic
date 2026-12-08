@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Waiting for the PC" in the status bar: the Material Mic logo (the phone in its stand) as an outline with a
+     dot inside, where the live notice has the same logo filled. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:translateX="-2.9"
+        android:translateY="-34.5">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M200.666,71H317.134A36,36 0 0,1 353.134,107V358.936A36,36 0 0,1 317.134,394.936H200.666A36,36 0 0,1 164.666,358.936V107A36,36 0 0,1 200.666,71ZM210.666,107H307.134A10,10 0 0,1 317.134,117V348.936A10,10 0 0,1 307.134,358.936H210.666A10,10 0 0,1 200.666,348.936V117A10,10 0 0,1 210.666,107Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M258.9,203A30,30 0 1,1 258.9,263A30,30 0 1,1 258.9,203Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M237.275,440.79 C237.275,429.19 246.677,419.79 258.275,419.79 V419.79 C269.873,419.79 279.275,429.19 279.275,440.79 V488.95 C279.275,500.55 269.873,509.95 258.275,509.95 V509.95 C246.677,509.95 237.275,500.55 237.275,488.95 V440.79 Z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="32"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M386.549,350.56 L386.549,358.94 C386.549,397.26 355.481,428.33 317.156,428.33 H200.688 C162.364,428.33 131.295,397.26 131.295,358.94 L131.295,350.56" />
+    </group>
+</vector>

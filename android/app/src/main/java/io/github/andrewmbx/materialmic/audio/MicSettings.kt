@@ -35,6 +35,8 @@ data class MicSettings(
     val readyMinutes: Int = 0,
     /** When "ready" turns itself off (epoch millis), or 0 if it has no end. */
     val readyUntil: Long = 0L,
+    /** The notice of "ready" is as quiet as Android allows: down in the silent section, no icon in the status bar. */
+    val quietWaiting: Boolean = false,
 ) {
     /**
      * True if changing from [old] to this needs the capture to start over. Turning noise
@@ -46,6 +48,7 @@ data class MicSettings(
             ready = old.ready,
             readyMinutes = old.readyMinutes,
             readyUntil = old.readyUntil,
+            quietWaiting = old.quietWaiting,
         ) != old
 
     /** This setting with "ready" turned on or off, starting the time limit now. */

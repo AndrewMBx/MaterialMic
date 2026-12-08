@@ -534,6 +534,18 @@ private fun SettingsPage(
                         }
                     }
                 }
+                // The waiting notice is loud on purpose (it is how the phone says it is on); this one only
+                // changes when the person asks.
+                item { shape ->
+                    SwitchOption(
+                        shape = shape,
+                        icon = R.drawable.ic_bell,
+                        title = stringResource(R.string.ready_quiet_title),
+                        subtitle = stringResource(R.string.ready_quiet_desc),
+                        checked = settings.quietWaiting,
+                        onCheckedChange = { value -> onChange { it.copy(quietWaiting = value) } },
+                    )
+                }
             }
         }
 

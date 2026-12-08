@@ -297,12 +297,15 @@ class MicCaptureService : Service() {
         // exists, which is why these channels have new ids; the old ones are removed).
         manager.deleteNotificationChannel("capture")
         manager.deleteNotificationChannel("waiting")
-        for ((id, name) in listOf(
-            CHANNEL_ID to getString(R.string.notification_channel_name),
-            CHANNEL_WAITING to getString(R.string.notification_channel_waiting),
+        // The quiet waiting notice has a channel of its own (importance cannot change once a channel exists), used
+        // only when the person asks for it: the lowest importance, so no icon in the status bar.
+        for ((id, name, importance) in listOf(
+            Triple(CHANNEL_ID, getString(R.string.notification_channel_name), NotificationManager.IMPORTANCE_HIGH),
+            Triple(CHANNEL_WAITING, getString(R.string.notification_channel_waiting), NotificationManager.IMPORTANCE_HIGH),
+            Triple(CHANNEL_WAITING_QUIET, getString(R.string.notification_channel_waiting_quiet), NotificationManager.IMPORTANCE_MIN),
         )) {
             manager.createNotificationChannel(
-                NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+                NotificationChannel(id, name, importance).apply {
                     setSound(null, null)
                     enableVibration(false)
                     enableLights(false)
@@ -347,9 +350,10 @@ class MicCaptureService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         if (!capturing) {
-            return NotificationCompat.Builder(this, CHANNEL_WAITING)
+            val quiet = SettingsHub.settings.value.quietWaiting
+            return NotificationCompat.Builder(this, if (quiet) CHANNEL_WAITING_QUIET else CHANNEL_WAITING)
                 // Not the microphone: nothing is being picked up, the phone only waits for the PC.
-                .setSmallIcon(R.drawable.ic_ready)
+                .setSmallIcon(R.drawable.ic_ready_notice)
                 .setContentTitle(getString(R.string.notification_ready))
                 .setContentIntent(openApp)
                 .addAction(0, getString(R.string.action_start), connectPending())
@@ -358,7 +362,7 @@ class MicCaptureService : Service() {
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setPriority(if (quiet) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .build()
@@ -880,6 +884,7 @@ class MicCaptureService : Service() {
         private const val ACTION_NOISE = "io.github.andrewmbx.materialmic.action.NOISE"
         private const val CHANNEL_ID = "capture_high"
         private const val CHANNEL_WAITING = "waiting_high"
+        private const val CHANNEL_WAITING_QUIET = "waiting_quiet"
         private const val NOTIFICATION_ID = 1
 
         private const val SAMPLE_RATE = 48_000

@@ -209,7 +209,7 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     // (the microphone service may only start while the app is visible) and when the switch changes.
     var readyChecked by remember { mutableStateOf(false) }
     var askedUnrestricted by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(settings.ready, settings.readyUntil) {
+    androidx.compose.runtime.LaunchedEffect(settings.ready, settings.readyUntil, settings.quietWaiting) {
         val first = !readyChecked
         readyChecked = true
         if (settings.ready) {

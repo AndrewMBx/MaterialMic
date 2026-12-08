@@ -23,6 +23,7 @@ class SettingsStore(context: Context) {
         ready = prefs.getBoolean(KEY_READY, false),
         readyMinutes = prefs.getInt(KEY_READY_MINUTES, 0),
         readyUntil = prefs.getLong(KEY_READY_UNTIL, 0L),
+        quietWaiting = prefs.getBoolean(KEY_QUIET_WAITING, false),
     )
 
     fun save(settings: MicSettings) {
@@ -40,6 +41,7 @@ class SettingsStore(context: Context) {
         editor.putBoolean(KEY_READY, settings.ready)
         editor.putInt(KEY_READY_MINUTES, settings.readyMinutes)
         editor.putLong(KEY_READY_UNTIL, settings.readyUntil)
+        editor.putBoolean(KEY_QUIET_WAITING, settings.quietWaiting)
         editor.apply()
     }
 
@@ -92,5 +94,6 @@ class SettingsStore(context: Context) {
         // New key: the old default (4 hours) turned "ready" off by itself, which surprised people.
         const val KEY_READY_MINUTES = "ready_minutes_v2"
         const val KEY_READY_UNTIL = "ready_until"
+        const val KEY_QUIET_WAITING = "quiet_waiting"
     }
 }
