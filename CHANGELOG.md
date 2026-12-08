@@ -7,6 +7,8 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+## [0.1.0-rc7] - 2026-12-08
+
 ### Windows
 - A phone that was removed no longer stays in the list on the first screen: when the time to undo ended in a frame that only draws, the order to forget it was lost, so it was hidden in the list of phones but kept in the file.
 - The equalizer: a node you press near no longer jumps to the mouse (it keeps its place under it), and a band made by pressing the graph follows the mouse at once instead of waiting for the answer and jumping to catch up. Gains move in steps of 0.1 dB (they were 0.5 dB). The dot in the color picker also keeps its place when you press it.
