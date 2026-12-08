@@ -1,11 +1,11 @@
 {
   "updated": "2026-12-08",
-  "windows": 3,
-  "android": 3,
-  "total": 6,
+  "windows": 2,
+  "android": 2,
+  "total": 4,
   "nightly": {
-    "windows": 2,
-    "android": 5
+    "windows": 1,
+    "android": 3
   },
   "history": [
     {
@@ -24,10 +24,10 @@
     },
     {
       "d": "2026-12-08",
-      "w": 3,
-      "a": 3,
-      "nw": 2,
-      "na": 5
+      "w": 2,
+      "a": 2,
+      "nw": 1,
+      "na": 3
     }
   ]
 }
