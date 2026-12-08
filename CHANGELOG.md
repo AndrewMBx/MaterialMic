@@ -7,6 +7,10 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+### Android
+- "Quieter notice" now takes effect the moment it is switched in Settings (before, the waiting notice moved to the
+  quiet channel only after going back to the home screen).
+
 ### Website
 - The download numbers no longer lose anything: instead of adding up GitHub's counters (which dropped when an old
   version was deleted, or a file was rebuilt), a ledger remembers each file's counter and adds only what grew, so the

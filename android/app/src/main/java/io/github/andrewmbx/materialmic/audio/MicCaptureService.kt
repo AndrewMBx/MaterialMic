@@ -79,6 +79,8 @@ class MicCaptureService : Service() {
 
     /** Keeps the notification in line with the capture (mute, noise, the PC) while it runs. */
     private var notifyJob: Job? = null
+    /** While waiting for the PC: puts the notice in the right (loud or quiet) channel as soon as the choice changes. */
+    private var quietJob: Job? = null
     private var giveUpJob: Job? = null
 
     /** True while the notification is the one of a running capture (not the quiet waiting one). */
@@ -224,6 +226,8 @@ class MicCaptureService : Service() {
     private fun shutDown() {
         mainHandler.removeCallbacks(readyExpiry)
         showingCapture = false
+        quietJob?.cancel()
+        quietJob = null
         notifyJob?.cancel()
         notifyJob = null
         giveUpJob?.cancel()
@@ -316,9 +320,23 @@ class MicCaptureService : Service() {
         showingCapture = capturing
         startForeground(NOTIFICATION_ID, buildNotification(capturing), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         if (capturing) {
+            quietJob?.cancel()
+            quietJob = null
             watchNotification()
             watchGiveUp()
         } else {
+            if (quietJob == null) {
+                // Changing the "quieter notice" choice in Settings does not start the service again, so the
+                // service itself watches it and moves the notice to the other channel.
+                quietJob = scope.launch {
+                    SettingsHub.settings.map { it.quietWaiting }.distinctUntilChanged().collectLatest {
+                        if (standby && !showingCapture) {
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, buildNotification(false))
+                        }
+                    }
+                }
+            }
             notifyJob?.cancel()
             notifyJob = null
             giveUpJob?.cancel()
