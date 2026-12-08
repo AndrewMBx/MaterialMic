@@ -54,7 +54,7 @@ svg text { fill: var(--soft); font-size: 11px; }
     <svg id="svg" viewBox="0 0 700 280" role="img" aria-label="Downloads over time"></svg>
     <div id="tip"></div>
   </div>
-  <p class="note">Counted by GitHub: every download of the installers and the APK, updates included, without the first numbers (see <code>baseline.json</code> on the <code>stats</code> branch). The nightly test build is shown apart (dashed) and is a little under the truth: its files are replaced on every push, so what was downloaded between the last count and a new build is lost. Updated four times a day.</p>
+  <p class="note">Counted by GitHub: every download of the installers and the APK, updates included. Only what grows is added, so deleting an old version never takes its downloads away. GitHub also counts the robots (antivirus scanners) that fetch every new file, so the number can be a little above the people. The nightly test build is shown apart (dashed). Updated every hour.</p>
 </main>
 <script>
 (function () {

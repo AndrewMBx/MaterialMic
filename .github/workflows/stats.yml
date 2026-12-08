@@ -1,14 +1,19 @@
 name: Download numbers
 
-# Four times a day, writes how many times the app was downloaded (Windows and Android) into the `stats` branch,
+# Every hour, writes how many times the app was downloaded (Windows and Android) into the `stats` branch,
 # where the website reads it. Nothing is committed to main.
 on:
   schedule:
-    - cron: "17 3,9,15,21 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# One at a time: two runs at once would both push to the stats branch.
+concurrency:
+  group: stats
+  cancel-in-progress: false
 
 jobs:
   stats:

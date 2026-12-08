@@ -1,0 +1,20 @@
+name: Download numbers test
+
+# The counting of the downloads (made-up answers of GitHub, nothing real is read or written).
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - ".github/scripts/download-stats.sh"
+      - ".github/scripts/test-download-stats.sh"
+      - ".github/workflows/stats-test.yml"
+  pull_request:
+    paths:
+      - ".github/scripts/**"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/scripts/test-download-stats.sh

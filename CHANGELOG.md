@@ -7,6 +7,12 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+### Website
+- The download numbers no longer lose anything: instead of adding up GitHub's counters (which dropped when an old
+  version was deleted, or a file was rebuilt), a ledger remembers each file's counter and adds only what grew, so the
+  totals only go up. They are counted every hour (before, four times a day), and the numbers page says that GitHub's
+  counters also include antivirus robots.
+
 ## [0.1.0-rc7] - 2026-12-08
 
 ### Windows
