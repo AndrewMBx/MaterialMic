@@ -120,7 +120,7 @@ object Haptics {
                         .build(),
                 )
             }
-        }
+        }.onFailure { android.util.Log.w("Haptics", "vibration refused", it) }
     }
 
     private fun low(strength: Float) =

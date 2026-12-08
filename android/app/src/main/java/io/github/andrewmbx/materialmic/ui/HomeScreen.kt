@@ -208,11 +208,18 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     // "Ready" mode: wait quietly for the PC to ask for a connection. Runs when the app opens
     // (the microphone service may only start while the app is visible) and when the switch changes.
     var readyChecked by remember { mutableStateOf(false) }
+    var askedUnrestricted by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(settings.ready, settings.readyUntil) {
         val first = !readyChecked
         readyChecked = true
         if (settings.ready) {
             if (hasPermission(context, Manifest.permission.RECORD_AUDIO)) MicCaptureService.standby(context)
+            // Waiting in the background is what some makers' battery rules (Samsung's, for one) end first:
+            // once, when the person turns it on, ask to let the app run unrestricted.
+            if (!first && !askedUnrestricted && !isUnrestricted(context)) {
+                askedUnrestricted = true
+                requestUnrestricted(context)
+            }
         } else if (!first && !capture.running) {
             MicCaptureService.stop(context)
         }
