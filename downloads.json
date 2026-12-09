@@ -1,8 +1,8 @@
 {
-  "updated": "2026-12-08",
-  "windows": 7,
-  "android": 7,
-  "total": 14,
+  "updated": "2026-12-09",
+  "windows": 9,
+  "android": 8,
+  "total": 17,
   "nightly": {
     "windows": 2,
     "android": 5
@@ -26,6 +26,13 @@
       "d": "2026-12-08",
       "w": 7,
       "a": 7,
+      "nw": 2,
+      "na": 5
+    },
+    {
+      "d": "2026-12-09",
+      "w": 9,
+      "a": 8,
       "nw": 2,
       "na": 5
     }
