@@ -89,9 +89,13 @@ object Updates {
         }
     }
 
-    /** "0.1.0" > "0.0.58"; a build suffix such as "-debug" is ignored. An empty tag is never newer. */
+    /**
+     * "0.1.0" > "0.0.58". A build suffix such as "-debug" is ignored, but a pre-release ("0.1.0-rc7") is older than
+     * the release with the same number. An empty tag is never newer.
+     */
     internal fun isNewer(latest: String, installed: String): Boolean {
         fun parts(v: String) = v.removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        fun preRelease(v: String) = v.substringAfter('-', "").let { it.isNotEmpty() && !it.startsWith("debug") }
         if (latest.isBlank()) return false
         val a = parts(latest)
         val b = parts(installed)
@@ -100,6 +104,6 @@ object Updates {
             val y = b.getOrElse(i) { 0 }
             if (x != y) return x > y
         }
-        return false
+        return preRelease(installed) && !preRelease(latest)
     }
 }

@@ -120,6 +120,12 @@ fn versions_are_compared_by_number() {
     assert_eq!(kind_for(Some("0.0.9"), "0.0.10"), Kind::Update("0.0.9".into()));
     assert_eq!(kind_for(Some("0.0.10"), "0.0.10"), Kind::Reinstall);
     assert_eq!(kind_for(Some("0.1.0"), "0.0.99"), Kind::Downgrade("0.1.0".into()));
+    // A pre-release is older than the release with the same number, and rc7 comes before rc10.
+    assert_eq!(kind_for(Some("0.1.0-rc7"), "0.1.0"), Kind::Update("0.1.0-rc7".into()));
+    assert_eq!(kind_for(Some("0.1.0"), "0.1.0-rc7"), Kind::Downgrade("0.1.0".into()));
+    assert_eq!(kind_for(Some("0.1.0-rc7"), "0.1.0-rc10"), Kind::Update("0.1.0-rc7".into()));
+    assert_eq!(kind_for(Some("0.1.0-rc7"), "0.1.0-rc7"), Kind::Reinstall);
+    assert_eq!(kind_for(Some("0.1.0-rc10"), "0.1.1"), Kind::Update("0.1.0-rc10".into()));
 }
 
 #[test]

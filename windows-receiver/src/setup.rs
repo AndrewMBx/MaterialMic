@@ -67,17 +67,36 @@ pub enum Kind {
     Uninstall,
 }
 
-/// Compares dotted version numbers ("0.0.9" < "0.0.10").
+/// Compares versions: dotted numbers ("0.0.9" < "0.0.10"), and a pre-release suffix ("0.1.0-rc7") is older than the
+/// same number without one ("0.1.0-rc7" < "0.1.0"), with "-rc7" before "-rc10".
 pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
-    let parts = |v: &str| -> Vec<u64> { v.split('.').map(|p| p.trim().parse::<u64>().unwrap_or(0)).collect() };
-    let (a, b) = (parts(a), parts(b));
-    for i in 0..a.len().max(b.len()) {
-        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+    use std::cmp::Ordering;
+    let split = |v: &str| -> (Vec<u64>, String) {
+        let v = v.trim().trim_start_matches('v');
+        let (nums, pre) = v.split_once('-').unwrap_or((v, ""));
+        (nums.split('.').map(|p| p.trim().parse::<u64>().unwrap_or(0)).collect(), pre.to_string())
+    };
+    let ((na, pa), (nb, pb)) = (split(a), split(b));
+    for i in 0..na.len().max(nb.len()) {
+        let (x, y) = (na.get(i).copied().unwrap_or(0), nb.get(i).copied().unwrap_or(0));
         if x != y {
             return x.cmp(&y);
         }
     }
-    std::cmp::Ordering::Equal
+    // The same number: one that is a pre-release comes first; two pre-releases by name, then by their number.
+    match (pa.is_empty(), pb.is_empty()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => {
+            let tail = |p: &str| -> (String, u64) {
+                let digits = p.len() - p.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+                let (name, n) = p.split_at(p.len() - digits);
+                (name.to_string(), n.parse().unwrap_or(0))
+            };
+            tail(&pa).cmp(&tail(&pb))
+        }
+    }
 }
 
 /// A file of the Inno Setup installer that older versions used ("unins000.exe", "unins000.dat"). Our own

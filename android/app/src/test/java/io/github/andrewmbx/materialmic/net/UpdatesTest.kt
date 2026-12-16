@@ -20,4 +20,12 @@ class UpdatesTest {
         assertTrue(Updates.isNewer("0.1.1", "0.1.0-debug"))
         assertFalse(Updates.isNewer("", "0.0.58"))
     }
+
+    @Test
+    fun aPreReleaseIsOlderThanTheReleaseOfTheSameNumber() {
+        assertTrue(Updates.isNewer("0.1.0", "0.1.0-rc7"))
+        assertTrue(Updates.isNewer("0.1.1", "0.1.0-rc7"))
+        assertFalse(Updates.isNewer("0.1.0", "0.1.0"))
+        assertFalse(Updates.isNewer("0.1.0", "0.2.0-rc1"))
+    }
 }

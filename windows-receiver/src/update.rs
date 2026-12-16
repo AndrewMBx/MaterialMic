@@ -456,6 +456,9 @@ mod tests {
         assert!(!is_newer("0.1.2", &r));
         assert!(!is_newer("0.1.10", &r));
         assert!(!is_newer("0.2.0", &r));
+        // A tester on a release candidate is told about the release of the same number.
+        assert!(is_newer("0.1.2-rc3", &r));
+        assert!(!is_newer("0.1.3-rc1", &r));
     }
 
     #[test]

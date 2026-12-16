@@ -20,7 +20,12 @@ First stable release. Material Mic turns an Android phone into a wireless microp
 - "Ready for the PC": the phone waits in the background so the PC can connect without opening the app.
 - Installer with updates, and both apps tell you when a new version is out.
 
+### Windows
+- A release candidate (`0.1.0-rc7`) is now older than the release with the same number (`0.1.0`): the installer calls it
+  an update and the app offers it (before, they were taken for the same version).
+
 ### Android
+- The same for the phone: the update notice reaches someone on a release candidate.
 - "Quieter notice" now takes effect the moment it is switched in Settings (before, the waiting notice moved to the
   quiet channel only after going back to the home screen).
 
