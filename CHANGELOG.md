@@ -7,6 +7,19 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+First stable release. Material Mic turns an Android phone into a wireless microphone for Windows, over Wi-Fi.
+
+### Highlights
+- Pair once with a QR code (or "Find my PC"): no IP addresses; the phone and the PC find each other by themselves.
+- Audio is encrypted between the two. No server, no cloud, no account.
+- Light: the Windows app is one native `.exe` of about 4 MB, with no web view.
+- Equalizer, compressor, noise gate and noise removal with ready-made voices and presets of your own; the phone and the
+  PC show the same controls. An experimental stronger noise removal can be added at any time.
+- Mute from the phone, the tray or a global shortcut; listen to yourself; start with Windows; light and dark themes and
+  five color styles; Portuguese and English.
+- "Ready for the PC": the phone waits in the background so the PC can connect without opening the app.
+- Installer with updates, and both apps tell you when a new version is out.
+
 ### Android
 - "Quieter notice" now takes effect the moment it is switched in Settings (before, the waiting notice moved to the
   quiet channel only after going back to the home screen).
