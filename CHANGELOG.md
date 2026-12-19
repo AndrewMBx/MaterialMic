@@ -7,6 +7,8 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
 First stable release. Material Mic turns an Android phone into a wireless microphone for Windows, over Wi-Fi.
 
 ### Highlights
