@@ -244,8 +244,24 @@
     <string name="update_ok">Up to date</string>
     <string name="update_ok_hint">This is the newest version</string>
     <string name="update_available">Version %1$s is available</string>
-    <string name="update_available_hint">Tap to download it</string>
+    <string name="update_available_hint">Tap to update</string>
     <string name="update_failed">Could not check</string>
     <string name="update_failed_hint">Tap to try again</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_installing">Installing…</string>
+    <string name="update_install_failed">Could not install</string>
+    <string name="update_install_failed_hint">Tap to download in the browser</string>
+    <string name="update_stop_mic">Stop the microphone first</string>
     <string name="update_about_hint">Update available · %1$s</string>
+    <string name="add_tile">Add to the quick menu</string>
+    <string name="add_tile_hint">A button to connect, in the notification area</string>
+    <string name="add_widget">Add a widget</string>
+    <string name="add_widget_hint">Connect from the home screen</string>
+    <string name="style_tonal">Tonal</string>
+    <string name="style_vibrant">Vibrant</string>
+    <string name="style_expressive">Expressive</string>
+    <string name="style_neutral">Neutral</string>
+    <string name="style_mono">Mono</string>
+    <string name="widget_connect">Tap to connect</string>
+    <string name="widget_connected">Tap to disconnect</string>
 </resources>

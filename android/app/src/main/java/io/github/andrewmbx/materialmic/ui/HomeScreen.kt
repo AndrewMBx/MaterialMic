@@ -1,5 +1,13 @@
 package io.github.andrewmbx.materialmic.ui
 
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.Animatable
+import androidx.activity.compose.PredictiveBackHandler
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -176,7 +184,19 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
         }
         onDispose { viewModel.stopDiscovery() }
     }
-    BackHandler(enabled = showPc) { showPc = false }
+    // The back gesture drags the PC screen away under the finger before it closes.
+    val pcDrag = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(showPc) { if (showPc) pcDrag.snapTo(0f) }
+    PredictiveBackHandler(enabled = showPc) { events ->
+        try {
+            events.collect { pcDrag.snapTo(it.progress * BACK_FOLLOW) }
+            showPc = false
+        } catch (e: CancellationException) {
+            scope.launch { pcDrag.animateTo(0f) }
+            throw e
+        }
+    }
 
     PairingDialog(
         state = viewModel.pairing,
@@ -203,6 +223,15 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
             viewModel.setAddingPc(false)
             AppWake.stop()
         }
+    }
+
+    // Back to the app: if "Ready" is on, make sure it is really waiting (Android may have ended the
+    // service while the app was away, and the screen itself was never closed).
+    LifecycleResumeEffect(settings.ready) {
+        if (settings.ready && !CaptureStatus.state.value.running && hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
+            MicCaptureService.standby(context)
+        }
+        onPauseOrDispose { }
     }
 
     // "Ready" mode: wait quietly for the PC to ask for a connection. Runs when the app opens
@@ -278,8 +307,11 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
             // One screen leaves, then the next comes in (no moment with both on screen).
             AnimatedContent(
                 targetState = tab,
+                // The pages lie side by side in the order of the dock.
                 transitionSpec = {
-                    fadeIn(tween(170, delayMillis = 70)).togetherWith(fadeOut(tween(70)))
+                    val side = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (slideInHorizontally(pageSlide) { side * it / 5 } + fadeIn(tween(200, delayMillis = 50)))
+                        .togetherWith(slideOutHorizontally(pageSlide) { -side * it / 8 } + fadeOut(tween(90)))
                 },
                 label = "tab",
             ) { current ->
@@ -378,8 +410,12 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
             }
 
             // The PC screen covers everything, dock included, until the person goes back.
-            AnimatedVisibility(visible = showPc, enter = fadeIn(), exit = fadeOut()) {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            AnimatedVisibility(
+                visible = showPc,
+                enter = slideInHorizontally(pageSlide) { it / 3 } + fadeIn(tween(180)),
+                exit = slideOutHorizontally(pageSlide) { it } + fadeOut(tween(220)),
+            ) {
+                Surface(modifier = Modifier.fillMaxSize().graphicsLayer { translationX = pcDrag.value * size.width }, color = MaterialTheme.colorScheme.background) {
                     Column(
                         modifier = pageModifier,
                         verticalArrangement = Arrangement.spacedBy(16.dp),

@@ -1,6 +1,8 @@
 package io.github.andrewmbx.materialmic.ui
 
+import android.content.Context
 import android.os.Build
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -40,11 +42,11 @@ fun MaterialMicTheme(
     val context = LocalContext.current
     val appearance by Appearance.state.collectAsState()
     val darkTheme = appIsDark()
-    val colorScheme = if (appearance.accent == AppearanceState.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val system = appearance.accent == AppearanceState.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colorScheme = if (system && appearance.scheme == 0) {
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
-        val accent = if (appearance.accent == AppearanceState.SYSTEM) AppearanceState.DEFAULT_ACCENT else appearance.accent
-        accentScheme(accent, darkTheme, appearance.plain)
+        accentScheme(accentSeed(context, appearance), darkTheme, appearance.plain, appearance.scheme)
     }
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
@@ -58,4 +60,11 @@ fun MaterialMicTheme(
         ),
         content = content,
     )
+}
+
+/** The color the styles start from: the chosen one, or the phone's own. */
+internal fun accentSeed(context: Context, appearance: AppearanceState): Int = when {
+    appearance.accent != AppearanceState.SYSTEM -> appearance.accent
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context).primary.toArgb()
+    else -> AppearanceState.DEFAULT_ACCENT
 }

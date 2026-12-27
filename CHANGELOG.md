@@ -7,6 +7,18 @@ Windows app share one version number.
 
 ## [Unreleased]
 
+### Added
+- Phone: the color styles of the PC (tonal, vibrant, expressive, neutral, mono), a home screen widget, and buttons in Settings to add it and the quick menu button.
+- Phone: a long press on "Ready for the PC" opens its options.
+
+### Fixed
+- Phone: the notification no longer pops up over the screen; "Ready for the PC" starts waiting again when the app is opened; saturation no longer stops short in the color picker.
+
+### Changed
+- Phone: the small menus look like the one of the split button, every switch shows a check, pages slide and follow the back gesture.
+- Phone: tapping a newer version downloads it, checks it and installs it, without going through the browser. Android asks to allow it the first time.
+- Windows installer: updating no longer asks about the stronger noise removal when it is already installed; it is kept and updated.
+
 ## [0.1.0] - 2026-12-19
 
 First stable release. Material Mic turns an Android phone into a wireless microphone for Windows, over Wi-Fi.

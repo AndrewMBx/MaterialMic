@@ -97,17 +97,57 @@ internal fun accentOf(l: Float, chroma: Float, h: Float): Int {
 /** Below this chroma an accent has no color of its own: it is a gray. */
 private const val NEUTRAL_CHROMA = 0.02f
 
-/** The color scheme for an accent. With [plain], only the buttons and marks have its color. */
-internal fun accentScheme(accent: Int, dark: Boolean, plain: Boolean): ColorScheme {
+/**
+ * The lightness for the main color: the usual one, or, when so much color does not fit there, a
+ * little nearer to where it does. Without this, past a point more saturation changed nothing.
+ */
+private fun roomFor(lightness: Float, chroma: Float, h: Float, dark: Boolean): Float {
+    var l = lightness
+    repeat(7) {
+        val fits = oklchToLinear(l, chroma, h).all { it in -0.0005f..1.0005f }
+        if (fits) return l
+        l += if (dark) -0.02f else 0.015f
+    }
+    return l
+}
+
+/**
+ * The color scheme for an accent. With [plain], only the buttons and marks have its color. [style]
+ * is the same as on the PC: 0 tonal, 1 vibrant, 2 expressive, 3 neutral, 4 monochrome.
+ */
+internal fun accentScheme(accent: Int, dark: Boolean, plain: Boolean, style: Int = 0): ColorScheme {
     val (h, c0) = hueChroma(accent)
-    val neutral = c0 < NEUTRAL_CHROMA
-    var gray = (((accent shr 16) and 255) + ((accent shr 8) and 255) + (accent and 255)) / 765f
+    val neutral = c0 < NEUTRAL_CHROMA || style == 4
+    var gray = if (style == 4) 0f else (((accent shr 16) and 255) + ((accent shr 8) and 255) + (accent and 255)) / 765f
     // A gray is chosen as it looks on the light theme; on the dark one it is turned around.
     if (dark) gray = 1f - gray
-    val c = if (neutral) 0f else c0.coerceIn(0.03f, 0.15f)
+    val c = if (neutral) {
+        0f
+    } else {
+        when (style) {
+            1 -> (c0 * 1.3f).coerceIn(0.14f, 0.24f)
+            2 -> (c0 * 1.15f).coerceIn(0.12f, 0.21f)
+            3 -> (c0 * 0.3f).coerceIn(0.02f, 0.045f)
+            else -> c0.coerceIn(0.03f, 0.22f)
+        }
+    }
+    // Expressive: the soft fills lean to the next hue and the surfaces are warmer and more tinted.
+    val softHue = if (style == 2) (h + if (dark) 30f else 50f) % 360f else h
+    val surfaceHue = if (style == 2) (h + 12f) % 360f else h
+    val tint = when (style) {
+        1 -> 2.4f
+        2 -> 4.4f
+        3 -> 0.5f
+        else -> 1f
+    }
     fun t(l: Float, k: Float) = oklch(l, c * k, h)
-    fun n(l: Float, chroma: Float) = oklch(l, if (neutral || plain) 0f else chroma, h)
-    fun soft(l: Float, k: Float) = if (plain) oklch(l, 0f, h) else t(l, k)
+    fun n(l: Float, chroma: Float) = oklch(l, if (neutral || plain) 0f else chroma * tint, surfaceHue)
+    val softBoost = when (style) {
+        1 -> 1.4f
+        2 -> if (dark) 1.7f else 2.4f
+        else -> 1f
+    }
+    fun soft(l: Float, k: Float) = if (plain || neutral) oklch(l, 0f, softHue) else oklch(l, c * k * softBoost, softHue)
     // The brightness the person picked moves the main color a little up or down; the logo's purple
     // and the presets are the middle.
     val shift = if (neutral || accent == io.github.andrewmbx.materialmic.settings.AppearanceState.DEFAULT_ACCENT) {
@@ -116,8 +156,8 @@ internal fun accentScheme(accent: Int, dark: Boolean, plain: Boolean): ColorSche
         ((lightnessOf(accent) - 0.6f) * 0.5f).coerceIn(-0.10f, 0.10f)
     }
     val primaryL = when {
-        !neutral && dark -> 0.80f + shift
-        !neutral -> 0.50f + shift
+        !neutral && dark -> roomFor(0.80f + shift, c, h, true)
+        !neutral -> roomFor(0.50f + shift, c, h, false)
         dark -> 0.58f + 0.39f * gray
         else -> 0.18f + 0.40f * gray
     }

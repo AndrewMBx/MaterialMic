@@ -20,7 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -181,22 +180,7 @@ internal fun SwitchOption(
             ),
     ) {
         OptionBody(icon, checked, title, subtitle) {
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                // The thumb holds a check while it is on.
-                thumbContent = if (checked) {
-                    {
-                        androidx.compose.material3.Icon(
-                            painter = androidx.compose.ui.res.painterResource(io.github.andrewmbx.materialmic.R.drawable.ic_check),
-                            contentDescription = null,
-                            modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize),
-                        )
-                    }
-                } else {
-                    null
-                },
-            )
+            CheckSwitch(checked = checked, onCheckedChange = null)
         }
     }
 }

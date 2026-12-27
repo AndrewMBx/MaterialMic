@@ -1,5 +1,11 @@
 package io.github.andrewmbx.materialmic.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.core.animateDpAsState
 import android.os.Build
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -125,6 +131,9 @@ internal fun AppearanceOptions(state: AppearanceState) {
         }
         item { shape ->
             OptionExtra(shape) { ColorPicker(state) }
+        }
+        item { shape ->
+            OptionExtra(shape) { StyleRow(state) }
         }
     }
 
@@ -324,5 +333,53 @@ private fun ColorPicker(state: AppearanceState) {
                     drawCircle(Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv.h, 0.85f, 0.95f))), 10.dp.toPx(), c)
                 },
         )
+    }
+}
+
+/** The styles of color as small tiles, each painted with what it would make of the chosen color. */
+@Composable
+private fun StyleRow(state: AppearanceState) {
+    val context = LocalContext.current
+    val seed = accentSeed(context, state)
+    val dark = appIsDark()
+    val names = listOf(R.string.style_tonal, R.string.style_vibrant, R.string.style_expressive, R.string.style_neutral, R.string.style_mono)
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        names.forEachIndexed { index, name ->
+            val preview = remember(seed, dark, state.plain, index) { accentScheme(seed, dark, state.plain, index) }
+            val chosen = state.scheme == index
+            val source = remember { MutableInteractionSource() }
+            val scale = pressScale(source)
+            val radius by animateDpAsState(if (chosen) 28.dp else 16.dp, label = "styleRadius")
+            Column(
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(RoundedCornerShape(radius))
+                    .background(if (chosen) preview.primaryContainer else preview.surfaceContainerHighest)
+                    .clickable(interactionSource = source, indication = LocalIndication.current, role = Role.RadioButton) {
+                        if (!chosen) Haptics.click(0.6f)
+                        Appearance.update { it.copy(scheme = index) }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(preview.primary, preview.secondaryContainer, preview.tertiary).forEach {
+                        Box(Modifier.size(16.dp).clip(CircleShape).background(it))
+                    }
+                }
+                Text(
+                    text = stringResource(name),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (chosen) preview.onPrimaryContainer else preview.onSurface,
+                )
+            }
+        }
     }
 }

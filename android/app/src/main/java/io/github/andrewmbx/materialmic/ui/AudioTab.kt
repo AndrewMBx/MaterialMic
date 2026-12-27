@@ -176,7 +176,7 @@ private fun SliderOption(
                 Text(text = shown, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 if (switch != null) {
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
-                    androidx.compose.material3.Switch(checked = switch, onCheckedChange = onSwitch)
+                    CheckSwitch(checked = switch, onCheckedChange = onSwitch)
                 }
             }
             Slider(

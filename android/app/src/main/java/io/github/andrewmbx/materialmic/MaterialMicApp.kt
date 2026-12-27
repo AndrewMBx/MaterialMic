@@ -14,5 +14,6 @@ class MaterialMicApp : Application() {
         Appearance.init(this)
         Haptics.init(this)
         LiveControls.setVolume(SettingsHub.loadVolume())
+        io.github.andrewmbx.materialmic.widget.MicWidget.follow(this)
     }
 }

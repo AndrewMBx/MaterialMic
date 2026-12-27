@@ -1061,16 +1061,20 @@ impl Setup {
                         self.switch(cv, pal, Id::Cable, Rect::new(x, oy, cw, 44.0), a, Some(b));
                         oy += 48.0;
                     }
-                    self.with_rise(cv, base, 0.25);
-                    let b = if self.strong_installed {
-                        // Already there: the switch only says so, and turning it off goes back to the light one.
-                        self.t("Já instalada. Desligue para voltar à versão leve", "Already installed. Turn off to go back to the light version")
-                    } else {
-                        self.t("Baixa cerca de 25 MB a mais (experimental)", "Downloads about 25 MB more (experimental)")
-                    };
-                    let (a, b) = (self.t("Remoção de ruído mais forte", "Stronger noise removal"), b);
-                    self.switch(cv, pal, Id::Strong, Rect::new(x, oy, cw, 44.0), a, Some(b));
-                    oy += 48.0;
+                    // An update keeps the stronger noise removal that is already there, so it does not ask
+                    // about it again (reinstalling still does, which is the way back to the light one).
+                    if !(self.strong_installed && matches!(self.kind, Kind::Update(_))) {
+                        self.with_rise(cv, base, 0.25);
+                        let b = if self.strong_installed {
+                            // Already there: the switch only says so, and turning it off goes back to the light one.
+                            self.t("Já instalada. Desligue para voltar à versão leve", "Already installed. Turn off to go back to the light version")
+                        } else {
+                            self.t("Baixa cerca de 25 MB a mais (experimental)", "Downloads about 25 MB more (experimental)")
+                        };
+                        let (a, b) = (self.t("Remoção de ruído mais forte", "Stronger noise removal"), b);
+                        self.switch(cv, pal, Id::Strong, Rect::new(x, oy, cw, 44.0), a, Some(b));
+                        oy += 48.0;
+                    }
                     self.with_rise(cv, base, 0.28);
                     let a = if self.was_running {
                         self.t("Abrir o Material Mic de novo ao terminar", "Open Material Mic again when done")

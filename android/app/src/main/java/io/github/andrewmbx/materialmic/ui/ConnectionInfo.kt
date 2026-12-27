@@ -1,5 +1,9 @@
 package io.github.andrewmbx.materialmic.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
@@ -169,20 +173,36 @@ private fun InfoTile(
             }
         }
         if (choices != null) {
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            // The same menu as the one under the split button on Home.
+            DropdownMenu(
+                expanded = open,
+                onDismissRequest = { open = false },
+                shape = RoundedCornerShape(28.dp),
+                containerColor = scheme.surfaceContainerHigh,
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp,
+                offset = DpOffset(0.dp, 8.dp),
+            ) {
                 choices.forEach { choice ->
+                    val chosen = choice.selected
                     DropdownMenuItem(
-                        text = { Text(choice.text) },
-                        leadingIcon = {
-                            if (choice.selected) {
-                                Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(20.dp))
-                            } else {
-                                Box(Modifier.size(20.dp))
-                            }
+                        text = { Text(choice.text, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal) },
+                        trailingIcon = if (chosen) {
+                            { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
+                        } else {
+                            null
                         },
+                        colors = MenuDefaults.itemColors(
+                            textColor = if (chosen) scheme.onSecondaryContainer else scheme.onSurface,
+                            trailingIconColor = scheme.onSecondaryContainer,
+                        ),
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (chosen) scheme.secondaryContainer else Color.Transparent),
                         onClick = {
                             open = false
-                            if (!choice.selected) {
+                            if (!chosen) {
                                 Haptics.click(0.6f)
                                 choice.onPick()
                             }

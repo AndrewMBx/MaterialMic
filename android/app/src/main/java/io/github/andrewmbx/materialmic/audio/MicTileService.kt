@@ -1,5 +1,10 @@
 package io.github.andrewmbx.materialmic.audio
 
+import androidx.annotation.RequiresApi
+import android.graphics.drawable.Icon
+import android.content.Context
+import android.content.ComponentName
+import android.app.StatusBarManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -63,5 +68,20 @@ class MicTileService : TileService() {
         tile.label = getString(R.string.app_name)
         tile.subtitle = if (running) pcName ?: getString(R.string.tile_on) else getString(R.string.tile_off)
         tile.updateTile()
+    }
+
+    companion object {
+        /** Android 13 and later can ask the person to put the button in the quick menu. */
+        @RequiresApi(33)
+        fun askToAdd(context: Context) {
+            runCatching {
+                context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+                    ComponentName(context, MicTileService::class.java),
+                    context.getString(R.string.app_name),
+                    Icon.createWithResource(context, R.drawable.ic_mic),
+                    context.mainExecutor,
+                ) { }
+            }
+        }
     }
 }

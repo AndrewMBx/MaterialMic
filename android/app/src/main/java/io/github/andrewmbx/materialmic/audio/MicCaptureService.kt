@@ -296,16 +296,15 @@ class MicCaptureService : Service() {
 
     private fun startInForeground(capturing: Boolean) {
         val manager = getSystemService(NotificationManager::class.java)
-        // The highest importance a channel can have, kept silent: the notification has its icon in the status
-        // bar and sits at the top of the shade (a channel's importance cannot be raised from code once it
-        // exists, which is why these channels have new ids; the old ones are removed).
+        // Default importance, kept silent: an icon in the status bar, and it never pops up over the screen
+        // (lowering the importance of an existing channel is allowed).
         manager.deleteNotificationChannel("capture")
         manager.deleteNotificationChannel("waiting")
         // The quiet waiting notice has a channel of its own (importance cannot change once a channel exists), used
         // only when the person asks for it: the lowest importance, so no icon in the status bar.
         for ((id, name, importance) in listOf(
-            Triple(CHANNEL_ID, getString(R.string.notification_channel_name), NotificationManager.IMPORTANCE_HIGH),
-            Triple(CHANNEL_WAITING, getString(R.string.notification_channel_waiting), NotificationManager.IMPORTANCE_HIGH),
+            Triple(CHANNEL_ID, getString(R.string.notification_channel_name), NotificationManager.IMPORTANCE_DEFAULT),
+            Triple(CHANNEL_WAITING, getString(R.string.notification_channel_waiting), NotificationManager.IMPORTANCE_DEFAULT),
             Triple(CHANNEL_WAITING_QUIET, getString(R.string.notification_channel_waiting_quiet), NotificationManager.IMPORTANCE_MIN),
         )) {
             manager.createNotificationChannel(
@@ -380,7 +379,7 @@ class MicCaptureService : Service() {
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setPriority(if (quiet) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_MAX)
+                .setPriority(if (quiet) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .build()
@@ -412,7 +411,7 @@ class MicCaptureService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (!connected) {
@@ -950,8 +949,10 @@ class MicCaptureService : Service() {
         fun standbyIntent(context: Context): Intent =
             Intent(context, MicCaptureService::class.java).setAction(ACTION_STANDBY)
 
+        fun stopIntent(context: Context): Intent = Intent(context, MicCaptureService::class.java).setAction(ACTION_STOP)
+
         fun stop(context: Context) {
-            val intent = Intent(context, MicCaptureService::class.java).setAction(ACTION_STOP)
+            val intent = stopIntent(context)
             context.startService(intent)
         }
     }

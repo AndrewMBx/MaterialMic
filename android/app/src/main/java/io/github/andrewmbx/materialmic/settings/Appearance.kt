@@ -17,6 +17,8 @@ data class AppearanceState(
     val accent: Int = SYSTEM,
     val plain: Boolean = false,
     val haptics: Boolean = true,
+    /** The style of color, as on the PC: 0 tonal, 1 vibrant, 2 expressive, 3 neutral, 4 monochrome. */
+    val scheme: Int = 0,
 ) {
     companion object {
         /** Take the phone's own colors (Android 12 and later). */
@@ -43,6 +45,7 @@ object Appearance {
             accent = p.getInt("accent", AppearanceState.SYSTEM),
             plain = p.getBoolean("plain", false),
             haptics = p.getBoolean("haptics", true),
+            scheme = p.getInt("scheme", 0).coerceIn(0, 4),
         )
     }
 
@@ -55,6 +58,7 @@ object Appearance {
             ?.putInt("accent", next.accent)
             ?.putBoolean("plain", next.plain)
             ?.putBoolean("haptics", next.haptics)
+            ?.putInt("scheme", next.scheme)
             ?.apply()
     }
 }

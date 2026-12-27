@@ -1,8 +1,12 @@
 package io.github.andrewmbx.materialmic.net
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,6 +17,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /** What the update check found. */
 sealed interface UpdateState {
@@ -21,17 +26,25 @@ sealed interface UpdateState {
     data object UpToDate : UpdateState
     data class Available(val version: String) : UpdateState
     data object Failed : UpdateState
+    data class Downloading(val version: String, val percent: Int) : UpdateState
+    /** Handed to Android, which installs it (and may ask first). */
+    data class Installing(val version: String) : UpdateState
+    /** The app could not install it by itself; the browser is the way left. */
+    data class InstallFailed(val version: String) : UpdateState
 }
 
 /**
  * Looks at the newest release on GitHub and says whether it is newer than this app. It only asks
  * GitHub for the release's name (nothing about the person or the phone is sent), at most once every
- * 12 hours by itself, or whenever the person taps the button. Installing stays with Android: the
- * button opens the APK of the release and the system asks to install it.
+ * 12 hours by itself, or whenever the person taps the button. A tap on a newer version downloads its
+ * APK, checks it against the release's checksums and hands it to Android, which installs it. Android
+ * asks the first time (and always before Android 12); after that the app updates without asking.
  */
 object Updates {
     private const val API = "https://api.github.com/repos/AndrewMBx/MaterialMic/releases/latest"
     const val APK_URL = "https://github.com/AndrewMBx/MaterialMic/releases/latest/download/MaterialMic.apk"
+    private const val DOWNLOADS = "https://github.com/AndrewMBx/MaterialMic/releases/download"
+    private const val APK_NAME = "MaterialMic.apk"
     private const val PREFS = "updates"
     private const val EVERY_MS = 12L * 60 * 60 * 1000
 
@@ -49,7 +62,8 @@ object Updates {
 
     /** Checks now. */
     fun check(context: Context, installed: String) {
-        if (current.value is UpdateState.Checking) return
+        val now = current.value
+        if (now is UpdateState.Checking || now is UpdateState.Downloading || now is UpdateState.Installing) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         current.value = UpdateState.Checking
         scope.launch {
@@ -63,10 +77,98 @@ object Updates {
         }
     }
 
-    /** Opens the APK of the newest release: the browser downloads it and Android asks to install. */
+    /** Downloads the APK of [version] and installs it. Nothing else to tap, except when Android asks. */
+    fun install(context: Context, version: String) {
+        if (current.value is UpdateState.Downloading) return
+        val app = context.applicationContext
+        current.value = UpdateState.Downloading(version, 0)
+        scope.launch {
+            runCatching { downloadAndCommit(app, version) }
+                .onFailure { current.value = UpdateState.InstallFailed(version) }
+        }
+    }
+
+    /** Opens the APK of the newest release in the browser: the way left when [install] did not work. */
     fun openDownload(context: Context) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(APK_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun downloadAndCommit(app: Context, version: String) {
+        val expected = checkNotNull(sumFor(open("$DOWNLOADS/v$version/SHA256SUMS.txt").inputStream.bufferedReader().use { it.readText() }, APK_NAME))
+        val installer = app.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(app.packageName)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        var committed = false
+        try {
+            installer.openSession(id).use { session ->
+                val connection = open("$DOWNLOADS/v$version/$APK_NAME")
+                val total = connection.contentLengthLong
+                val digest = MessageDigest.getInstance("SHA-256")
+                connection.inputStream.use { input ->
+                    session.openWrite(APK_NAME, 0, total).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var done = 0L
+                        var shown = 0
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+                            done += read
+                            val percent = if (total > 0) (done * 100 / total).toInt() else 0
+                            // In steps of five, so the screen is not redrawn for every piece.
+                            if (percent >= shown + 5) {
+                                shown = percent
+                                current.value = UpdateState.Downloading(version, percent)
+                            }
+                        }
+                        session.fsync(output)
+                    }
+                }
+                check(digest.digest().joinToString("") { "%02x".format(it) } == expected) { "the APK does not match its checksum" }
+                val status = PendingIntent.getBroadcast(
+                    app,
+                    id,
+                    Intent(app, InstallReceiver::class.java).putExtra(InstallReceiver.VERSION, version),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                )
+                current.value = UpdateState.Installing(version)
+                session.commit(status.intentSender)
+                committed = true
+            }
+        } finally {
+            if (!committed) runCatching { installer.abandonSession(id) }
+        }
+    }
+
+    private fun open(url: String): HttpURLConnection {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 8000
+        connection.readTimeout = 20000
+        connection.setRequestProperty("User-Agent", "MaterialMic-Android")
+        check(connection.responseCode == 200) { "GitHub answered ${connection.responseCode}" }
+        return connection
+    }
+
+    /** The checksum of [name] in the text of SHA256SUMS.txt ("<hex>  <name>" on each line). */
+    internal fun sumFor(sums: String, name: String): String? = sums.lineSequence()
+        .map { it.trim().split(Regex("\\s+"), limit = 2) }
+        .firstOrNull { it.size == 2 && it[1].removePrefix("*") == name && it[0].length == 64 }
+        ?.get(0)?.lowercase()
+
+    /** What Android answered about the install. */
+    internal fun answered(version: String, status: Int) {
+        current.value = when (status) {
+            PackageInstaller.STATUS_SUCCESS -> UpdateState.UpToDate
+            // The person said no to Android's question: offer it again.
+            PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Available(version)
+            else -> UpdateState.InstallFailed(version)
         }
     }
 
@@ -105,5 +207,26 @@ object Updates {
             if (x != y) return x > y
         }
         return preRelease(installed) && !preRelease(latest)
+    }
+}
+
+/** Hears from Android how the install of an update goes. */
+class InstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val version = intent.getStringExtra(VERSION) ?: return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Updates.answered(version, status)
+            return
+        }
+        @Suppress("DEPRECATION")
+        val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+        // Left in Available, a tap asks again in case Android's question was not shown or was left open.
+        Updates.answered(version, PackageInstaller.STATUS_FAILURE_ABORTED)
+        runCatching { context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    companion object {
+        const val VERSION = "version"
     }
 }

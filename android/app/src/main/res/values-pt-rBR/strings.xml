@@ -244,8 +244,24 @@
     <string name="update_ok">Está atualizado</string>
     <string name="update_ok_hint">Esta é a versão mais nova</string>
     <string name="update_available">A versão %1$s está disponível</string>
-    <string name="update_available_hint">Toque para baixar</string>
+    <string name="update_available_hint">Toque para atualizar</string>
     <string name="update_failed">Não deu para verificar</string>
     <string name="update_failed_hint">Toque para tentar de novo</string>
+    <string name="update_downloading">Baixando… %1$d%%</string>
+    <string name="update_installing">Instalando…</string>
+    <string name="update_install_failed">Não deu para instalar</string>
+    <string name="update_install_failed_hint">Toque para baixar pelo navegador</string>
+    <string name="update_stop_mic">Pare o microfone primeiro</string>
     <string name="update_about_hint">Atualização disponível · %1$s</string>
+    <string name="add_tile">Adicionar ao menu rápido</string>
+    <string name="add_tile_hint">Um botão pra conectar, na área de notificações</string>
+    <string name="add_widget">Adicionar widget</string>
+    <string name="add_widget_hint">Conectar pela tela inicial</string>
+    <string name="style_tonal">Tonal</string>
+    <string name="style_vibrant">Vibrante</string>
+    <string name="style_expressive">Expressivo</string>
+    <string name="style_neutral">Neutro</string>
+    <string name="style_mono">Mono</string>
+    <string name="widget_connect">Toque para conectar</string>
+    <string name="widget_connected">Toque para desconectar</string>
 </resources>

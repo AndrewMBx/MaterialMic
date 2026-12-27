@@ -28,4 +28,13 @@ class UpdatesTest {
         assertFalse(Updates.isNewer("0.1.0", "0.1.0"))
         assertFalse(Updates.isNewer("0.1.0", "0.2.0-rc1"))
     }
+
+    @Test
+    fun theChecksumOfTheAskedFileIsTaken() {
+        val hex = "a".repeat(64)
+        val sums = "${"b".repeat(64)}  MaterialMic-Setup.exe\n$hex  MaterialMic.apk\n"
+        assertTrue(Updates.sumFor(sums, "MaterialMic.apk") == hex)
+        assertTrue(Updates.sumFor(sums, "other.apk") == null)
+        assertTrue(Updates.sumFor("short  MaterialMic.apk", "MaterialMic.apk") == null)
+    }
 }

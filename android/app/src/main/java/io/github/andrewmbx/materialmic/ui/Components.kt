@@ -16,7 +16,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -147,21 +146,6 @@ internal fun SwitchRow(
             )
         }
         Spacer(Modifier.width(16.dp))
-        Switch(
-                checked = checked,
-                onCheckedChange = null,
-                // The thumb holds a check while it is on.
-                thumbContent = if (checked) {
-                    {
-                        androidx.compose.material3.Icon(
-                            painter = androidx.compose.ui.res.painterResource(io.github.andrewmbx.materialmic.R.drawable.ic_check),
-                            contentDescription = null,
-                            modifier = Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize),
-                        )
-                    }
-                } else {
-                    null
-                },
-            )
+        CheckSwitch(checked = checked, onCheckedChange = null)
     }
 }

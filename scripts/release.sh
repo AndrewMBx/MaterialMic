@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes a release in one go:  scripts/release.sh 0.1.0
 #
-#   1. checks that you are on main, up to date and clean
+#   1. checks that you are on main (or dev, for a release candidate), up to date and clean
 #   2. puts the version in the Android app, the Windows app and CHANGELOG.md
 #      (the notes you wrote under "## [Unreleased]" become the section of this version)
 #   3. commits, tags v0.1.0 and pushes: GitHub builds and publishes the release
@@ -29,11 +29,16 @@ today=$(date +%F)
 say() { printf '  %s\n' "$*"; }
 fail() { echo "error: $*" >&2; exit 1; }
 
-# 1. The place to release from.
-[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || fail "switch to the main branch first"
+# 1. The place to release from: main, or dev for a release candidate (X.Y.Z-rcN).
+branch=$(git rev-parse --abbrev-ref HEAD)
+case "$branch" in
+  main) ;;
+  dev) [[ "$version" == *-* ]] || fail "only release candidates (like 0.1.1-rc1) come out of dev" ;;
+  *) fail "switch to the main branch first (or dev, for a release candidate)" ;;
+esac
 [ -z "$(git status --porcelain)" ] || fail "there are changes that are not committed"
-git fetch -q origin main
-[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "main is not the same as origin/main (pull or push first)"
+git fetch -q origin "$branch"
+[ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ] || fail "$branch is not the same as origin/$branch (pull or push first)"
 git rev-parse -q --verify "refs/tags/v$version" >/dev/null && fail "v$version already exists"
 
 # 2. The notes.
@@ -64,5 +69,5 @@ fi
 git add "$gradle" "$cargo" "$lock" CHANGELOG.md
 git commit -q -m "Release $version"
 git tag -a "v$version" -m "Material Mic $version"
-git push origin main "v$version"
+git push origin "$branch" "v$version"
 echo "Pushed v$version. Follow it at https://github.com/AndrewMBx/MaterialMic/actions"

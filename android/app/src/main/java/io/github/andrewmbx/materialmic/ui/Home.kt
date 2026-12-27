@@ -1,5 +1,8 @@
 package io.github.andrewmbx.materialmic.ui
 
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.foundation.combinedClickable
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -29,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -265,8 +267,13 @@ internal fun HomeTab(
         )
         // "Ready for the PC" is a thing to leave on, so it has its place here; the echo canceler is
         // in the Microphone tab.
+        var readySheet by remember { mutableStateOf(false) }
+        if (readySheet) {
+            OptionSheet(onDismiss = { readySheet = false }) { ReadyOptions(settings, onChange) }
+        }
         QuickTile(
             checked = settings.ready,
+            onLongClick = { readySheet = true },
             icon = R.drawable.ic_ready,
             label = stringResource(R.string.tile_ready),
             modifier = Modifier.weight(1f),
@@ -529,6 +536,7 @@ private fun QuickTile(
     modifier: Modifier = Modifier,
     danger: Boolean = false,
     haptic: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -563,16 +571,22 @@ private fun QuickTile(
             }
             .clip(RoundedCornerShape(radius))
             .background(container)
-            .toggleable(
-                value = checked,
+            .combinedClickable(
                 interactionSource = source,
                 indication = LocalIndication.current,
                 role = Role.Switch,
-                onValueChange = { value ->
-                    if (haptic) Haptics.toggle(value)
-                    onCheckedChange(value)
+                onLongClick = onLongClick?.let { open ->
+                    {
+                        Haptics.click(0.9f)
+                        open()
+                    }
+                },
+                onClick = {
+                    if (haptic) Haptics.toggle(!checked)
+                    onCheckedChange(!checked)
                 },
             )
+            .semantics { toggleableState = ToggleableState(checked) }
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),

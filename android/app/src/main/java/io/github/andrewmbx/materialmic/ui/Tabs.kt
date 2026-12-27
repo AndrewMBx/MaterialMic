@@ -1,21 +1,16 @@
 package io.github.andrewmbx.materialmic.ui
 
-import androidx.activity.compose.BackHandler
+import io.github.andrewmbx.materialmic.widget.MicWidget
+import io.github.andrewmbx.materialmic.audio.MicTileService
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import io.github.andrewmbx.materialmic.net.Updates
+import io.github.andrewmbx.materialmic.audio.CaptureStatus
 import io.github.andrewmbx.materialmic.net.UpdateState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
@@ -87,22 +83,7 @@ internal fun MicrophoneTab(
     onChange: ((MicSettings) -> MicSettings) -> Unit,
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = advanced) { advanced = false }
-    // The same page change as in Settings: deeper comes from the right, back from the left.
-    AnimatedContent(
-        targetState = advanced,
-        transitionSpec = {
-            val deeper = targetState
-            val slide = spring<IntOffset>(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
-            (
-                fadeIn(tween(180, delayMillis = 70)) +
-                    slideInHorizontally(slide) { if (deeper) it / 6 else -it / 6 }
-                ).togetherWith(
-                fadeOut(tween(70)) + slideOutHorizontally(slide) { if (deeper) -it / 10 else it / 10 },
-            )
-        },
-        label = "microphonePage",
-    ) { page ->
+    DepthPages(target = advanced, isDeep = { it }, root = false, onBack = { advanced = false }) { page ->
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -356,23 +337,7 @@ internal fun SettingsTab(
     onNotificationSettings: () -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(-1) }
-    BackHandler(enabled = open >= 0) { open = -1 }
-    // A page slides in from the side it belongs to (deeper from the right, back from the left), after
-    // the old one has faded out: never two pages on screen at once.
-    AnimatedContent(
-        targetState = open,
-        transitionSpec = {
-            val deeper = targetState > initialState
-            val slide = spring<IntOffset>(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
-            (
-                fadeIn(tween(180, delayMillis = 70)) +
-                    slideInHorizontally(slide) { if (deeper) it / 6 else -it / 6 }
-                ).togetherWith(
-                fadeOut(tween(70)) + slideOutHorizontally(slide) { if (deeper) -it / 10 else it / 10 },
-            )
-        },
-        label = "settingsPage",
-    ) { index ->
+    DepthPages(target = open, isDeep = { it >= 0 }, root = -1, onBack = { open = -1 }) { index ->
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -497,57 +462,7 @@ private fun SettingsPage(
 
         SettingsCategory.CONNECTION -> ConnectionInfo(settings = settings, canStereo = canStereo, onChange = onChange)
 
-        SettingsCategory.READY -> OptionGroup {
-            item { shape ->
-                SwitchOption(
-                    shape = shape,
-                    icon = R.drawable.ic_ready,
-                    title = stringResource(R.string.ready_title),
-                    subtitle = stringResource(R.string.ready_desc),
-                    checked = settings.ready,
-                    onCheckedChange = { value -> onChange { it.withReady(value) } },
-                )
-            }
-            if (settings.ready) {
-                // How long it stays ready: it turns itself off, so the notice does not stay all day.
-                item { shape ->
-                    OptionExtra(shape) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_timer),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            READY_CHOICES.forEach { minutes ->
-                                FilterChip(
-                                    selected = settings.readyMinutes == minutes,
-                                    onClick = { onChange { it.copy(readyMinutes = minutes).withReady(true) } },
-                                    label = { Text(readyLabel(minutes)) },
-                                )
-                            }
-                        }
-                    }
-                }
-                // The waiting notice is loud on purpose (it is how the phone says it is on); this one only
-                // changes when the person asks.
-                item { shape ->
-                    SwitchOption(
-                        shape = shape,
-                        icon = R.drawable.ic_bell,
-                        title = stringResource(R.string.ready_quiet_title),
-                        subtitle = stringResource(R.string.ready_quiet_desc),
-                        checked = settings.quietWaiting,
-                        onCheckedChange = { value -> onChange { it.copy(quietWaiting = value) } },
-                    )
-                }
-            }
-        }
+        SettingsCategory.READY -> ReadyOptions(settings, onChange)
 
         SettingsCategory.NOTIFICATIONS -> OptionGroup {
             item { shape ->
@@ -557,6 +472,28 @@ private fun SettingsPage(
                     title = stringResource(R.string.notification_settings),
                     subtitle = stringResource(R.string.notification_settings_hint),
                     onClick = onNotificationSettings,
+                )
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                item { shape ->
+                    val context = LocalContext.current
+                    ActionOption(
+                        shape = shape,
+                        icon = R.drawable.ic_mic,
+                        title = stringResource(R.string.add_tile),
+                        subtitle = stringResource(R.string.add_tile_hint),
+                        onClick = { MicTileService.askToAdd(context) },
+                    )
+                }
+            }
+            item { shape ->
+                val context = LocalContext.current
+                ActionOption(
+                    shape = shape,
+                    icon = R.drawable.ic_ready,
+                    title = stringResource(R.string.add_widget),
+                    subtitle = stringResource(R.string.add_widget_hint),
+                    onClick = { MicWidget.askToPin(context) },
                 )
             }
         }
@@ -582,15 +519,26 @@ private fun SettingsPage(
                     UpdateState.UpToDate -> stringResource(R.string.update_ok) to stringResource(R.string.update_ok_hint)
                     UpdateState.Failed -> stringResource(R.string.update_failed) to stringResource(R.string.update_failed_hint)
                     UpdateState.Idle -> stringResource(R.string.update_check) to null
+                    is UpdateState.Downloading -> stringResource(R.string.update_downloading, st.percent) to null
+                    is UpdateState.Installing -> stringResource(R.string.update_installing) to null
+                    is UpdateState.InstallFailed -> stringResource(R.string.update_install_failed) to stringResource(R.string.update_install_failed_hint)
                 }
+                // Installing closes the app, which would cut a microphone that is on.
+                val live = CaptureStatus.state.collectAsState().value.running
                 ActionOption(
                     shape = shape,
                     icon = R.drawable.ic_download,
                     title = title,
-                    subtitle = hint,
+                    subtitle = if (live && state is UpdateState.Available) stringResource(R.string.update_stop_mic) else hint,
                     highlight = state is UpdateState.Available,
                     onClick = {
-                        if (state is UpdateState.Available) Updates.openDownload(context) else Updates.check(context, version)
+                        when (val st = state) {
+                            is UpdateState.Available -> if (!live) Updates.install(context, st.version)
+                            is UpdateState.InstallFailed -> Updates.openDownload(context)
+                            is UpdateState.Downloading -> Unit
+                            is UpdateState.Installing -> Unit
+                            else -> Updates.check(context, version)
+                        }
                     },
                 )
             }
@@ -627,4 +575,59 @@ private val READY_CHOICES = listOf(60, 240, 720, 0)
 private fun readyLabel(minutes: Int): String = when (minutes) {
     0 -> stringResource(R.string.ready_no_limit)
     else -> stringResource(R.string.ready_hours, minutes / 60)
+}
+
+/** "Ready for the PC" and what goes with it (the Settings page, and a long press on Home). */
+@Composable
+internal fun ReadyOptions(settings: MicSettings, onChange: ((MicSettings) -> MicSettings) -> Unit) {
+    OptionGroup {
+        item { shape ->
+            SwitchOption(
+                shape = shape,
+                icon = R.drawable.ic_ready,
+                title = stringResource(R.string.ready_title),
+                subtitle = stringResource(R.string.ready_desc),
+                checked = settings.ready,
+                onCheckedChange = { value -> onChange { it.withReady(value) } },
+            )
+        }
+        if (settings.ready) {
+            // How long it stays ready: it turns itself off, so the notice does not stay all day.
+            item { shape ->
+                OptionExtra(shape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_timer),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        READY_CHOICES.forEach { minutes ->
+                            FilterChip(
+                                selected = settings.readyMinutes == minutes,
+                                onClick = { onChange { it.copy(readyMinutes = minutes).withReady(true) } },
+                                label = { Text(readyLabel(minutes)) },
+                            )
+                        }
+                    }
+                }
+            }
+            // Only the waiting notice: the one of a running microphone stays as it is.
+            item { shape ->
+                SwitchOption(
+                    shape = shape,
+                    icon = R.drawable.ic_bell,
+                    title = stringResource(R.string.ready_quiet_title),
+                    subtitle = stringResource(R.string.ready_quiet_desc),
+                    checked = settings.quietWaiting,
+                    onCheckedChange = { value -> onChange { it.copy(quietWaiting = value) } },
+                )
+            }
+        }
+    }
 }
