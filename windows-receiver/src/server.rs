@@ -579,7 +579,7 @@ impl Server {
                 if presets_synced {
                     let now = serde_json::to_value(&self.store.fx_handle().read().unwrap().saved).unwrap_or(Value::Null);
                     if now != told_saved {
-                        write_json(conn, Some(seal), &json!({"t":"fx_presets","saved":now.clone()}))?;
+                        write_json(conn, Some(seal), &json!({"t":"fx_presets","saved":crate::phonefx::compact(now.clone())}))?;
                         told_saved = now;
                     }
                 }

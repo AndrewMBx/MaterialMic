@@ -389,6 +389,7 @@ private fun EqPage(s: PcFxState) {
 private fun EqGraph(bands: List<EqBand>, picked: Int, onPick: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val now by rememberUpdatedState(bands)
+    val chosen by rememberUpdatedState(picked)
     // Only worked out again when a band changes.
     val curve = remember(bands) { FloatArray(121) { responseDb(bands, hzAt(it / 120f)) } }
     Canvas(
@@ -405,7 +406,9 @@ private fun EqGraph(bands: List<EqBand>, picked: Int, onPick: (Int) -> Unit) {
                         across(b.hz) * size.width,
                         (0.5f - (if (b.kind.hasGain) b.gain else 0f) / (2.2f * RANGE_DB)) * size.height,
                     )
-                    val i = now.indices.minByOrNull { (dot(now[it]) - down.position).getDistance() } ?: return@awaitEachGesture
+                    // The picked one first: of two dots in the same place it is the one seen on top.
+                    val order = listOf(chosen).filter { it in now.indices } + now.indices
+                    val i = order.minByOrNull { (dot(now[it]) - down.position).getDistance() } ?: return@awaitEachGesture
                     // Away from every dot the finger scrolls the page as usual.
                     if ((dot(now[i]) - down.position).getDistance() > reach) return@awaitEachGesture
                     down.consume()

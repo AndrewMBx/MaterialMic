@@ -106,10 +106,12 @@ data class PcFxState(
     val comp: Boolean = false,
     val compSet: CompSet = CompSet(),
     /**
-     * Whether the advanced settings here mean something. Settings saved by 0.1.0 did not have them:
-     * handing the defaults to the PC would wipe what was made there.
+     * Whether the advanced settings of each part mean something here. Settings saved by 0.1.0 did not
+     * have them: handing the defaults to the PC would wipe what was made there.
      */
-    val detailed: Boolean = true,
+    val eqKnown: Boolean = true,
+    val gateKnown: Boolean = true,
+    val compKnown: Boolean = true,
 ) {
     /** The five equalizer gains, or null when the bands are not the five simple ones. */
     val eq: List<Float>? get() = bands?.takeIf { it.isStandard() }?.map { it.gain }
@@ -149,14 +151,17 @@ data class PcFxState(
             .put("eq_on", eqOn).put("eq", eq?.let { g -> JSONArray(g.map { num(it) }) } ?: JSONObject.NULL)
             .put("gate", gate).put("gate_db", num(gateSet.db)).put("gate_auto", gateSet.auto).put("gate_margin", num(gateSet.margin))
             .put("comp", comp).put("comp_amt", num(compSet.amount))
-        if (!detailed) return json
-        bands?.let { json.put("bands", bandsJson(it)) }
+        if (eqKnown) bands?.let { json.put("bands", bandsJson(it)) }
+        if (gateKnown) {
+            json.put("gate_attack", num(gateSet.attack)).put("gate_hold", num(gateSet.hold))
+                .put("gate_release", num(gateSet.release)).put("gate_range", num(gateSet.range))
+        }
+        if (compKnown) {
+            json.put("comp_threshold", num(compSet.threshold)).put("comp_ratio", num(compSet.ratio))
+                .put("comp_attack", num(compSet.attack)).put("comp_release", num(compSet.release))
+                .put("comp_makeup", compSet.makeup?.let { num(it) } ?: JSONObject.NULL)
+        }
         return json
-            .put("gate_attack", num(gateSet.attack)).put("gate_hold", num(gateSet.hold))
-            .put("gate_release", num(gateSet.release)).put("gate_range", num(gateSet.range))
-            .put("comp_threshold", num(compSet.threshold)).put("comp_ratio", num(compSet.ratio))
-            .put("comp_attack", num(compSet.attack)).put("comp_release", num(compSet.release))
-            .put("comp_makeup", compSet.makeup?.let { num(it) } ?: JSONObject.NULL)
     }
 
     companion object {
@@ -167,11 +172,8 @@ data class PcFxState(
                 !m.has("eq") -> base.bands
                 else -> {
                     val gains = m.optJSONArray("eq")?.takeIf { it.length() == 5 }
-                    when {
-                        gains != null -> standardBands(List(5) { gains.optDouble(it, 0.0).toFloat() })
-                        base.detailed -> base.bands
-                        else -> null
-                    }
+                    // No bands and no five gains: the PC has bands of its own.
+                    gains?.let { g -> standardBands(List(5) { g.optDouble(it, 0.0).toFloat() }) }
                 }
             }
             val g = base.gateSet
@@ -201,7 +203,9 @@ data class PcFxState(
                 eqOn = m.flag("eq_on", base.eqOn), bands = bands,
                 gate = m.flag("gate", base.gate), gateSet = gateSet,
                 comp = m.flag("comp", base.comp), compSet = compSet,
-                detailed = base.detailed || m.has("bands"),
+                eqKnown = base.eqKnown || m.has("bands"),
+                gateKnown = base.gateKnown || m.has("gate_attack"),
+                compKnown = base.compKnown || m.has("comp_ratio"),
             )
         }
     }

@@ -45,6 +45,7 @@ object PcFx {
     private var store: SettingsStore? = null
     private var saved = false
     private var lastLocal = 0L
+    private var held: JSONObject? = null
     @Volatile private var out: ((JSONObject) -> Unit)? = null
 
     @Synchronized
@@ -54,7 +55,7 @@ object PcFx {
         store = s
         s.loadFx()?.let { text ->
             try {
-                _state.value = PcFxState.from(JSONObject(text), PcFxState(detailed = false))
+                _state.value = PcFxState.from(JSONObject(text), PcFxState(eqKnown = false, gateKnown = false, compKnown = false))
                 saved = true
             } catch (e: Exception) {
                 // Unreadable: start again from the defaults.
@@ -85,14 +86,38 @@ object PcFx {
     fun detach() {
         out = null
         _link.value = FxLink.Offline
-        synchronized(this) { pending.clear() }
+        synchronized(this) {
+            pending.clear()
+            held = null
+        }
     }
 
     /** What the PC said (`{"t":"fx",…}`): its own screen changed something, or this is the first time. */
     @Synchronized
     fun update(m: JSONObject) {
         _link.value = if (m.has("bands")) FxLink.Ready else FxLink.OldPc
-        if (System.currentTimeMillis() - lastLocal < IGNORE_PC_MS) return
+        // Right after a change made here, what the PC says may be older than it: it is looked at when the
+        // PC has had time to catch up (not dropped: the PC only says each thing once).
+        held = m
+        handler.removeCallbacks(applyLater)
+        applyHeld()
+    }
+
+    private val applyLater = Runnable { applyHeld() }
+
+    @Synchronized
+    private fun applyHeld() {
+        val m = held ?: return
+        val wait = lastLocal + IGNORE_PC_MS - System.currentTimeMillis()
+        if (wait > 0) {
+            handler.postDelayed(applyLater, wait)
+        } else {
+            held = null
+            take(m)
+        }
+    }
+
+    private fun take(m: JSONObject) {
         val next = PcFxState.from(m, _state.value)
         if (next != _state.value || !saved) {
             _state.value = next
@@ -124,18 +149,22 @@ object PcFx {
             "gate_db" -> s.copy(gateSet = g.copy(db = f))
             "gate_auto" -> s.copy(gateSet = g.copy(auto = flag))
             "gate_margin" -> s.copy(gateSet = g.copy(margin = f))
-            "gate_attack" -> s.copy(gateSet = g.copy(attack = f), detailed = true)
-            "gate_hold" -> s.copy(gateSet = g.copy(hold = f), detailed = true)
-            "gate_release" -> s.copy(gateSet = g.copy(release = f), detailed = true)
-            "gate_range" -> s.copy(gateSet = g.copy(range = f), detailed = true)
+            "gate_attack" -> s.copy(gateSet = g.copy(attack = f), gateKnown = true)
+            "gate_hold" -> s.copy(gateSet = g.copy(hold = f), gateKnown = true)
+            "gate_release" -> s.copy(gateSet = g.copy(release = f), gateKnown = true)
+            "gate_range" -> s.copy(gateSet = g.copy(range = f), gateKnown = true)
             "comp" -> s.copy(comp = flag)
             "comp_amt" -> s.copy(compSet = c.withAmount(f))
-            "comp_threshold" -> s.copy(compSet = c.copy(threshold = f), detailed = true)
-            "comp_ratio" -> s.copy(compSet = c.copy(ratio = f), detailed = true)
-            "comp_attack" -> s.copy(compSet = c.copy(attack = f), detailed = true)
-            "comp_release" -> s.copy(compSet = c.copy(release = f), detailed = true)
-            "comp_makeup" -> s.copy(compSet = c.copy(makeup = (value as? Number)?.toFloat()), detailed = true)
+            "comp_threshold" -> s.copy(compSet = c.copy(threshold = f), compKnown = true)
+            "comp_ratio" -> s.copy(compSet = c.copy(ratio = f), compKnown = true)
+            "comp_attack" -> s.copy(compSet = c.copy(attack = f), compKnown = true)
+            "comp_release" -> s.copy(compSet = c.copy(release = f), compKnown = true)
+            "comp_makeup" -> s.copy(compSet = c.copy(makeup = (value as? Number)?.toFloat()), compKnown = true)
             else -> return
+        }
+        if (_link.value == FxLink.OldPc && (key == "eq_on" || key == "gate_margin")) {
+            commit(next, "all", next.toJson().put("t", "fx_all"))
+            return
         }
         val message = JSONObject().put("t", "fx_set").put("k", key).put("v", value ?: JSONObject.NULL)
         if (index != null) message.put("i", index)
@@ -149,13 +178,19 @@ object PcFx {
         if (index !in bands.indices) return
         bands[index] = band
         val message = JSONObject().put("t", "fx_set").put("k", "band").put("i", index).put("v", band.toJson())
-        commit(_state.value.copy(bands = bands, eqOn = true, detailed = true), "band$index", message)
+        commit(_state.value.copy(bands = bands, eqOn = true, eqKnown = true), "band$index", message)
     }
 
     /** Changes several things at once (a band added or removed, a ready-made or saved setting). */
     @Synchronized
     fun replace(change: (PcFxState) -> PcFxState) {
-        val next = change(_state.value).copy(detailed = true)
+        val before = _state.value
+        val changed = change(before)
+        val next = changed.copy(
+            eqKnown = changed.eqKnown || changed.bands != before.bands,
+            gateKnown = changed.gateKnown || changed.gateSet != before.gateSet,
+            compKnown = changed.compKnown || changed.compSet != before.compSet,
+        )
         commit(next, "all", next.toJson().put("t", "fx_all"))
     }
 

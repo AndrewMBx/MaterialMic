@@ -1,5 +1,9 @@
 package io.github.andrewmbx.materialmic.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.ScrollState
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -76,6 +80,9 @@ internal fun OptionSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
     }
 }
 
+/** The scrolling of the screen the pages are in. */
+internal val LocalPageScroll = staticCompositionLocalOf<ScrollState?> { null }
+
 /** How pages move: quick, with no bounce at the end. */
 internal val pageSlide = spring<IntOffset>(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
 
@@ -89,6 +96,20 @@ internal const val BACK_FOLLOW = 0.7f
 @Composable
 internal fun <T> DepthPages(target: T, isDeep: (T) -> Boolean, root: T, onBack: () -> Unit, content: @Composable (T) -> Unit) {
     val deep = isDeep(target)
+    val scroll = LocalPageScroll.current
+    var kept by rememberSaveable { mutableIntStateOf(0) }
+    var wasDeep by rememberSaveable { mutableStateOf(deep) }
+    LaunchedEffect(deep) {
+        if (deep != wasDeep) {
+            wasDeep = deep
+            if (deep) {
+                kept = scroll?.value ?: 0
+                scroll?.scrollTo(0)
+            } else {
+                scroll?.scrollTo(kept)
+            }
+        }
+    }
     var top by remember { mutableStateOf(if (deep) target else null) }
     // Of the page on top: 0 in place, 1 gone to the right.
     val away = remember { Animatable(if (deep) 0f else 1f) }

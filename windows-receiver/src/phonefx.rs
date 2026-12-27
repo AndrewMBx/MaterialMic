@@ -196,6 +196,17 @@ pub fn change(msg: &Value) -> Option<FxSet> {
     })
 }
 
+/// The same JSON with its numbers cut to three decimals: an `f32` written as it is takes some
+/// eighteen digits, and every saved setting together would not fit in one frame.
+pub fn compact(value: Value) -> Value {
+    match value {
+        Value::Number(n) if n.is_f64() => json!((n.as_f64().unwrap_or(0.0) * 1000.0).round() / 1000.0),
+        Value::Array(a) => Value::Array(a.into_iter().map(compact).collect()),
+        Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, compact(v))).collect()),
+        other => other,
+    }
+}
+
 /// The phone keeps a copy of the settings the person saved (`{"t":"fx_presets","saved":…}`), so they
 /// survive when this program is removed together with its settings. Returns true if they were taken
 /// back: only when this PC has none of its own (the PC's are the ones that are edited).
@@ -327,5 +338,24 @@ mod tests {
         assert_eq!(set(json!({"k":"save","part":"Gate"})), Some(FxSet::Save(Part::Gate)));
         assert_eq!(set(json!({"k":"delete","part":"Eq","i":2})), Some(FxSet::Delete(Part::Eq, 2)));
         assert_eq!(rename(&json!({"k":"rename","part":"All","i":0,"v":"Sala"})), Some((Part::All, 0, "Sala".into())));
+    }
+
+    #[test]
+    fn every_saved_setting_together_still_fits_in_one_frame() {
+        use crate::fx::{Band, FxSet, Part, MAX_BANDS, MAX_NAME, MAX_SAVED};
+        let mut fx = Fx::default();
+        fx.apply(FxSet::EqStandard);
+        while fx.bands.len() < MAX_BANDS {
+            fx.apply(FxSet::AddBand(Band { q: 0.707, hz: 12345.678, gain: -11.3, ..Band::standard()[1] }));
+        }
+        for part in [Part::Eq, Part::Gate, Part::Comp, Part::All] {
+            for i in 0..MAX_SAVED {
+                fx.apply(FxSet::Save(part));
+                fx.saved.rename(part, i, &"a".repeat(MAX_NAME));
+            }
+        }
+        let msg = json!({"t":"fx_presets","saved":compact(serde_json::to_value(&fx.saved).unwrap())});
+        let len = serde_json::to_vec(&msg).unwrap().len();
+        assert!(len + 16 <= 16_384, "{len}");
     }
 }

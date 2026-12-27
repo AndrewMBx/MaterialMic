@@ -49,6 +49,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -292,12 +293,13 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     val selectedDeviceId = settings.deviceId?.takeIf { id -> viewModel.devices.any { it.id == id } }
     val autoDevice = AudioInputs.resolve(viewModel.devices, settings.copy(deviceId = null))
 
+    val pageScroll = rememberScrollState()
     val pageModifier = Modifier
         .fillMaxSize()
         .windowInsetsPadding(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         )
-        .verticalScroll(rememberScrollState())
+        .verticalScroll(pageScroll)
         .padding(horizontal = 16.dp, vertical = 16.dp)
 
     Surface(
@@ -306,71 +308,73 @@ fun HomeScreen(viewModel: MicViewModel = viewModel()) {
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // One screen leaves, then the next comes in (no moment with both on screen).
-            AnimatedContent(
-                targetState = tab,
-                // The pages lie side by side in the order of the dock.
-                transitionSpec = {
-                    val side = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                    (slideInHorizontally(pageSlide) { side * it / 5 } + fadeIn(tween(200, delayMillis = 50)))
-                        .togetherWith(slideOutHorizontally(pageSlide) { -side * it / 8 } + fadeOut(tween(90)))
-                },
-                label = "tab",
-            ) { current ->
-                Column(
-                    modifier = pageModifier,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    when (current) {
-                        Tab.HOME -> HomeTab(
-                            capture = capture,
-                            level = level,
-                            settings = settings,
-                            effects = effects,
-                            link = link,
-                            pcs = viewModel.pcs,
-                            selectedPcId = viewModel.selectedPcId,
-                            muted = muted,
-                            volume = { live.volume },
-                            onMutedChange = { LiveControls.setMuted(it) },
-                            onVolumeChange = { LiveControls.setVolume(it) },
-                            onVolumeChangeFinished = { SettingsHub.saveVolume(live.volume) },
-                            onOpenPc = { showPc = true },
-                            onStart = { startOrRequest() },
-                            onStop = { MicCaptureService.stop(context) },
-                            onSelectPc = {
-                                viewModel.selectPc(it)
-                                if (capture.running) MicCaptureService.start(context)
-                            },
-                            onChange = { transform -> change(transform) },
-                        )
+            CompositionLocalProvider(LocalPageScroll provides pageScroll) {
+                AnimatedContent(
+                    targetState = tab,
+                    // The pages lie side by side in the order of the dock.
+                    transitionSpec = {
+                        val side = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        (slideInHorizontally(pageSlide) { side * it / 5 } + fadeIn(tween(200, delayMillis = 50)))
+                            .togetherWith(slideOutHorizontally(pageSlide) { -side * it / 8 } + fadeOut(tween(90)))
+                    },
+                    label = "tab",
+                ) { current ->
+                    Column(
+                        modifier = pageModifier,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        when (current) {
+                            Tab.HOME -> HomeTab(
+                                capture = capture,
+                                level = level,
+                                settings = settings,
+                                effects = effects,
+                                link = link,
+                                pcs = viewModel.pcs,
+                                selectedPcId = viewModel.selectedPcId,
+                                muted = muted,
+                                volume = { live.volume },
+                                onMutedChange = { LiveControls.setMuted(it) },
+                                onVolumeChange = { LiveControls.setVolume(it) },
+                                onVolumeChangeFinished = { SettingsHub.saveVolume(live.volume) },
+                                onOpenPc = { showPc = true },
+                                onStart = { startOrRequest() },
+                                onStop = { MicCaptureService.stop(context) },
+                                onSelectPc = {
+                                    viewModel.selectPc(it)
+                                    if (capture.running) MicCaptureService.start(context)
+                                },
+                                onChange = { transform -> change(transform) },
+                            )
 
-                        Tab.MICROPHONE -> MicrophoneTab(
-                            settings = settings,
-                            devices = viewModel.devices,
-                            selectedDeviceId = selectedDeviceId,
-                            autoDeviceLabel = autoDevice?.label,
-                            capture = capture,
-                            effects = effects,
-                            micDetails = micDetails,
-                            onChange = { transform -> change(transform) },
-                        )
+                            Tab.MICROPHONE -> MicrophoneTab(
+                                settings = settings,
+                                devices = viewModel.devices,
+                                selectedDeviceId = selectedDeviceId,
+                                autoDeviceLabel = autoDevice?.label,
+                                capture = capture,
+                                effects = effects,
+                                micDetails = micDetails,
+                                onChange = { transform -> change(transform) },
+                            )
 
-                        Tab.AUDIO -> AudioTab()
+                            Tab.AUDIO -> AudioTab()
 
-                        Tab.SETTINGS -> SettingsTab(
-                            settings = settings,
-                            allowed = unrestricted,
-                            version = version,
-                            canStereo = effects.stereo,
-                            onChange = { transform -> change(transform) },
-                            onAllow = { requestUnrestricted(context) },
-                            onAppInfo = { openAppInfo(context) },
-                            onNotificationSettings = { openNotificationSettings(context) },
-                        )
+                            Tab.SETTINGS -> SettingsTab(
+                                settings = settings,
+                                allowed = unrestricted,
+                                version = version,
+                                canStereo = effects.stereo,
+                                onChange = { transform -> change(transform) },
+                                onAllow = { requestUnrestricted(context) },
+                                onAppInfo = { openAppInfo(context) },
+                                onNotificationSettings = { openNotificationSettings(context) },
+                            )
+                        }
+                        // Room so the last card is never hidden behind the floating dock.
+                        Spacer(Modifier.navigationBarsPadding().height(96.dp))
                     }
-                    // Room so the last card is never hidden behind the floating dock.
-                    Spacer(Modifier.navigationBarsPadding().height(96.dp))
-                }
+            }
             }
 
             FloatingDock(
