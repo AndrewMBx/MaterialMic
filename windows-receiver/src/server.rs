@@ -621,6 +621,8 @@ impl Server {
                             phone_fx = true;
                             if let Some(change) = crate::phonefx::change(&msg) {
                                 let _ = self.store.change_fx(change);
+                            } else if let Some((part, i, name)) = crate::phonefx::rename(&msg) {
+                                let _ = self.store.edit_fx(|fx| fx.saved.rename(part, i, &name));
                             }
                         }
                         Some("ping") => write_json(conn, Some(seal), &json!({"t":"pong"}))?,

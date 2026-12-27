@@ -141,6 +141,14 @@ simple equalizer in dB, or `null` when the PC's bands were made in the equalizer
 4); `voice` with -1 takes the voice back. The PC keeps every value in range and ignores what it does not know. Old phones
 ignore `fx`; old PCs ignore `fx_set`.
 
+Since 0.1.1 `fx` and `fx_all` also carry everything the PC's advanced page has: `bands` (up to 8 of
+`{"kind":"Bell"|"LowShelf"|"HighShelf"|"HighPass"|"LowPass"|"Notch","hz":…,"gain":…,"q":…,"on":…}`; in `fx_all` they win over
+`eq`), `gate_attack`, `gate_hold`, `gate_release` (ms), `gate_range` (dB), `comp_threshold` (dB), `comp_ratio`, `comp_attack`,
+`comp_release` (ms) and `comp_makeup` (dB, or `null` to work it out; when `comp_ratio` is in `fx_all`, `comp_amt` is ignored).
+`fx_set` accepts those names, `eq_on`, `gate_auto`, `gate_margin`, `band` (`i` and the band as `v`; adding or removing bands is an
+`fx_all`), and for the saved settings `save`, `update`, `delete` and `rename` (`part`: `Eq`, `Gate`, `Comp` or
+`All`; `i`; the new name as `v`). A PC whose `fx` has no `bands` is an older one.
+
 `noise` is noise suppression done **by the PC** (RNNoise), not by the phone: the phone only keeps
 the setting and the PC cleans the audio when it is on. `echo` and `gain` use the phone's own
 effects. The phone also reports `level` (`[left, right]`, 0 to 1) in `state` while capturing,

@@ -10,6 +10,7 @@ Windows app share one version number.
 ### Added
 - Phone: the color styles of the PC (tonal, vibrant, expressive, neutral, mono), a home screen widget, and buttons in Settings to add it and the quick menu button.
 - Phone: a long press on "Ready for the PC" opens its options.
+- Phone: everything the PC's advanced audio page has: equalizer with a curve you can drag (up to 8 bands), gate and compressor details, ready-made and saved settings. Needs the PC program of this version too.
 
 ### Fixed
 - Phone: the notification no longer pops up over the screen; "Ready for the PC" starts waiting again when the app is opened; saturation no longer stops short in the color picker.

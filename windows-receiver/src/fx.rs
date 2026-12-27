@@ -56,7 +56,7 @@ impl Band {
         Self { kind, hz, gain, q: if matches!(kind, BandKind::HighPass | BandKind::LowPass) { 0.707 } else { 1.0 }, on: true }
     }
 
-    fn clamped(mut self) -> Self {
+    pub(crate) fn clamped(mut self) -> Self {
         self.hz = self.hz.clamp(20.0, 20_000.0);
         self.gain = self.gain.clamp(-EQ_RANGE, EQ_RANGE);
         self.q = self.q.clamp(0.1, 10.0);
