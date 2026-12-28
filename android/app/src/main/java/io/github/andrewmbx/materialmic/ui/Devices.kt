@@ -60,6 +60,7 @@ import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.net.FoundPc
 import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkState
+import io.github.andrewmbx.materialmic.net.label
 import io.github.andrewmbx.materialmic.net.PairedPc
 
 private const val AUTHOR_URL = "https://yoursit.ee/andrewmb"
@@ -260,7 +261,8 @@ internal fun PcScreen(
         val connected = mine && link.phase == LinkPhase.CONNECTED
         val trying = mine && (link.phase == LinkPhase.SEARCHING || link.phase == LinkPhase.CONNECTING)
         val status = when {
-            connected -> stringResource(R.string.pc_status_connected)
+            connected -> stringResource(R.string.pc_status_connected) +
+                link.via?.let { " · " + stringResource(it.label) }.orEmpty()
             trying -> stringResource(R.string.pc_status_searching)
             pc.id in onlineIds -> stringResource(R.string.pc_online)
             else -> stringResource(R.string.pc_status_offline)

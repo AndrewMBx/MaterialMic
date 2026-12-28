@@ -9,11 +9,22 @@ import java.io.OutputStream
 object Wire {
     const val MAX_FRAME = 16_384
 
-    private fun writeFrame(out: OutputStream, body: ByteArray) {
-        require(body.size <= MAX_FRAME) { "frame too large" }
-        out.write(byteArrayOf((body.size ushr 8).toByte(), body.size.toByte()))
-        out.write(body)
-        out.flush()
+    /** Top bit of the length: the frame is audio (Bluetooth only, see docs/PROTOCOL.md). */
+    private const val AUDIO_BIT = 0x8000
+
+    private fun framed(body: ByteArray, flag: Int): ByteArray {
+        val frame = ByteArray(2 + body.size)
+        val length = body.size or flag
+        frame[0] = (length ushr 8).toByte()
+        frame[1] = length.toByte()
+        body.copyInto(frame, 2)
+        return frame
+    }
+
+    /** An audio datagram (header and sealed audio) as a frame of the stream. */
+    fun audioFrame(datagram: ByteArray): ByteArray {
+        require(datagram.size < AUDIO_BIT) { "frame too large" }
+        return framed(datagram, AUDIO_BIT)
     }
 
     private fun readFully(input: InputStream, size: Int): ByteArray {
@@ -33,9 +44,17 @@ object Wire {
         return readFully(input, length)
     }
 
-    fun write(out: OutputStream, json: JSONObject, sealer: Crypto.Sealer? = null) {
+    /** A control message as the bytes to send (sealing counts: send them in the order made). */
+    fun frame(json: JSONObject, sealer: Crypto.Sealer? = null): ByteArray {
         val plain = json.toString().toByteArray(Charsets.UTF_8)
-        writeFrame(out, sealer?.seal(plain) ?: plain)
+        val body = sealer?.seal(plain) ?: plain
+        require(body.size <= MAX_FRAME) { "frame too large" }
+        return framed(body, 0)
+    }
+
+    fun write(out: OutputStream, json: JSONObject, sealer: Crypto.Sealer? = null) {
+        out.write(frame(json, sealer))
+        out.flush()
     }
 
     fun read(input: InputStream, opener: Crypto.Sealer? = null): JSONObject {

@@ -28,6 +28,7 @@ import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkStatus
 import io.github.andrewmbx.materialmic.net.PairedPc
 import io.github.andrewmbx.materialmic.net.PairingStore
+import io.github.andrewmbx.materialmic.net.label
 import io.github.andrewmbx.materialmic.net.WakeListener
 import io.github.andrewmbx.materialmic.settings.SettingsHub
 import kotlinx.coroutines.CoroutineScope
@@ -401,7 +402,7 @@ class MicCaptureService : Service() {
             searching -> getString(R.string.notification_waiting_pc)
             !connected -> getString(R.string.notification_not_connected)
             muted -> getString(R.string.control_muted)
-            else -> getString(R.string.notification_live)
+            else -> getString(R.string.notification_live) + link.via?.let { " · " + getString(it.label) }.orEmpty()
         }
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic)
@@ -440,7 +441,8 @@ class MicCaptureService : Service() {
                 .distinctUntilChanged()
                 .collectLatest { waiting ->
                     if (waiting) {
-                        delay(GIVE_UP_MS)
+                        // Bluetooth is tried after the others, and is slow to say no.
+                        delay(if (SettingsHub.settings.value.bluetooth) GIVE_UP_BT_MS else GIVE_UP_MS)
                         mainHandler.post { giveUp() }
                     }
                 }
@@ -520,7 +522,8 @@ class MicCaptureService : Service() {
         // Same PC: only the way the audio is sent changes, so it should not look disconnected.
         if (sameBefore) LinkStatus.hold(RESTART_HOLD_MS)
         stopLink(restart = sameBefore)
-        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet, where) { byUser ->
+        val bluetooth = { SettingsHub.settings.value.bluetooth }
+        val client = LinkClient(this, pc, store, format, ::buildState, ::applyRemoteSet, where, bluetooth) { byUser ->
             // The PC closed on purpose. If the person pressed Disconnect there, or the PC had called
             // us, stop and go back to waiting for the next call (or switch off).
             if (byUser || (wakeStarted && SettingsHub.settings.value.ready)) {
@@ -538,6 +541,7 @@ class MicCaptureService : Service() {
                 .collect {
                     if (!SettingsHub.settings.value.stereo) stereoRefused = false
                     link?.pushState()
+                    link?.checkBluetooth()
                     // Stereo or raw audio changed: the stream must be set up again.
                     if (desiredFormat() != link?.format) mainHandler.post { restartAll() }
                     delay(STATE_PUSH_GAP_MS)
@@ -889,6 +893,7 @@ class MicCaptureService : Service() {
         private const val RESTART_HOLD_MS = 6_000L
         /** How long it looks for the PC before it gives up. */
         private const val GIVE_UP_MS = 20_000L
+        private const val GIVE_UP_BT_MS = 35_000L
         private const val ACTION_START = "io.github.andrewmbx.materialmic.action.START"
         private const val ACTION_STANDBY = "io.github.andrewmbx.materialmic.action.STANDBY"
         private const val ACTION_WAKE = "io.github.andrewmbx.materialmic.action.WAKE"

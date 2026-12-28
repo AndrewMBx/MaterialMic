@@ -6,7 +6,7 @@ use crate::playback::{Playback, FRAME};
 use crate::qrpair;
 use crate::store::Store;
 use crate::util::{b64, unb64};
-use crate::wire::{parse_audio_header, read_json, write_json, AUDIO_HEADER_LEN};
+use crate::wire::{parse_audio_header, read_json, write_json, AUDIO_HEADER_LEN, read_mixed};
 use anyhow::{anyhow, bail, Context, Result};
 use audiopus::coder::Decoder;
 use audiopus::packet::Packet;
@@ -269,9 +269,10 @@ impl Server {
         Ok(())
     }
 
-    fn handle(&self, mut conn: TcpStream) -> Result<()> {
-        conn.set_nodelay(true)?;
-        conn.set_read_timeout(Some(Duration::from_secs(30)))?;
+    pub(crate) fn handle(&self, mut conn: TcpStream) -> Result<()> {
+        // Not there on a Bluetooth socket.
+        let _ = conn.set_nodelay(true);
+        let _ = conn.set_read_timeout(Some(Duration::from_secs(30)));
         let first = read_json(&mut conn, None)?;
         match first["t"].as_str() {
             Some("pair1") => self.pairing(conn, first),
@@ -308,7 +309,7 @@ impl Server {
 
         // The person has up to a minute to answer. Only the phone's name is shown, not the code; and
         // a phone the person picked on this PC was already said yes to.
-        conn.set_read_timeout(Some(Duration::from_secs(90)))?;
+        let _ = conn.set_read_timeout(Some(Duration::from_secs(90)));
         let accepted = self.store.take_invite(&phone_id) || self.ui.confirm_pairing(&phone_name, "");
         write_json(&mut conn, None, &json!({"t": if accepted { "pair_ok" } else { "pair_no" }}))?;
         let answer = read_json(&mut conn, None)?;
@@ -364,7 +365,7 @@ impl Server {
         // The code on the PC's screen is the PC's yes: whoever read it is let in, so nothing is asked
         // here. (`pairq_wait` is still sent first, so a phone can show that it is waiting.)
         write_json(&mut conn, None, &json!({"t":"pairq_wait"}))?;
-        conn.set_read_timeout(Some(Duration::from_secs(30)))?;
+        let _ = conn.set_read_timeout(Some(Duration::from_secs(30)));
         write_json(
             &mut conn,
             None,
@@ -416,9 +417,17 @@ impl Server {
         self.stats.codec.store(if matches!(codec, Codec::Opus) { 1 } else { 2 }, Ordering::Relaxed);
         self.stats.channels.store(channels as u8, Ordering::Relaxed);
 
-        let udp = UdpSocket::bind("0.0.0.0:0")?;
-        udp.set_read_timeout(Some(Duration::from_millis(250)))?;
-        let port = udp.local_addr()?.port();
+        // Over Bluetooth there is no second channel: the audio shares the control stream.
+        let in_stream = stream_msg["link"] == "bt";
+        let (source, port, audio_tx) = if in_stream {
+            let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+            (AudioSource::Stream(rx), 0, Some(tx))
+        } else {
+            let udp = UdpSocket::bind("0.0.0.0:0")?;
+            udp.set_read_timeout(Some(Duration::from_millis(250)))?;
+            let port = udp.local_addr()?.port();
+            (AudioSource::Udp(udp), port, None)
+        };
         let sid: u32 = OsRng.gen();
         write_json(&mut conn, Some(&mut seal), &json!({"t":"ready","udp":port,"sid":sid}))?;
 
@@ -429,14 +438,15 @@ impl Server {
             self.store.set_phone_wake(phone_id, &std::net::SocketAddr::new(peer.ip(), port as u16).to_string());
         }
         let prev = hello["prev"].as_str().unwrap_or("").to_string();
-        let line = format!("{phone_name} connected (audio: {codec:?}, {channels} ch). Phone says the last link ended: {}", if prev.is_empty() { "-" } else { &prev });
+        let via = if in_stream { ", Bluetooth" } else { "" };
+        let line = format!("{phone_name} connected (audio: {codec:?}, {channels} ch{via}). Phone says the last link ended: {}", if prev.is_empty() { "-" } else { &prev });
         crate::store::connection_log(&line);
         self.ui.log(&line);
 
         let stop = Arc::new(AtomicBool::new(false));
         let audio = {
             let input = AudioInput {
-                udp,
+                source,
                 sid,
                 cipher: AudioCipher::new(&keys.audio),
                 codec,
@@ -472,10 +482,21 @@ impl Server {
         // A reader thread keeps reading frames so the loop below can also send.
         let (event_tx, event_rx) = mpsc::channel::<Option<Value>>();
         let mut reader = conn.try_clone()?;
-        reader.set_read_timeout(None)?;
+        let _ = reader.set_read_timeout(None);
         thread::spawn(move || loop {
-            match read_json(&mut reader, Some(&mut open)) {
-                Ok(v) => {
+            let next = read_mixed(&mut reader).and_then(|(audio, body)| {
+                if audio {
+                    // A full queue drops the packet, as a network would.
+                    if let Some(tx) = &audio_tx {
+                        let _ = tx.try_send(body);
+                    }
+                    return Ok(None);
+                }
+                Ok(Some(serde_json::from_slice::<Value>(&open.open(&body)?)?))
+            });
+            match next {
+                Ok(None) => {}
+                Ok(Some(v)) => {
                     if event_tx.send(Some(v)).is_err() {
                         break;
                     }
@@ -653,8 +674,36 @@ pub enum Codec {
     Pcm16,
 }
 
+/// Where the audio packets arrive from.
+enum AudioSource {
+    Udp(UdpSocket),
+    /// Taken off the control stream by its reader.
+    Stream(Receiver<Vec<u8>>),
+}
+
+impl AudioSource {
+    /// The next packet, copied into `buf`; `None` when none came for a moment.
+    fn next(&self, buf: &mut [u8]) -> Option<usize> {
+        match self {
+            AudioSource::Udp(udp) => udp.recv_from(buf).ok().map(|(n, _)| n),
+            AudioSource::Stream(rx) => match rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(packet) if packet.len() <= buf.len() => {
+                    buf[..packet.len()].copy_from_slice(&packet);
+                    Some(packet.len())
+                }
+                Ok(_) => None,
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => {
+                    thread::sleep(Duration::from_millis(50));
+                    None
+                }
+            },
+        }
+    }
+}
+
 struct AudioInput {
-    udp: UdpSocket,
+    source: AudioSource,
     sid: u32,
     cipher: AudioCipher,
     codec: Codec,
@@ -682,7 +731,7 @@ fn soft_limit(x: f32) -> f32 {
 }
 
 fn receive_audio(input: AudioInput) {
-    let AudioInput { udp, sid, cipher, codec, channels, sinks, stats, stop, noise_on, pc_gain, fx, store, controller } = input;
+    let AudioInput { source, sid, cipher, codec, channels, sinks, stats, stop, noise_on, pc_gain, fx, store, controller } = input;
     let mut boosted: Vec<f32> = Vec::new();
     let mut decoder = match codec {
         Codec::Opus => Decoder::new(
@@ -720,7 +769,7 @@ fn receive_audio(input: AudioInput) {
     };
 
     while !stop.load(Ordering::Relaxed) {
-        let Ok((n, _from)) = udp.recv_from(&mut buf) else { continue };
+        let Some(n) = source.next(&mut buf) else { continue };
         let packet = &buf[..n];
         let arrived = Instant::now();
         let Some((packet_sid, counter)) = parse_audio_header(packet) else {

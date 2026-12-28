@@ -7,6 +7,8 @@ use std::io::{Read, Write};
 use crate::crypto::Sealer;
 
 pub const MAX_FRAME: usize = 16_384;
+/// The length's top bit marks a frame of audio on the control stream (Bluetooth, which has no UDP).
+pub const AUDIO_FRAME: u16 = 0x8000;
 
 pub fn write_frame(out: &mut impl Write, body: &[u8]) -> Result<()> {
     if body.len() > MAX_FRAME {
@@ -28,6 +30,21 @@ pub fn read_frame(input: &mut impl Read) -> Result<Vec<u8>> {
     let mut body = vec![0u8; len];
     input.read_exact(&mut body)?;
     Ok(body)
+}
+
+/// The next frame of a stream that also carries audio: `true` with the datagram, `false` with a control body.
+pub fn read_mixed(input: &mut impl Read) -> Result<(bool, Vec<u8>)> {
+    let mut len = [0u8; 2];
+    input.read_exact(&mut len).context("connection closed")?;
+    let len = u16::from_be_bytes(len);
+    let audio = len & AUDIO_FRAME != 0;
+    let len = (len & !AUDIO_FRAME) as usize;
+    if len > MAX_FRAME {
+        bail!("frame too large");
+    }
+    let mut body = vec![0u8; len];
+    input.read_exact(&mut body)?;
+    Ok((audio, body))
 }
 
 pub fn write_json(out: &mut impl Write, sealer: Option<&mut Sealer>, value: &Value) -> Result<()> {

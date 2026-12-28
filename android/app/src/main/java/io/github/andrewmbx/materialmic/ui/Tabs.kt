@@ -2,7 +2,12 @@ package io.github.andrewmbx.materialmic.ui
 
 import io.github.andrewmbx.materialmic.widget.MicWidget
 import io.github.andrewmbx.materialmic.audio.MicTileService
+import android.Manifest
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -66,6 +71,10 @@ import io.github.andrewmbx.materialmic.audio.SourceOption
 import io.github.andrewmbx.materialmic.net.FoundPc
 import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkState
+import io.github.andrewmbx.materialmic.net.BtLink
+import io.github.andrewmbx.materialmic.net.LinkStatus
+import io.github.andrewmbx.materialmic.net.LinkVia
+import io.github.andrewmbx.materialmic.net.label
 import io.github.andrewmbx.materialmic.net.PairedPc
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -376,6 +385,8 @@ private fun SettingsPage(
     val appContext = LocalContext.current
     LaunchedEffect(Unit) { Updates.checkIfDue(appContext, version) }
     val category = SettingsCategory.entries.getOrNull(open)
+    val link by LinkStatus.state.collectAsState()
+    val way = link.via?.let { " · " + stringResource(it.label) }.orEmpty()
 
     if (category == null) {
         PageTitle(stringResource(R.string.tab_settings))
@@ -397,10 +408,10 @@ private fun SettingsPage(
                             SettingsCategory.BACKGROUND -> stringResource(
                                 if (allowed) R.string.battery_status_ok else R.string.battery_status_restricted,
                             )
-                            SettingsCategory.CONNECTION -> if (settings.lowLatency) {
-                                "PCM"
+                            SettingsCategory.CONNECTION -> if (settings.lowLatency && link.via != LinkVia.BLUETOOTH) {
+                                "PCM$way"
                             } else {
-                                "Opus" + if (settings.bitrateKbps > 0) " · ${settings.bitrateKbps} kbps" else ""
+                                "Opus" + (if (settings.bitrateKbps > 0) " · ${settings.bitrateKbps} kbps" else "") + way
                             }
                             SettingsCategory.READY -> stringResource(if (settings.ready) R.string.tile_on else R.string.tile_off)
                             SettingsCategory.NOTIFICATIONS -> null
@@ -460,7 +471,10 @@ private fun SettingsPage(
             }
         }
 
-        SettingsCategory.CONNECTION -> ConnectionInfo(settings = settings, canStereo = canStereo, onChange = onChange)
+        SettingsCategory.CONNECTION -> {
+            ConnectionInfo(settings = settings, canStereo = canStereo, onChange = onChange)
+            BluetoothOption(settings, onChange)
+        }
 
         SettingsCategory.READY -> ReadyOptions(settings, onChange)
 
@@ -568,6 +582,40 @@ private fun directionTitle(option: DirectionOption): Int = when (option) {
     DirectionOption.BACK -> R.string.direction_back
 }
 
+
+/** The Bluetooth switch; turning it on asks for the "Nearby devices" permission first. */
+@Composable
+private fun BluetoothOption(settings: MicSettings, onChange: ((MicSettings) -> MicSettings) -> Unit) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(BtLink.allowed(context)) }
+    // The permission can be changed in Android's settings while the app is away.
+    LifecycleResumeEffect(Unit) {
+        allowed = BtLink.allowed(context)
+        onPauseOrDispose { }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        if (granted) onChange { it.copy(bluetooth = true) } else Notices.show(R.string.perm_bluetooth_needed)
+    }
+    OptionGroup {
+        item { shape ->
+            SwitchOption(
+                shape = shape,
+                icon = R.drawable.ic_bluetooth,
+                title = stringResource(R.string.bluetooth_title),
+                subtitle = stringResource(R.string.bluetooth_desc),
+                checked = settings.bluetooth && allowed,
+                onCheckedChange = { value ->
+                    if (value && !BtLink.allowed(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        ask.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                    } else {
+                        onChange { it.copy(bluetooth = value) }
+                    }
+                },
+            )
+        }
+    }
+}
 
 private val READY_CHOICES = listOf(60, 240, 720, 0)
 

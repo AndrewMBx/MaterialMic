@@ -85,6 +85,7 @@ import io.github.andrewmbx.materialmic.audio.MicSettings
 import io.github.andrewmbx.materialmic.net.LinkInfoStatus
 import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkState
+import io.github.andrewmbx.materialmic.net.label
 import io.github.andrewmbx.materialmic.net.PairedPc
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -232,10 +233,12 @@ internal fun HomeTab(
             )
             // How the link is doing; the line keeps its place when there is nothing to say.
             val info by LinkInfoStatus.state.collectAsStateWithLifecycle()
+            val way = link.via?.takeIf { connected }?.let { stringResource(it.label) }
+            val numbers = info?.takeIf { connected }?.let {
+                stringResource(R.string.link_info, it.delayMs, it.lost, it.jitterMs)
+            }
             Text(
-                text = info?.takeIf { connected }?.let {
-                    stringResource(R.string.link_info, it.delayMs, it.lost, it.jitterMs)
-                } ?: " ",
+                text = listOfNotNull(way, numbers).joinToString(" · ").ifEmpty { " " },
                 style = MaterialTheme.typography.labelMedium,
                 color = heroText.copy(alpha = 0.6f),
                 textAlign = TextAlign.Center,

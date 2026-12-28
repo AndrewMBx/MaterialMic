@@ -223,7 +223,7 @@
     <string name="plain_desc">Só os botões e marcas têm a cor; o resto fica cinza.</string>
     <string name="notification_waiting_pc">Esperando o PC</string>
     <string name="status_connecting">Conectando…</string>
-    <string name="link_not_found">PC não encontrado. Confira se o Material Mic está aberto nele e se os dois estão no mesmo Wi-Fi.</string>
+    <string name="link_not_found">PC não encontrado. Confira o Material Mic no PC e a conexão (Wi-Fi, USB ou Bluetooth).</string>
     <string name="hero_ready">Pronto para o PC</string>
     <string name="hero_ready_hint">O PC pode conectar sozinho</string>
     <string name="info_codec">Codec</string>
@@ -304,4 +304,10 @@
     <string name="comp_ratio">Proporção</string>
     <string name="comp_makeup">Ganho de compensação</string>
     <string name="comp_makeup_auto">Compensação automática</string>
+    <string name="via_wifi">Wi-Fi</string>
+    <string name="via_usb">USB</string>
+    <string name="via_bluetooth">Bluetooth</string>
+    <string name="bluetooth_title">Bluetooth</string>
+    <string name="bluetooth_desc">PC pareado também no Android</string>
+    <string name="perm_bluetooth_needed">Permita “Dispositivos por perto” nas configurações do app.</string>
 </resources>

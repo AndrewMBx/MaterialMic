@@ -25,6 +25,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -42,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import io.github.andrewmbx.materialmic.R
 import io.github.andrewmbx.materialmic.audio.CaptureStatus
 import io.github.andrewmbx.materialmic.audio.MicSettings
+import io.github.andrewmbx.materialmic.net.LinkStatus
+import io.github.andrewmbx.materialmic.net.LinkVia
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -60,7 +63,9 @@ private val BITRATES = listOf(0, 16, 24, 32, 48, 64, 96, 128, 192, 256)
 @Composable
 internal fun ConnectionInfo(settings: MicSettings, canStereo: Boolean, onChange: ((MicSettings) -> MicSettings) -> Unit) {
     val channels = if (settings.stereo) 2 else 1
-    val pcm = settings.lowLatency
+    val link by LinkStatus.state.collectAsState()
+    // Over Bluetooth the sound is always Opus, whatever is chosen.
+    val pcm = settings.lowLatency && link.via != LinkVia.BLUETOOTH
     val auto = stringResource(R.string.info_auto)
     val opusText = stringResource(R.string.info_codec_opus)
     val pcmText = stringResource(R.string.info_codec_pcm)
@@ -74,8 +79,8 @@ internal fun ConnectionInfo(settings: MicSettings, canStereo: Boolean, onChange:
                 value = if (pcm) "PCM" else "Opus",
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 choices = listOf(
-                    InfoChoice(opusText, !pcm) { onChange { it.copy(lowLatency = false) } },
-                    InfoChoice(pcmText, pcm) { onChange { it.copy(lowLatency = true) } },
+                    InfoChoice(opusText, !settings.lowLatency) { onChange { it.copy(lowLatency = false) } },
+                    InfoChoice(pcmText, settings.lowLatency) { onChange { it.copy(lowLatency = true) } },
                 ),
             )
             InfoTile(

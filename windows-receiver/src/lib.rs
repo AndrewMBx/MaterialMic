@@ -13,6 +13,8 @@ pub mod fx;
 pub mod gfx;
 pub mod icon;
 pub mod beacon;
+#[cfg(windows)]
+pub mod bluetooth;
 pub mod logo;
 pub mod output;
 pub mod phonefx;

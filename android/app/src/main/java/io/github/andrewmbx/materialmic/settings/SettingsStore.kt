@@ -24,6 +24,7 @@ class SettingsStore(context: Context) {
         readyMinutes = prefs.getInt(KEY_READY_MINUTES, 0),
         readyUntil = prefs.getLong(KEY_READY_UNTIL, 0L),
         quietWaiting = prefs.getBoolean(KEY_QUIET_WAITING, false),
+        bluetooth = prefs.getBoolean(KEY_BLUETOOTH, false),
     )
 
     fun save(settings: MicSettings) {
@@ -42,6 +43,7 @@ class SettingsStore(context: Context) {
         editor.putInt(KEY_READY_MINUTES, settings.readyMinutes)
         editor.putLong(KEY_READY_UNTIL, settings.readyUntil)
         editor.putBoolean(KEY_QUIET_WAITING, settings.quietWaiting)
+        editor.putBoolean(KEY_BLUETOOTH, settings.bluetooth)
         editor.apply()
     }
 
@@ -95,5 +97,6 @@ class SettingsStore(context: Context) {
         const val KEY_READY_MINUTES = "ready_minutes_v2"
         const val KEY_READY_UNTIL = "ready_until"
         const val KEY_QUIET_WAITING = "quiet_waiting"
+        const val KEY_BLUETOOTH = "bluetooth"
     }
 }

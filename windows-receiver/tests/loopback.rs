@@ -565,3 +565,39 @@ fn a_phone_that_reconnects_is_not_removed_when_its_old_connection_ends() {
     assert!(rig.server.controller.shown().is_some());
     drop(new);
 }
+
+#[test]
+fn over_one_stream_the_audio_shares_the_control_channel() {
+    use std::io::Write;
+    let rig = start(true);
+    let (phone, _) = pair(rig.port, true).expect("paired");
+    assert!(wait_until(|| rig.server.store.key_for(&phone.id).is_some()));
+
+    let mut conn = TcpStream::connect(("127.0.0.1", rig.port)).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut n_a = [0u8; 16];
+    OsRng.fill_bytes(&mut n_a);
+    write_json(&mut conn, None, &json!({"t":"hello","v":1,"id":phone.id,"n":b64(&n_a)})).unwrap();
+    let welcome = read_json(&mut conn, None).unwrap();
+    let n_b = unb64(welcome["n"].as_str().unwrap()).unwrap();
+    let keys = crypto::session_keys(&phone.key, &n_a, &n_b);
+    let mut seal = Sealer::new(&keys.phone_to_pc);
+    let mut open = Sealer::new(&keys.pc_to_phone);
+    write_json(&mut conn, Some(&mut seal), &json!({"t":"stream","codec":"pcm16","link":"bt","rate":48000,"frame_ms":10})).unwrap();
+    let ready = read_json(&mut conn, Some(&mut open)).unwrap();
+    assert_eq!(ready["udp"], 0);
+    let sid = ready["sid"].as_u64().unwrap() as u32;
+
+    let cipher = AudioCipher::new(&keys.audio);
+    for counter in 0..5u64 {
+        let header = audio_header(sid, counter);
+        let mut packet = header.to_vec();
+        packet.extend(cipher.seal(sid, counter, &header, &[1u8; 960]).unwrap());
+        conn.write_all(&(packet.len() as u16 | materialmic::wire::AUDIO_FRAME).to_be_bytes()).unwrap();
+        conn.write_all(&packet).unwrap();
+    }
+    assert!(wait_until(|| rig.server.stats.packets.load(std::sync::atomic::Ordering::Relaxed) == 5));
+    // Control messages still work between them.
+    write_json(&mut conn, Some(&mut seal), &json!({"t":"ping"})).unwrap();
+    assert_eq!(read_next(&mut conn, &mut open).unwrap()["t"], "pong");
+}

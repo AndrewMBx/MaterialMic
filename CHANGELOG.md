@@ -8,6 +8,7 @@ Windows app share one version number.
 ## [Unreleased]
 
 ### Added
+- USB (through the phone's USB tethering) and Bluetooth connections, besides Wi-Fi. Pair once over Wi-Fi first.
 - Phone: the color styles of the PC (tonal, vibrant, expressive, neutral, mono), a home screen widget, and buttons in Settings to add it and the quick menu button.
 - Phone: a long press on "Ready for the PC" opens its options.
 - Phone: everything the PC's advanced audio page has: equalizer with a curve you can drag (up to 8 bands), gate and compressor details, ready-made and saved settings. Needs the PC program of this version too.

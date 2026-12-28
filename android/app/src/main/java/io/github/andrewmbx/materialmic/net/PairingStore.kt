@@ -81,6 +81,15 @@ class PairingStore(context: Context) {
         prefs.edit().remove("addr_host_$id").remove("addr_port_$id").apply()
     }
 
+    /** The Bluetooth address of the computer that turned out to be this PC. */
+    @Synchronized
+    fun lastBluetooth(id: String): String? = prefs.getString("bt_$id", null)
+
+    @Synchronized
+    fun rememberBluetooth(id: String, address: String) {
+        prefs.edit().putString("bt_$id", address).apply()
+    }
+
     /**
      * The port the "ready" listener used the first time. It is used again afterwards, so a PC that
      * remembers where this phone was can wake it without searching the network.

@@ -106,6 +106,26 @@ during that one moment is not caught by a comparison, so the PC's yes is what pr
    (`channels` is optional and defaults to 1; 2 means stereo, left and right interleaved)
 5. PC → phone `{"t":"ready","udp":<port>,"sid":<u32>}`
 
+### USB (Android's USB tethering)
+
+Nothing changes in the protocol: the tether is an IP network between the two. It is not a `Network` on the
+phone and mDNS does not reach over it reliably, so when a USB tether interface is up (`rndis*`, `ncm*`,
+`usb*`) the phone knocks on every address of its subnet at the PC's last known port (so they have met over Wi-Fi once), and
+takes the one whose `welcome` carries the paired PC's id. Its sockets must not be bound to the Wi-Fi
+network. Windows may treat the tether as a public network: the firewall has to allow the program there.
+
+### Bluetooth (RFCOMM)
+
+The PC registers an RFCOMM service named `MaterialMic` with the UUID
+`b17d2dd0-d981-4109-923a-c72238214b71`. The phone, already paired with the PC in the app **and** bonded
+with it in the system's Bluetooth settings, connects to that service. The control channel, the handshake
+and every message are the same as over TCP, with two differences:
+
+- `stream` carries `"link":"bt"` (codec `opus`); `ready` answers with `"udp":0`.
+- Audio goes on the same stream: a frame whose `u16 length` has the top bit (`0x8000`) set. The other 15
+  bits are the length, and the body is exactly what would have been the UDP datagram (header and sealed
+  audio). These frames do not use the control channel's nonce counter.
+
 ### Messages while connected
 
 | Message | From | Meaning |

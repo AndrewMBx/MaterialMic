@@ -122,6 +122,8 @@ fn main() -> Result<()> {
         app.wake.watch(&daemon);
         app.set_advertiser(materialmic::app::Advertiser { daemon, id: store.pc_id(), port: tcp_port });
         let server = server.clone();
+        #[cfg(windows)]
+        materialmic::bluetooth::serve(server.clone());
         std::thread::spawn(move || {
             let _ = server.serve(listener);
         });

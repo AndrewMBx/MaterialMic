@@ -223,7 +223,7 @@
     <string name="plain_desc">Only buttons and marks have the color; the rest is gray.</string>
     <string name="notification_waiting_pc">Waiting for the PC</string>
     <string name="status_connecting">Connecting…</string>
-    <string name="link_not_found">PC not found. Check that Material Mic is open on it and that both are on the same Wi-Fi.</string>
+    <string name="link_not_found">PC not found. Check Material Mic on the PC and the connection (Wi-Fi, USB or Bluetooth).</string>
     <string name="hero_ready">Ready for the PC</string>
     <string name="hero_ready_hint">The PC can connect on its own</string>
     <string name="info_codec">Codec</string>
@@ -304,4 +304,10 @@
     <string name="comp_ratio">Ratio</string>
     <string name="comp_makeup">Makeup gain</string>
     <string name="comp_makeup_auto">Automatic makeup gain</string>
+    <string name="via_wifi">Wi-Fi</string>
+    <string name="via_usb">USB</string>
+    <string name="via_bluetooth">Bluetooth</string>
+    <string name="bluetooth_title">Bluetooth</string>
+    <string name="bluetooth_desc">PC also paired in Android settings</string>
+    <string name="perm_bluetooth_needed">Allow “Nearby devices” in the app settings.</string>
 </resources>
