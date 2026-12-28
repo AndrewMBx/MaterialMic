@@ -11,7 +11,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-data class FoundPc(val id: String, val name: String, val host: String, val port: Int)
+data class FoundPc(
+    val id: String,
+    val name: String,
+    /** Its address, or (over Bluetooth) the computer's Bluetooth address. */
+    val host: String,
+    val port: Int,
+    val via: LinkVia = LinkVia.WIFI,
+)
 
 /** Finds receivers on the local network by their mDNS announcement (`_materialmic._tcp`). */
 @Suppress("DEPRECATION")

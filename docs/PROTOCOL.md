@@ -114,6 +114,10 @@ phone and mDNS does not reach over it reliably, so when a USB tether interface i
 takes the one whose `welcome` carries the paired PC's id. Its sockets must not be bound to the Wi-Fi
 network. Windows may treat the tether as a public network: the firewall has to allow the program there.
 
+To list a PC it never met, the phone sends the UDP datagram `materialmic?` to port 47801 of every
+address of the tether's subnet; the receiver answers with `{"id":…,"name":…,"port":…}`. Pairing is then
+the usual one (`pair1`), confirmed on the PC. The same pairing works over Bluetooth with a bonded computer.
+
 ### Bluetooth (RFCOMM)
 
 The PC registers an RFCOMM service named `MaterialMic` with the UUID

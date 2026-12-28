@@ -26,6 +26,15 @@ import io.github.andrewmbx.materialmic.settings.SettingsHub
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import io.github.andrewmbx.materialmic.net.BtLink
+import io.github.andrewmbx.materialmic.net.LinkVia
+import io.github.andrewmbx.materialmic.net.UsbTether
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,13 +54,22 @@ sealed interface PairingUi {
 
 class MicViewModel(application: Application) : AndroidViewModel(application) {
 
+    private companion object {
+        const val DIRECT_SEARCH_MS = 4_000L
+    }
+
     private val audioManager = application.getSystemService(AudioManager::class.java)
     private val pairingStore = PairingStore(application)
     private val discovery = Discovery(application)
     private var inviteAnswer: CompletableDeferred<Boolean>? = null
 
     val settings: StateFlow<MicSettings> = SettingsHub.settings
-    val nearby: StateFlow<Map<String, FoundPc>> = discovery.found
+    /** PCs on a USB tether or bonded over Bluetooth, which the network search does not see. */
+    private val direct = MutableStateFlow<Map<String, FoundPc>>(emptyMap())
+    private var directSearch: Job? = null
+    val nearby: StateFlow<Map<String, FoundPc>> =
+        combine(discovery.found, direct) { network, other -> network + other }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     var devices by mutableStateOf(emptyList<InputDevice>())
         private set
@@ -90,17 +108,55 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
     fun startDiscovery() {
         screenSearching = true
         discovery.start()
+        directSearch?.cancel()
+        directSearch = viewModelScope.launch(Dispatchers.IO) {
+            // Only while such a screen is open.
+            while (true) {
+                direct.value = findDirect()
+                delay(DIRECT_SEARCH_MS)
+            }
+        }
+    }
+
+    private fun findDirect(): Map<String, FoundPc> {
+        val found = LinkedHashMap<String, FoundPc>()
+        if (settings.value.bluetooth) {
+            val paired = pairingStore.pcs()
+            val known = paired.mapNotNull { pairingStore.lastBluetooth(it.id) }.toSet()
+            val names = paired.map { it.name }.toSet()
+            for (device in BtLink.candidates(getApplication<Application>(), null)) {
+                val name = try {
+                    device.name
+                } catch (e: SecurityException) {
+                    null
+                } ?: continue
+                if (device.address !in known && name !in names) {
+                    found["bt:${device.address}"] = FoundPc("bt:${device.address}", name, device.address, 0, LinkVia.BLUETOOTH)
+                }
+            }
+        }
+        UsbTether.find().forEach { found[it.id] = it }
+        return found
     }
 
     fun stopDiscovery() {
         screenSearching = false
         discovery.stop()
+        directSearch?.cancel()
+        directSearch = null
+        direct.value = emptyMap()
     }
 
     /** Pairs with a PC found on the network. The person says yes on the PC. */
     fun pairWith(pc: FoundPc) {
         if (pairing != PairingUi.Idle) return
-        launchPairing(pc.name) { PairingClient.pair(pc.host, pc.port, pairingStore) }
+        launchPairing(pc.name) {
+            if (pc.via == LinkVia.BLUETOOTH) {
+                PairingClient.pairNearbyBluetooth(getApplication<Application>(), pc.host, pairingStore)
+            } else {
+                PairingClient.pair(pc.host, pc.port, pairingStore)
+            }
+        }
     }
 
     /** Pairs with the PC whose code was scanned (the link the camera opened). */

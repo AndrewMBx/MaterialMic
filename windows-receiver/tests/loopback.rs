@@ -601,3 +601,20 @@ fn over_one_stream_the_audio_shares_the_control_channel() {
     write_json(&mut conn, Some(&mut seal), &json!({"t":"ping"})).unwrap();
     assert_eq!(read_next(&mut conn, &mut open).unwrap()["t"], "pong");
 }
+
+#[test]
+fn a_phone_asking_on_the_network_learns_who_and_where_the_pc_is() {
+    let rig = start(true);
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    materialmic::probe::answer(rig.server.clone(), socket, rig.port);
+    let phone = UdpSocket::bind("127.0.0.1:0").unwrap();
+    phone.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    phone.send_to(b"something else", address).unwrap();
+    phone.send_to(materialmic::probe::QUESTION, address).unwrap();
+    let mut buf = [0u8; 512];
+    let n = phone.recv(&mut buf).unwrap();
+    let reply: Value = serde_json::from_slice(&buf[..n]).unwrap();
+    assert_eq!((reply["name"].as_str(), reply["port"].as_u64()), (Some("TEST-PC"), Some(rig.port as u64)));
+    assert_eq!(reply["id"], rig.server.store.pc_id());
+}

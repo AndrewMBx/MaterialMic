@@ -61,6 +61,7 @@ import io.github.andrewmbx.materialmic.net.FoundPc
 import io.github.andrewmbx.materialmic.net.LinkPhase
 import io.github.andrewmbx.materialmic.net.LinkState
 import io.github.andrewmbx.materialmic.net.label
+import io.github.andrewmbx.materialmic.net.LinkVia
 import io.github.andrewmbx.materialmic.net.PairedPc
 
 private const val AUTHOR_URL = "https://yoursit.ee/andrewmb"
@@ -308,7 +309,11 @@ internal fun PcScreen(
         nearby.forEach { pc ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = pc.name,
+                    text = when (pc.via) {
+                        LinkVia.WIFI -> pc.name
+                        LinkVia.USB -> "${pc.name} · USB"
+                        LinkVia.BLUETOOTH -> "${pc.name} · Bluetooth"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f),
                 )

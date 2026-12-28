@@ -1,9 +1,13 @@
 package io.github.andrewmbx.materialmic.net
 
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
@@ -17,6 +21,8 @@ object UsbTether {
 
     private const val SCAN_THREADS = 32
     private const val SCAN_TIMEOUT_MS = 300
+    private const val PROBE_PORT = 47801
+    private const val PROBE_WAIT_MS = 700L
 
     fun isUsbName(name: String): Boolean =
         name.startsWith("rndis") || name.startsWith("ncm") || name.startsWith("usb")
@@ -75,6 +81,44 @@ object UsbTether {
         val network = own and mask
         val last = mask.inv() - 1
         return (1..last).map { network or it }.filter { it != own }.map(::dotted)
+    }
+
+    /** The PCs on the tether that answer (see docs/PROTOCOL.md), whether or not they were met before. */
+    fun find(ifaces: List<Iface> = interfaces()): List<FoundPc> = ifaces.flatMap { iface ->
+        try {
+            DatagramSocket(InetSocketAddress(iface.address, 0)).use { udp ->
+                val question = "materialmic?".toByteArray()
+                for (host in hosts(iface.address.address, iface.prefix)) {
+                    try {
+                        udp.send(DatagramPacket(question, question.size, InetSocketAddress(host, PROBE_PORT)))
+                    } catch (e: Exception) {
+                        // Nothing at that address.
+                    }
+                }
+                val found = mutableListOf<FoundPc>()
+                val end = System.currentTimeMillis() + PROBE_WAIT_MS
+                val buffer = ByteArray(512)
+                while (System.currentTimeMillis() < end) {
+                    val packet = DatagramPacket(buffer, buffer.size)
+                    udp.soTimeout = (end - System.currentTimeMillis()).toInt().coerceAtLeast(1)
+                    try {
+                        udp.receive(packet)
+                    } catch (e: SocketTimeoutException) {
+                        break
+                    }
+                    try {
+                        val m = JSONObject(String(packet.data, 0, packet.length))
+                        val host = packet.address.hostAddress ?: continue
+                        found += FoundPc(m.getString("id"), m.getString("name"), host, m.getInt("port"), LinkVia.USB)
+                    } catch (e: Exception) {
+                        // Not an answer of ours.
+                    }
+                }
+                found
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     /** The addresses of the tether where something accepts a connection at [port]. */

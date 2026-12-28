@@ -124,6 +124,7 @@ fn main() -> Result<()> {
         let server = server.clone();
         #[cfg(windows)]
         materialmic::bluetooth::serve(server.clone());
+        materialmic::probe::serve(server.clone(), tcp_port);
         std::thread::spawn(move || {
             let _ = server.serve(listener);
         });

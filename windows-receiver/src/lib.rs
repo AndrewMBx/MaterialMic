@@ -20,6 +20,7 @@ pub mod output;
 pub mod phonefx;
 pub mod qrpair;
 pub mod playback;
+pub mod probe;
 pub mod server;
 pub mod setup;
 #[cfg(windows)]

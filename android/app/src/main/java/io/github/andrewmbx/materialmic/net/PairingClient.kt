@@ -3,6 +3,7 @@ package io.github.andrewmbx.materialmic.net
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.content.Context
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Timer
@@ -25,46 +26,67 @@ object PairingClient {
 
     /** Pairs with the receiver at [host]:[port]. Returns the paired PC, or throws if anything fails. */
     fun pair(host: String, port: Int, store: PairingStore): PairedPc {
-        Lan.tcp().use { socket ->
-            socket.tcpNoDelay = true
-            socket.connect(InetSocketAddress(host, port), 4_000)
-            socket.soTimeout = 90_000
-            val input = socket.getInputStream()
-            val output = socket.getOutputStream()
-
-            val keys = Crypto.generateKeyPair()
-            val nA = Crypto.randomBytes(16)
-            Wire.write(
-                output,
-                JSONObject()
-                    .put("t", "pair1").put("v", 1)
-                    .put("id", store.phoneId).put("name", store.phoneName)
-                    .put("commit", Crypto.commitment(keys.publicRaw, nA).toB64()),
-            )
-            val pair2 = Wire.read(input)
-            check(pair2.optString("t") == "pair2") { "unexpected reply" }
-            val pkB = pair2.getString("pk").fromB64()
-            val nB = pair2.getString("n").fromB64()
-            Wire.write(
-                output,
-                JSONObject().put("t", "pair3").put("pk", keys.publicRaw.toB64()).put("n", nA.toB64()),
-            )
-
-            val z = Crypto.ecdh(keys.private, pkB)
-            val secrets = Crypto.pairingSecrets(z, keys.publicRaw, pkB, nA, nB)
-            val pcName = pair2.optString("name", "PC")
-            val pcId = pair2.getString("id")
-
-            // The PC answers when its person does. This phone has nothing to confirm.
-            val pcAnswer = Wire.read(input)
-            val accepted = pcAnswer.optString("t") == "pair_ok"
-            Wire.write(output, JSONObject().put("t", if (accepted) "pair_ok" else "pair_no"))
-            if (!accepted) throw PairingException(PairFail.REFUSED)
-
-            val pc = PairedPc(pcId, pcName, secrets.key)
-            store.add(pc)
+        val address = InetSocketAddress(host, port)
+        val cable = UsbTether.ifaceFor(address)
+        val socket = if (cable != null) UsbTether.socket(cable) else Lan.tcp()
+        socket.use {
+            it.tcpNoDelay = true
+            it.connect(address, 4_000)
+            it.soTimeout = 90_000
+            val pc = request(store, it.getInputStream(), it.getOutputStream())
+            store.rememberAddress(pc.id, address)
             return pc
         }
+    }
+
+    /** The same with a computer bonded over Bluetooth, by its Bluetooth address. */
+    @SuppressLint("MissingPermission")
+    fun pairNearbyBluetooth(context: Context, mac: String, store: PairingStore): PairedPc {
+        val device = BtLink.candidates(context, mac).firstOrNull { it.address == mac }
+            ?: throw PairingException(PairFail.UNREACHABLE)
+        return try {
+            overBluetooth(device) { input, output ->
+                request(store, input, output).also { store.rememberBluetooth(it.id, mac) }
+            }
+        } catch (e: IOException) {
+            throw PairingException(PairFail.UNREACHABLE)
+        }
+    }
+
+    /** Asks to pair over an open stream; the PC's person answers. */
+    private fun request(store: PairingStore, input: InputStream, output: OutputStream): PairedPc {
+        val keys = Crypto.generateKeyPair()
+        val nA = Crypto.randomBytes(16)
+        Wire.write(
+            output,
+            JSONObject()
+                .put("t", "pair1").put("v", 1)
+                .put("id", store.phoneId).put("name", store.phoneName)
+                .put("commit", Crypto.commitment(keys.publicRaw, nA).toB64()),
+        )
+        val pair2 = Wire.read(input)
+        check(pair2.optString("t") == "pair2") { "unexpected reply" }
+        val pkB = pair2.getString("pk").fromB64()
+        val nB = pair2.getString("n").fromB64()
+        Wire.write(
+            output,
+            JSONObject().put("t", "pair3").put("pk", keys.publicRaw.toB64()).put("n", nA.toB64()),
+        )
+
+        val z = Crypto.ecdh(keys.private, pkB)
+        val secrets = Crypto.pairingSecrets(z, keys.publicRaw, pkB, nA, nB)
+        val pcName = pair2.optString("name", "PC")
+        val pcId = pair2.getString("id")
+
+        // The PC answers when its person does. This phone has nothing to confirm.
+        val pcAnswer = Wire.read(input)
+        val accepted = pcAnswer.optString("t") == "pair_ok"
+        Wire.write(output, JSONObject().put("t", if (accepted) "pair_ok" else "pair_no"))
+        if (!accepted) throw PairingException(PairFail.REFUSED)
+
+        val pc = PairedPc(pcId, pcName, secrets.key)
+        store.add(pc)
+        return pc
     }
 
     /**
@@ -124,8 +146,13 @@ object PairingClient {
         return UsbTether.scan(offer.port, cables).firstNotNullOfOrNull { knock(it) }
     }
 
+    private fun pairBluetooth(device: BluetoothDevice, offer: QrOffer, store: PairingStore, onWaiting: () -> Unit): PairedPc =
+        overBluetooth(device) { input, output ->
+            exchange(offer, store, input, output, onWaiting).also { store.rememberBluetooth(it.id, device.address) }
+        }
+
     @SuppressLint("MissingPermission")
-    private fun pairBluetooth(device: BluetoothDevice, offer: QrOffer, store: PairingStore, onWaiting: () -> Unit): PairedPc {
+    private fun <T> overBluetooth(device: BluetoothDevice, block: (InputStream, OutputStream) -> T): T {
         val socket = device.createRfcommSocketToServiceRecord(BtLink.SERVICE)
         // A Bluetooth socket has no read time limit: closing it is what ends a wait.
         val watchdog = Timer()
@@ -142,11 +169,9 @@ object PairingClient {
             90_000L,
         )
         try {
-            socket.use {
+            return socket.use {
                 it.connect()
-                val pc = exchange(offer, store, it.inputStream, it.outputStream, onWaiting)
-                store.rememberBluetooth(pc.id, device.address)
-                return pc
+                block(it.inputStream, it.outputStream)
             }
         } finally {
             watchdog.cancel()
