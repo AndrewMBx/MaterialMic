@@ -110,7 +110,7 @@ during that one moment is not caught by a comparison, so the PC's yes is what pr
 
 Nothing changes in the protocol: the tether is an IP network between the two. It is not a `Network` on the
 phone and mDNS does not reach over it reliably, so when a USB tether interface is up (`rndis*`, `ncm*`,
-`usb*`) the phone knocks on every address of its subnet at the PC's last known port (so they have met over Wi-Fi once), and
+`usb*`) the phone knocks on every address of its subnet at the PC's last known port (learnt when pairing by QR code or on an earlier connection), and
 takes the one whose `welcome` carries the paired PC's id. Its sockets must not be bound to the Wi-Fi
 network. Windows may treat the tether as a public network: the firewall has to allow the program there.
 

@@ -107,7 +107,7 @@ class MicViewModel(application: Application) : AndroidViewModel(application) {
     fun pairWithLink(link: String?) {
         val offer = QrOffer.parse(link) ?: return
         if (pairing != PairingUi.Idle) return
-        launchPairing(offer.name.ifBlank { "PC" }) { PairingClient.pairQr(offer, pairingStore) }
+        launchPairing(offer.name.ifBlank { "PC" }) { PairingClient.pairQr(offer, pairingStore, getApplication<Application>(), settings.value.bluetooth) }
     }
 
     private fun launchPairing(pcName: String, work: () -> Unit) {

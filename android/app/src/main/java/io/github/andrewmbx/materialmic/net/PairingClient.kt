@@ -1,5 +1,12 @@
 package io.github.andrewmbx.materialmic.net
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.content.Context
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.Timer
+import java.util.TimerTask
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -63,74 +70,132 @@ object PairingClient {
     /**
      * Pairs by the code on the PC's screen. The phone proves it saw the code, the PC's person says
      * yes to this phone, and the PC proves it holds the key the code was made for.
+     * The code works over a USB tether, Wi-Fi or (with [bluetooth] on) Bluetooth, tried in that order.
      * [onWaiting] is called once the PC is waiting for its person's answer.
      */
-    fun pairQr(offer: QrOffer, store: PairingStore, onWaiting: () -> Unit = {}): PairedPc {
-        var socket: Socket? = null
-        for (host in offer.addrs) {
-            val candidate = Lan.tcp()
-            try {
-                candidate.connect(InetSocketAddress(host, offer.port), 1_500)
-                socket = candidate
-                break
-            } catch (e: Exception) {
+    fun pairQr(offer: QrOffer, store: PairingStore, context: Context, bluetooth: Boolean, onWaiting: () -> Unit = {}): PairedPc {
+        openTcp(offer)?.let { (socket, address) ->
+            socket.use {
+                it.tcpNoDelay = true
+                it.soTimeout = 90_000
+                val pc = exchange(offer, store, it.getInputStream(), it.getOutputStream(), onWaiting)
+                // Where it was reached: the USB search needs the port, with no Wi-Fi to learn it from.
+                store.rememberAddress(pc.id, address)
+                return pc
+            }
+        }
+        var failure = PairingException(PairFail.UNREACHABLE)
+        if (bluetooth) {
+            for (device in BtLink.candidates(context, null)) {
                 try {
-                    candidate.close()
-                } catch (ignored: Exception) {
-                    // Closed.
+                    return pairBluetooth(device, offer, store, onWaiting)
+                } catch (e: PairingException) {
+                    // Another computer has no such code: go on to the next one.
+                    if (e.reason == PairFail.REFUSED) throw e
+                    failure = e
+                } catch (e: Exception) {
+                    // Not reachable, or not running the program.
                 }
             }
         }
-        val conn = socket ?: throw PairingException(PairFail.UNREACHABLE)
-        conn.use {
-            it.tcpNoDelay = true
-            it.soTimeout = 90_000
-            val input = it.getInputStream()
-            val output = it.getOutputStream()
+        throw failure
+    }
 
-            val keys = Crypto.generateKeyPair()
-            val nA = Crypto.randomBytes(16)
-            Wire.write(
-                output,
-                JSONObject()
-                    .put("t", "pairq")
-                    .put("id", store.phoneId).put("name", store.phoneName)
-                    .put("pk", keys.publicRaw.toB64()).put("n", nA.toB64())
-                    .put("mac", Crypto.qrRequestMac(offer.token, keys.publicRaw, nA).toB64()),
-            )
-            val first = Wire.read(input)
-            when (first.optString("t")) {
-                "pairq_wait" -> onWaiting()
-                "error" -> throw PairingException(
-                    if (first.optString("code").startsWith("qr_")) PairFail.EXPIRED else PairFail.OTHER,
-                    first.optString("code"),
-                )
-                else -> throw PairingException(PairFail.OTHER, "unexpected reply")
+    /** A connection to one of the code's addresses, or to the PC's address on a USB tether. */
+    private fun openTcp(offer: QrOffer): Pair<Socket, InetSocketAddress>? {
+        val cables = UsbTether.interfaces()
+        fun knock(address: InetSocketAddress): Pair<Socket, InetSocketAddress>? {
+            val cable = UsbTether.ifaceFor(address, cables)
+            val socket = if (cable != null) UsbTether.socket(cable) else Lan.tcp()
+            return try {
+                socket.connect(address, 1_500)
+                socket to address
+            } catch (e: Exception) {
+                try {
+                    socket.close()
+                } catch (ignored: Exception) {
+                    // Closed.
+                }
+                null
             }
-
-            val second = Wire.read(input)
-            when (second.optString("t")) {
-                "pairq2" -> Unit
-                "pair_no" -> throw PairingException(PairFail.REFUSED)
-                else -> throw PairingException(PairFail.OTHER, "unexpected reply")
-            }
-            val pkB = second.getString("pk").fromB64()
-            val nB = second.getString("n").fromB64()
-            // The key must be the one in the code, or this is not the PC that showed it.
-            if (!MessageDigest.isEqual(Crypto.fingerprint(pkB), offer.fingerprint)) {
-                throw PairingException(PairFail.NOT_THE_PC)
-            }
-            val z = Crypto.ecdh(keys.private, pkB)
-            val qr = Crypto.qrPairingKey(z, keys.publicRaw, pkB, nA, nB, offer.token)
-            val expected = Crypto.qrReplyMac(qr.key, qr.transcript)
-            if (!MessageDigest.isEqual(expected, second.optString("mac").fromB64())) {
-                throw PairingException(PairFail.NOT_THE_PC)
-            }
-            Wire.write(output, JSONObject().put("t", "pair_ok"))
-
-            val pc = PairedPc(second.getString("id"), second.optString("name", offer.name).ifBlank { "PC" }, qr.key)
-            store.add(pc)
-            return pc
         }
+        for (host in offer.addrs) knock(InetSocketAddress(host, offer.port))?.let { return it }
+        // The tether may have come up after the code was drawn.
+        return UsbTether.scan(offer.port, cables).firstNotNullOfOrNull { knock(it) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun pairBluetooth(device: BluetoothDevice, offer: QrOffer, store: PairingStore, onWaiting: () -> Unit): PairedPc {
+        val socket = device.createRfcommSocketToServiceRecord(BtLink.SERVICE)
+        // A Bluetooth socket has no read time limit: closing it is what ends a wait.
+        val watchdog = Timer()
+        watchdog.schedule(
+            object : TimerTask() {
+                override fun run() {
+                    try {
+                        socket.close()
+                    } catch (e: Exception) {
+                        // Closed.
+                    }
+                }
+            },
+            90_000L,
+        )
+        try {
+            socket.use {
+                it.connect()
+                val pc = exchange(offer, store, it.inputStream, it.outputStream, onWaiting)
+                store.rememberBluetooth(pc.id, device.address)
+                return pc
+            }
+        } finally {
+            watchdog.cancel()
+        }
+    }
+
+    private fun exchange(offer: QrOffer, store: PairingStore, input: InputStream, output: OutputStream, onWaiting: () -> Unit): PairedPc {
+        val keys = Crypto.generateKeyPair()
+        val nA = Crypto.randomBytes(16)
+        Wire.write(
+            output,
+            JSONObject()
+                .put("t", "pairq")
+                .put("id", store.phoneId).put("name", store.phoneName)
+                .put("pk", keys.publicRaw.toB64()).put("n", nA.toB64())
+                .put("mac", Crypto.qrRequestMac(offer.token, keys.publicRaw, nA).toB64()),
+        )
+        val first = Wire.read(input)
+        when (first.optString("t")) {
+            "pairq_wait" -> onWaiting()
+            "error" -> throw PairingException(
+                if (first.optString("code").startsWith("qr_")) PairFail.EXPIRED else PairFail.OTHER,
+                first.optString("code"),
+            )
+            else -> throw PairingException(PairFail.OTHER, "unexpected reply")
+        }
+
+        val second = Wire.read(input)
+        when (second.optString("t")) {
+            "pairq2" -> Unit
+            "pair_no" -> throw PairingException(PairFail.REFUSED)
+            else -> throw PairingException(PairFail.OTHER, "unexpected reply")
+        }
+        val pkB = second.getString("pk").fromB64()
+        val nB = second.getString("n").fromB64()
+        // The key must be the one in the code, or this is not the PC that showed it.
+        if (!MessageDigest.isEqual(Crypto.fingerprint(pkB), offer.fingerprint)) {
+            throw PairingException(PairFail.NOT_THE_PC)
+        }
+        val z = Crypto.ecdh(keys.private, pkB)
+        val qr = Crypto.qrPairingKey(z, keys.publicRaw, pkB, nA, nB, offer.token)
+        val expected = Crypto.qrReplyMac(qr.key, qr.transcript)
+        if (!MessageDigest.isEqual(expected, second.optString("mac").fromB64())) {
+            throw PairingException(PairFail.NOT_THE_PC)
+        }
+        Wire.write(output, JSONObject().put("t", "pair_ok"))
+
+        val pc = PairedPc(second.getString("id"), second.optString("name", offer.name).ifBlank { "PC" }, qr.key)
+        store.add(pc)
+        return pc
     }
 }

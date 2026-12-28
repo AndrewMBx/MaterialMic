@@ -78,7 +78,7 @@
     <string name="pair_invite">This PC wants to pair with this phone.</string>
     <string name="pair_allow">Pair</string>
     <string name="pair_deny">Decline</string>
-    <string name="pair_fail_unreachable">PC not found. Check that both are on the same Wi-Fi.</string>
+    <string name="pair_fail_unreachable">PC not found. Use the same Wi-Fi, USB tethering or Bluetooth.</string>
     <string name="pair_fail_expired">Code expired. Open Add device on the PC for a new one.</string>
     <string name="pair_fail_refused">Pairing was declined.</string>
     <string name="pair_fail_not_pc">This is not the PC that showed the code.</string>

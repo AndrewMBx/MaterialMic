@@ -78,7 +78,7 @@
     <string name="pair_invite">Este PC quer parear com este celular.</string>
     <string name="pair_allow">Parear</string>
     <string name="pair_deny">Recusar</string>
-    <string name="pair_fail_unreachable">PC não encontrado. Confira se os dois estão no mesmo Wi-Fi.</string>
+    <string name="pair_fail_unreachable">PC não encontrado. Use o mesmo Wi-Fi, a ancoragem USB ou o Bluetooth.</string>
     <string name="pair_fail_expired">Código vencido. Abra Adicionar dispositivo no PC para gerar outro.</string>
     <string name="pair_fail_refused">O pareamento foi recusado.</string>
     <string name="pair_fail_not_pc">Este não é o PC que mostrou o código.</string>
