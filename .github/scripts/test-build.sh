@@ -5,9 +5,9 @@
 # release: the real ones are the v0.x.y pages.
 set -euo pipefail
 tag=nightly
-title="Test build (newest from main, not a release)"
+title="Test build (newest development build, not a release)"
 notes=$(cat <<'TXT'
-**This is a test build, not a release.** It is the newest work from the `main` branch and is replaced by every change, so it may be unfinished. To just use Material Mic, get the [latest release](../../releases/latest) instead.
+**This is a test build, not a release.** It is the newest development work and is replaced by every change, so it may be unfinished. To just use Material Mic, get the [latest release](../../releases/latest) instead.
 
 ## Download
 
@@ -22,6 +22,7 @@ notes=$(cat <<'TXT'
 | `MaterialMic-debug.apk` | The Android app as a separate "debug" app, which can sit beside the other one |
 | `MaterialMic-Receiver.exe` | The Windows app without the installer |
 | `MaterialMic-Receiver-Strong.exe` | The Windows app with the experimental stronger noise removal |
+| `nightly-*.txt` | Which build this is, read by the apps on the nightly update channel |
 | `SHA256SUMS.txt` | Fingerprints of the Windows files. The apps use it to check an update by themselves; nothing to do with it |
 
 </details>

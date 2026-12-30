@@ -18,6 +18,10 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import io.github.andrewmbx.materialmic.BuildConfig
+
+/** Which builds are offered: the releases, or the newest test build. */
+enum class UpdateChannel { STABLE, NIGHTLY }
 
 /** What the update check found. */
 sealed interface UpdateState {
@@ -31,6 +35,8 @@ sealed interface UpdateState {
     data class Installing(val version: String) : UpdateState
     /** The app could not install it by itself; the browser is the way left. */
     data class InstallFailed(val version: String) : UpdateState
+    /** The installed app is signed with another key: Android only takes this one after an uninstall. */
+    data object OtherSignature : UpdateState
 }
 
 /**
@@ -46,14 +52,35 @@ object Updates {
     private const val DOWNLOADS = "https://github.com/AndrewMBx/MaterialMic/releases/download"
     private const val APK_NAME = "MaterialMic.apk"
     private const val PREFS = "updates"
+    private const val NIGHTLY = "nightly "
+    private const val NIGHTLY_FILE = "nightly-android.txt"
     private const val EVERY_MS = 12L * 60 * 60 * 1000
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val current = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = current.asStateFlow()
 
+    private val chosen = MutableStateFlow(UpdateChannel.STABLE)
+    val channel: StateFlow<UpdateChannel> = chosen.asStateFlow()
+
+    private fun load(context: Context) {
+        val name = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("channel", null)
+        chosen.value = UpdateChannel.entries.firstOrNull { it.name == name } ?: UpdateChannel.STABLE
+    }
+
+    /** Keeps the choice and looks again, unless a download is running. */
+    fun setChannel(context: Context, channel: UpdateChannel, installed: String) {
+        val now = current.value
+        if (now is UpdateState.Checking || now is UpdateState.Downloading || now is UpdateState.Installing) return
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("channel", channel.name).apply()
+        chosen.value = channel
+        current.value = UpdateState.Idle
+        check(context, installed)
+    }
+
     /** Checks if it has been a while (the About page asks this when it opens). */
     fun checkIfDue(context: Context, installed: String) {
+        load(context)
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val last = prefs.getLong("last", 0L)
         if (System.currentTimeMillis() - last < EVERY_MS && current.value !is UpdateState.Idle) return
@@ -66,11 +93,14 @@ object Updates {
         if (now is UpdateState.Checking || now is UpdateState.Downloading || now is UpdateState.Installing) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         current.value = UpdateState.Checking
+        load(context)
+        val channel = chosen.value
         scope.launch {
-            val latest = runCatching { latestTag() }.getOrNull()
+            val latest = runCatching { if (channel == UpdateChannel.NIGHTLY) latestNightly() else latestTag() }.getOrNull()
             current.value = when {
                 latest == null -> UpdateState.Failed
-                isNewer(latest, installed) -> UpdateState.Available(latest)
+                channel == UpdateChannel.NIGHTLY && latest.removePrefix(NIGHTLY) != BuildConfig.BUILD -> UpdateState.Available(latest)
+                channel == UpdateChannel.STABLE && isNewer(latest, installed) -> UpdateState.Available(latest)
                 else -> UpdateState.UpToDate
             }
             if (latest != null) prefs.edit().putLong("last", System.currentTimeMillis()).apply()
@@ -91,12 +121,14 @@ object Updates {
     /** Opens the APK of the newest release in the browser: the way left when [install] did not work. */
     fun openDownload(context: Context) {
         runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(APK_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if (chosen.value == UpdateChannel.NIGHTLY) "$DOWNLOADS/nightly/$APK_NAME" else APK_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
     private fun downloadAndCommit(app: Context, version: String) {
-        val expected = checkNotNull(sumFor(open("$DOWNLOADS/v$version/SHA256SUMS.txt").inputStream.bufferedReader().use { it.readText() }, APK_NAME))
+        val nightly = version.startsWith(NIGHTLY)
+        val tag = if (nightly) "nightly" else "v$version"
+        val expected = checkNotNull(sumFor(text("$DOWNLOADS/$tag/${if (nightly) NIGHTLY_FILE else "SHA256SUMS.txt"}"), APK_NAME))
         val installer = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(app.packageName)
@@ -107,7 +139,7 @@ object Updates {
         var committed = false
         try {
             installer.openSession(id).use { session ->
-                val connection = open("$DOWNLOADS/v$version/$APK_NAME")
+                val connection = open("$DOWNLOADS/$tag/$APK_NAME")
                 val total = connection.contentLengthLong
                 val digest = MessageDigest.getInstance("SHA-256")
                 connection.inputStream.use { input ->
@@ -147,6 +179,18 @@ object Updates {
         }
     }
 
+    private fun text(url: String): String = open(url).inputStream.bufferedReader().use { it.readText() }
+
+    /** "nightly 0123456" for the test build on the page now. */
+    private fun latestNightly(): String? = buildOf(text("$DOWNLOADS/nightly/$NIGHTLY_FILE"))?.let { NIGHTLY + it }
+
+    /** The commit named by the "build <commit>" line of the nightly's file, shortened. */
+    internal fun buildOf(info: String): String? = info.lineSequence()
+        .firstOrNull { it.startsWith("build ") }
+        ?.removePrefix("build ")?.trim()
+        ?.takeIf { it.length >= 7 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+        ?.take(7)
+
     private fun open(url: String): HttpURLConnection {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 8000
@@ -168,6 +212,7 @@ object Updates {
             PackageInstaller.STATUS_SUCCESS -> UpdateState.UpToDate
             // The person said no to Android's question: offer it again.
             PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateState.Available(version)
+            PackageInstaller.STATUS_FAILURE_CONFLICT -> UpdateState.OtherSignature
             else -> UpdateState.InstallFailed(version)
         }
     }

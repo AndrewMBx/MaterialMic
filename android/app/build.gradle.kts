@@ -18,6 +18,8 @@ android {
         versionCode = 65
         versionName = "0.1.0"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        // The commit a CI build is from, for the nightly update channel (empty in a local build).
+        buildConfigField("String", "BUILD", "\"${System.getenv("GITHUB_SHA")?.take(7).orEmpty()}\"")
     }
 
     // The debug key is public on purpose and lives in the repository. Every CI build is then
@@ -72,6 +74,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

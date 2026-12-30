@@ -106,4 +106,9 @@ jobs:
           mkdir -p target/sums
           (cd target && sha256sum dist/MaterialMic-Receiver*.exe installer/MaterialMic-Setup.exe | sed 's# .*/# #' > sums/SHA256SUMS.txt)
           files+=(target/sums/SHA256SUMS.txt)
+          # What the receiver reads on the nightly channel: the commit these files are from.
+          if [ -f target/installer/MaterialMic-Setup.exe ]; then
+            echo "build $GITHUB_SHA" > target/sums/nightly-windows.txt
+            files+=(target/sums/nightly-windows.txt)
+          fi
           bash ../.github/scripts/test-build.sh "${files[@]}"

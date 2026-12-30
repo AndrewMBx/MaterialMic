@@ -251,6 +251,11 @@
     <string name="update_installing">Installing…</string>
     <string name="update_install_failed">Could not install</string>
     <string name="update_install_failed_hint">Tap to download in the browser</string>
+    <string name="update_channel">Update channel</string>
+    <string name="update_stable">Stable</string>
+    <string name="update_nightly">Nightly</string>
+    <string name="update_nightly_note">Test build, may have bugs. Use the same on the PC.</string>
+    <string name="update_other_signature">Signed with another key: uninstall and install again</string>
     <string name="update_stop_mic">Stop the microphone first</string>
     <string name="update_about_hint">Update available · %1$s</string>
     <string name="add_tile">Add to the quick menu</string>

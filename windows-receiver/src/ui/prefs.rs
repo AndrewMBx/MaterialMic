@@ -701,7 +701,14 @@ impl Frame<'_> {
         if let Some(i) = self.segmented_n("update-mode", Rect::new(c.x, uy, c.w, 40.0), &labels, mode.index()) {
             self.out.actions.push(Action::UpdateMode(Mode::from_index(i)));
         }
-        self.note(c, uy + 40.0 + 14.0, s.update_note);
+        uy += 48.0;
+        let channel = self.snap.prefs.update_channel;
+        let channels = [s.update_stable, s.update_nightly];
+        if let Some(i) = self.segmented_n("update-channel", Rect::new(c.x, uy, c.w, 40.0), &channels, channel.index()) {
+            self.out.actions.push(Action::UpdateChannel(crate::update::Channel::from_index(i)));
+        }
+        let note = if channel == crate::update::Channel::Nightly { s.update_nightly_note } else { s.update_note };
+        self.note(c, uy + 40.0 + 14.0, note);
     }
 
     fn page_shortcuts(&mut self, c: Rect) {

@@ -205,6 +205,7 @@ pub struct Prefs {
     pub autostart: bool,
     /// What to do about a newer version.
     pub update_mode: crate::update::Mode,
+    pub update_channel: crate::update::Channel,
 }
 
 impl Prefs {
@@ -329,6 +330,7 @@ pub enum Action {
     Autostart(bool),
     /// What to do about a newer version.
     UpdateMode(crate::update::Mode),
+    UpdateChannel(crate::update::Channel),
     /// Look for a newer version now.
     UpdateCheck,
     /// Install the newer version that was found.
@@ -402,8 +404,8 @@ impl App {
                 let _ = self.server.store.update_settings(|s| s.update_mode = mode);
             }
         }
-        let (a, b) = (self.server.clone(), self.server.clone());
-        self.updater.start(VERSION, crate::denoise::STRONG, move || a.store.settings().update_mode, move || b.controller.shown().is_some());
+        let (a, b, c) = (self.server.clone(), self.server.clone(), self.server.clone());
+        self.updater.start(VERSION, crate::denoise::STRONG, move || a.store.settings().update_mode, move || c.store.settings().update_channel, move || b.controller.shown().is_some());
     }
 
     /// Applies the saved output settings (at start).
@@ -582,7 +584,7 @@ impl App {
                 calib_left_ms: stats.calib_ms.load(Ordering::Relaxed),
                 calib_result: stats.calib_result.load(Ordering::Relaxed),
             },
-            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, scheme: settings.scheme, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, classic_sounds: settings.classic_sounds, link_sound: settings.link_sound, autostart: settings.autostart, update_mode: settings.update_mode },
+            prefs: Prefs { shortcuts: settings.shortcuts.clone(), close_to_tray: settings.close_to_tray, pc_name: settings.pc_name.clone(), theme: settings.theme, animations: settings.animations, classic_window: settings.classic_window, accent: settings.accent, send: settings.send.shown(), plain_surfaces: settings.plain_surfaces, scheme: settings.scheme, pc_gain: settings.pc_gain, fx: settings.fx.clone(), tray_red: settings.tray_red, mute_sound: settings.mute_sound, mute_vary: settings.mute_vary, classic_sounds: settings.classic_sounds, link_sound: settings.link_sound, autostart: settings.autostart, update_mode: settings.update_mode, update_channel: settings.update_channel },
             version: VERSION,
             update: self.updater.status(),
             strong: self.updater.strong_state(),
@@ -729,6 +731,10 @@ impl App {
             }
             Action::UpdateMode(m) => {
                 let _ = self.server.store.update_settings(|s| s.update_mode = m);
+            }
+            Action::UpdateChannel(ch) => {
+                let _ = self.server.store.update_settings(|s| s.update_channel = ch);
+                self.updater.channel_changed();
             }
             Action::UpdateCheck => self.updater.check_now(),
             Action::UpdateInstall => self.updater.install_now(),

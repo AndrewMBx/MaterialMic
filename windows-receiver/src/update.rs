@@ -90,6 +90,71 @@ pub fn take_installer_choice(dir: &Path) -> Option<Mode> {
     mode
 }
 
+/// Which builds are offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    /// The releases.
+    #[default]
+    Stable,
+    /// The newest test build (the "nightly" page), replaced by every change.
+    Nightly,
+}
+
+impl Channel {
+    pub fn index(self) -> usize {
+        match self {
+            Channel::Stable => 0,
+            Channel::Nightly => 1,
+        }
+    }
+
+    pub fn from_index(i: usize) -> Channel {
+        if i == 1 {
+            Channel::Nightly
+        } else {
+            Channel::Stable
+        }
+    }
+}
+
+/// The commit this program was built from (the CI sets it; empty in a local build).
+const BUILD: Option<&str> = option_env!("GITHUB_SHA");
+
+fn short(build: &str) -> String {
+    build.chars().take(7).collect()
+}
+
+/// `nightly-windows.txt`: a line "build <commit>" (the checksums are in `SHA256SUMS.txt`). The
+/// release to offer, or `None` when this program is that build already.
+pub fn parse_nightly(text: &str, mine: &str) -> Result<Option<Release>, String> {
+    let build = text
+        .lines()
+        .find_map(|l| l.strip_prefix("build "))
+        .map(str::trim)
+        .filter(|b| b.len() >= 7 && b.chars().all(|c| c.is_ascii_hexdigit()))
+        .ok_or("the test build does not say which it is")?;
+    if short(build) == short(mine) {
+        return Ok(None);
+    }
+    let assets = [SETUP_NAME, RECEIVER_NAME, STRONG_NAME, "SHA256SUMS.txt"]
+        .iter()
+        .map(|n| (n.to_string(), format!("{DOWNLOADS}/nightly/{n}")))
+        .collect();
+    Ok(Some(Release { version: format!("nightly {}", short(build)), assets }))
+}
+
+/// The newest of `channel`, if this program is not it.
+pub fn newest(current: &str, channel: Channel) -> Result<Option<Release>, String> {
+    match channel {
+        Channel::Stable => latest(current),
+        Channel::Nightly => {
+            let body = curl(&format!("{DOWNLOADS}/nightly/nightly-windows.txt"), None, 20).ok_or("no answer from GitHub")?;
+            parse_nightly(&String::from_utf8_lossy(&body), BUILD.unwrap_or(""))
+        }
+    }
+}
+
 /// A release on GitHub, as far as the program cares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -330,6 +395,17 @@ impl Updater {
         }
     }
 
+    /// The person chose the other channel: what was found no longer counts, look again.
+    pub fn channel_changed(&self) {
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !matches!(s.status, Status::Installing(_)) {
+            s.status = Status::Idle;
+            s.release = None;
+            s.install_now = false;
+            s.look_now = true;
+        }
+    }
+
     /// The person asked to install the newer version now.
     pub fn install_now(&self) {
         let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -341,18 +417,18 @@ impl Updater {
 
     /// Starts the helper thread. `mode` is the person's choice, `busy` says whether a phone is
     /// connected (a running update would cut the call), `strong` which installer to take.
-    pub fn start(self: &Arc<Self>, current: &'static str, strong: bool, mode: impl Fn() -> Mode + Send + 'static, busy: impl Fn() -> bool + Send + 'static) {
+    pub fn start(self: &Arc<Self>, current: &'static str, strong: bool, mode: impl Fn() -> Mode + Send + 'static, channel: impl Fn() -> Channel + Send + 'static, busy: impl Fn() -> bool + Send + 'static) {
         let me = self.clone();
         std::thread::spawn(move || {
             let born = Instant::now();
             loop {
                 std::thread::sleep(Duration::from_secs(2));
-                me.step(current, strong, mode(), busy(), born);
+                me.step(current, strong, mode(), channel(), busy(), born);
             }
         });
     }
 
-    fn step(&self, current: &str, strong: bool, mode: Mode, busy: bool, born: Instant) {
+    fn step(&self, current: &str, strong: bool, mode: Mode, channel: Channel, busy: bool, born: Instant) {
         // Whether to look now.
         let (look, install) = {
             let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -371,7 +447,7 @@ impl Updater {
             (look, s.install_now || auto)
         };
         if look {
-            let found = latest(current);
+            let found = newest(current, channel);
             let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
             match found {
                 Ok(Some(r)) => {
@@ -449,6 +525,17 @@ mod tests {
     }
 
     #[test]
+    fn a_test_build_is_offered_when_it_is_another_commit() {
+        let text = "build 0123456789abcdef\n";
+        let r = parse_nightly(text, "fffffffffffffff").unwrap().unwrap();
+        assert_eq!(r.version, "nightly 0123456");
+        assert!(r.url(SETUP_NAME).is_some() && r.url(RECEIVER_NAME).is_some() && r.url("SHA256SUMS.txt").is_some());
+        assert_eq!(parse_nightly(text, "0123456789abcdef").unwrap(), None);
+        assert!(parse_nightly(text, "").unwrap().is_some(), "a local build is told about it");
+        assert!(parse_nightly("Not Found", "").is_err());
+    }
+
+    #[test]
     fn newer_means_a_bigger_number() {
         let r = parse_release(RELEASE).unwrap();
         assert!(is_newer("0.1.1", &r));
@@ -517,12 +604,12 @@ mod tests {
         // Nothing can be reached here, so every look fails; what matters is when it looks.
         let u = Updater::default();
         let born = Instant::now();
-        u.step("0.0.1", false, Mode::Off, false, born);
+        u.step("0.0.1", false, Mode::Off, Channel::Stable, false, born);
         assert_eq!(u.status(), Status::Idle, "off never looks by itself");
-        u.step("0.0.1", false, Mode::Notify, false, born);
+        u.step("0.0.1", false, Mode::Notify, Channel::Stable, false, born);
         assert_eq!(u.status(), Status::Idle, "not before the first wait is over");
         u.check_now();
-        u.step("0.0.1", false, Mode::Off, false, born);
+        u.step("0.0.1", false, Mode::Off, Channel::Stable, false, born);
         assert!(matches!(u.status(), Status::Failed(None)), "asking looks even when it is off");
     }
 }
@@ -584,7 +671,9 @@ pub fn update_in_place(release: &Release, strong: bool) -> Result<(), String> {
         return Err("the receiver does not match its checksum".into());
     }
     let exe = swap_exe(&new)?;
-    restart(&exe, Some(&release.version), strong, true)
+    // A test build has no number of its own: the installed list keeps the one it has.
+    let number = Some(release.version.as_str()).filter(|v| !v.starts_with("nightly"));
+    restart(&exe, number, strong, true)
 }
 
 #[cfg(windows)]

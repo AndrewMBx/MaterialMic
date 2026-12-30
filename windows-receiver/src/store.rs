@@ -157,6 +157,8 @@ pub struct Settings {
     /// What to do about a newer version (look and say so, by default).
     #[serde(default)]
     pub update_mode: crate::update::Mode,
+    #[serde(default)]
+    pub update_channel: crate::update::Channel,
 }
 
 /// Ctrl + Alt + M.
@@ -207,6 +209,7 @@ impl Default for Settings {
             link_sound: true,
             autostart: false,
             update_mode: crate::update::Mode::default(),
+            update_channel: crate::update::Channel::default(),
         }
     }
 }

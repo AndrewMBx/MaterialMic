@@ -251,6 +251,11 @@
     <string name="update_installing">Instalando…</string>
     <string name="update_install_failed">Não deu para instalar</string>
     <string name="update_install_failed_hint">Toque para baixar pelo navegador</string>
+    <string name="update_channel">Canal de atualização</string>
+    <string name="update_stable">Estável</string>
+    <string name="update_nightly">Nightly</string>
+    <string name="update_nightly_note">Versão de teste, pode ter falhas. Use a mesma no PC.</string>
+    <string name="update_other_signature">Assinada com outra chave: desinstale e instale de novo</string>
     <string name="update_stop_mic">Pare o microfone primeiro</string>
     <string name="update_about_hint">Atualização disponível · %1$s</string>
     <string name="add_tile">Adicionar ao menu rápido</string>

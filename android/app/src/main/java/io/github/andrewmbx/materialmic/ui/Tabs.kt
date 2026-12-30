@@ -47,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import io.github.andrewmbx.materialmic.net.Updates
 import io.github.andrewmbx.materialmic.audio.CaptureStatus
+import io.github.andrewmbx.materialmic.net.UpdateChannel
 import io.github.andrewmbx.materialmic.net.UpdateState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
@@ -536,6 +537,7 @@ private fun SettingsPage(
                     is UpdateState.Downloading -> stringResource(R.string.update_downloading, st.percent) to null
                     is UpdateState.Installing -> stringResource(R.string.update_installing) to null
                     is UpdateState.InstallFailed -> stringResource(R.string.update_install_failed) to stringResource(R.string.update_install_failed_hint)
+                    UpdateState.OtherSignature -> stringResource(R.string.update_install_failed) to stringResource(R.string.update_other_signature)
                 }
                 // Installing closes the app, which would cut a microphone that is on.
                 val live = CaptureStatus.state.collectAsState().value.running
@@ -555,6 +557,27 @@ private fun SettingsPage(
                         }
                     },
                 )
+            }
+            item { shape ->
+                val context = LocalContext.current
+                val channel by Updates.channel.collectAsState()
+                OptionExtra(shape) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.update_channel), style = MaterialTheme.typography.titleMedium)
+                        PillChoice(
+                            labels = listOf(stringResource(R.string.update_stable), stringResource(R.string.update_nightly)),
+                            selected = channel.ordinal,
+                            onSelect = { Updates.setChannel(context, UpdateChannel.entries[it], version) },
+                        )
+                        if (channel == UpdateChannel.NIGHTLY) {
+                            Text(
+                                stringResource(R.string.update_nightly_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
