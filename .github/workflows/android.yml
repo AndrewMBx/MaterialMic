@@ -31,7 +31,25 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The nightly APK is signed with the project's key, like a release, so changing channel does not need an
+      # uninstall. Only for pushes to the branches above: pull requests get the public debug key.
+      - name: Release key
+        if: github.event_name == 'push'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "MM_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No release key in the secrets: the APK is signed with the public debug key."
+          fi
+
       - name: Build debug APK and run unit tests
+        env:
+          MM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MM_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           set -o pipefail

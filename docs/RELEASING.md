@@ -34,7 +34,7 @@ pre-release), and so do the update checks in both apps.
 ## Branches and test builds
 
 - **`main`** is where the work lives and what people see on GitHub.
-- Every push to `main` builds and tests, and updates **one** test page on GitHub, the pre-release called
+- Every push to `main` or `dev` builds and tests, and updates **one** test page on GitHub, the pre-release called
   *Test build (newest from main, not a release)* (tag `nightly`). It holds the newest Windows installer, the
   Windows receivers and the Android APKs, to try a change on a real PC and phone. It is not a release and is
   replaced all the time. A release is always a page named *Material Mic X.Y.Z*.
@@ -66,6 +66,9 @@ never lose it (a lost key means everybody has to uninstall and reinstall).
    `ANDROID_KEY_PASSWORD`.
 4. Put the new certificate's SHA-256 (`keytool -list -v -keystore materialmic-release.jks`) in
    `site/.well-known/assetlinks.json`, so the QR links keep opening the app.
+
+The Android CI signs the nightly APK with the same key (pushes to `main` and `dev` only), so an install can
+change between the releases and the nightly.
 
 Without the secrets, the release workflow still works but signs with the public debug key and warns.
 
