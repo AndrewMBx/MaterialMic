@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MicrophoneDirection
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
@@ -168,6 +169,13 @@ class MicCaptureService : Service() {
                     return START_NOT_STICKY
                 }
                 if (CaptureStatus.state.value.running) {
+                    // Sent from the app's screen or a notice: saying "foreground" again then gives a
+                    // service started in the background its microphone back.
+                    try {
+                        startInForeground(capturing = true)
+                    } catch (e: Exception) {
+                        // It stays as it was.
+                    }
                     updateWakeListener()
                     return START_STICKY
                 }
@@ -276,6 +284,7 @@ class MicCaptureService : Service() {
             startInForeground(capturing = true)
         } catch (e: Exception) {
             // Android refused to start recording from the background.
+            SilencedNotice.post(this)
             return
         }
         standby = false
@@ -663,6 +672,22 @@ class MicCaptureService : Service() {
         return true
     }
 
+    private val silencedWatch = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
+            checkSilenced(configs.firstOrNull())
+        }
+    }
+
+    private fun checkSilenced(config: AudioRecordingConfiguration?) {
+        if (config == null) return
+        // Only when a PC is listening: without one there is nothing missing.
+        if (config.isClientSilenced && LinkStatus.state.value.phase == LinkPhase.CONNECTED) {
+            SilencedNotice.post(this)
+        } else if (!config.isClientSilenced) {
+            SilencedNotice.cancel(this)
+        }
+    }
+
     /** Records until stopped. Returns true if it only paused because nothing needs the microphone. */
     @SuppressLint("MissingPermission")
     private fun runCapture(settings: MicSettings, stop: AtomicBoolean, id: Int): Boolean {
@@ -711,7 +736,10 @@ class MicCaptureService : Service() {
                 gain = AutomaticGainControl.create(session)?.also { it.enabled = settings.autoGain }
             }
 
+            // Android says so when it hands this recording only silence.
+            created.registerAudioRecordingCallback(mainExecutor, silencedWatch)
             created.startRecording()
+            mainHandler.postDelayed({ if (id == generation) checkSilenced(created.activeRecordingConfiguration) }, SILENCE_CHECK_MS)
             val activeEcho = settings.echoCancellation && (callSource || echo?.enabled == true)
             val activeGain = settings.autoGain && (callSource || gain?.enabled == true)
             if (id == generation) {
@@ -763,6 +791,8 @@ class MicCaptureService : Service() {
         } finally {
             // Stop recording first (the microphone is free at once), then let go of the effects.
             record?.let {
+                it.unregisterAudioRecordingCallback(silencedWatch)
+                SilencedNotice.cancel(this)
                 try {
                     it.stop()
                 } catch (e: IllegalStateException) {
@@ -923,6 +953,7 @@ class MicCaptureService : Service() {
         /** Update the level meter about every 80 ms to keep the UI cheap. */
         private const val LEVEL_EVERY_MS = 80
         private const val STOP_JOIN_MS = 500L
+        private const val SILENCE_CHECK_MS = 2_000L
 
         /** A mute shorter than this keeps the microphone on, so unmuting is instant. */
         private const val MUTE_GRACE_MS = 12_000L

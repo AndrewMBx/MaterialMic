@@ -8,6 +8,7 @@ Windows app share one version number.
 ## [Unreleased]
 
 ### Added
+- Phone: a notice when Android leaves the microphone silent (the PC connected while the app was in the background); a tap opens the app and gives it back.
 - Update channel, on the phone and on the PC: the releases (Stable) or the newest test build (Nightly).
 - USB (through the phone's USB tethering) and Bluetooth connections, besides Wi-Fi. A PC on the cable or bonded over Bluetooth shows up in the app to pair, with no code; the QR code works over any of them too.
 - Phone: the color styles of the PC (tonal, vibrant, expressive, neutral, mono), a home screen widget, and buttons in Settings to add it and the quick menu button.

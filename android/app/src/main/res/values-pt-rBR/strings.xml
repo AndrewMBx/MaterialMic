@@ -164,6 +164,9 @@
     <string name="notification_ready_paused">Pronto para o PC pausado</string>
     <string name="notification_ready_paused_text">Toque para voltar a esperar o PC</string>
     <string name="action_resume">Retomar</string>
+    <string name="notification_silenced">O microfone está sem som</string>
+    <string name="notification_silenced_text">Toque para abrir o app e liberar</string>
+    <string name="notification_channel_silenced">Microfone sem som</string>
     <string name="notification_channel_paused">Aviso de pausa</string>
     <string name="action_turn_off">Desligar</string>
     <string name="low_latency_desc">Sem compressão: menos atraso, mais Wi-Fi.</string>

@@ -62,6 +62,45 @@ object ReadyReminder {
     }
 }
 
+/**
+ * Android gives a microphone that was started from the background only silence (or refuses it). The
+ * PC then shows the phone as connected with no sound until the app is opened, so say that, out loud:
+ * this is the one notice that may pop up, and only while the app is not on the screen.
+ */
+object SilencedNotice {
+    private const val CHANNEL = "silenced"
+    private const val ID = 3
+
+    fun post(context: Context) {
+        if (AppForeground.visible) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, context.getString(R.string.notification_channel_silenced), NotificationManager.IMPORTANCE_HIGH)
+                .apply { setShowBadge(false) },
+        )
+        val open = PendingIntent.getActivity(
+            context,
+            12,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notice: Notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_mic_off)
+            .setContentTitle(context.getString(R.string.notification_silenced))
+            .setContentText(context.getString(R.string.notification_silenced_text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        manager.notify(ID, notice)
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(ID)
+    }
+}
+
 /** After a restart of the phone or an update of the app, the waiting is gone: say so (see above). */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
