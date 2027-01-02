@@ -1,11 +1,11 @@
 {
   "updated": "2027-01-02",
   "windows": 33,
-  "android": 38,
-  "total": 71,
+  "android": 40,
+  "total": 73,
   "nightly": {
     "windows": 3,
-    "android": 8
+    "android": 10
   },
   "history": [
     {
@@ -200,9 +200,9 @@
     {
       "d": "2027-01-02",
       "w": 33,
-      "a": 38,
+      "a": 40,
       "nw": 3,
-      "na": 8
+      "na": 10
     }
   ]
 }
